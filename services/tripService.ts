@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { PocketItem, Journal, ScheduleItem } from '../types';
 import { compressBase64IfNeeded, calculateImageBudget, balanceImagesForDocument } from '../utils/imageService';
+import { buildDuplicateTripPayload, partitionWritesIntoBatches, SubcollectionWriteOp } from '../src/utils/duplicateTripHelpers';
 
 const BOOKING_SUBCOLLECTIONS = new Set(['flights', 'accommodations', 'carRentals']);
 
@@ -126,7 +127,13 @@ const cleanData = (obj: any): any => {
  * capacity ("Write stream exhausted maximum allowed queued writes") and handles temporary rate limits.
  */
 let writeQueue = Promise.resolve();
+let activeQueuedWrites = 0;
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+export const waitForWriteQueueIdle = async (): Promise<void> => {
+  if (activeQueuedWrites === 0) return;
+  await writeQueue;
+};
 
 export const queueWrite = <T>(op: () => Promise<T>): Promise<T> => {
   const executeWithRetry = async (): Promise<T> => {
@@ -163,8 +170,16 @@ export const queueWrite = <T>(op: () => Promise<T>): Promise<T> => {
     }
   };
 
+  activeQueuedWrites++;
   const result = writeQueue.then(executeWithRetry, executeWithRetry);
-  writeQueue = result.then(() => {}, () => {});
+  writeQueue = result.then(
+    () => {
+      activeQueuedWrites = Math.max(0, activeQueuedWrites - 1);
+    },
+    () => {
+      activeQueuedWrites = Math.max(0, activeQueuedWrites - 1);
+    }
+  );
   return result;
 };
 
@@ -235,93 +250,174 @@ export const createTrip = async (name: string): Promise<string> => {
   }
 };
 
+export interface DuplicateTripOptions {
+  snapshotData?: Record<string, any> | null;
+  onProgress?: (completedSteps: number, totalSteps: number) => void;
+}
+
+const runBatchWithRetry = async (
+  newCode: string,
+  chunk: SubcollectionWriteOp[]
+): Promise<void> => {
+  let attempts = 0;
+  const maxAttempts = 3;
+  let backoff = 800;
+
+  while (true) {
+    try {
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        const targetRef = doc(db, 'trips', newCode, op.collectionName, op.docId);
+        // op.data is already undefined-stripped by buildDuplicateTripPayload
+        batch.set(targetRef, op.data);
+      }
+      await batch.commit();
+      return;
+    } catch (err: any) {
+      attempts++;
+      const isTransient =
+        err?.code === 'resource-exhausted' ||
+        err?.code === 'unavailable' ||
+        err?.message?.includes('resource-exhausted') ||
+        err?.message?.includes('Write stream exhausted') ||
+        err?.message?.includes('overloading the backend');
+
+      if (isTransient && attempts < maxAttempts) {
+        await delay(backoff);
+        backoff *= 2;
+        continue;
+      }
+
+      // If single batch still failed (e.g. unexpected payload overhead), split into concurrent per-doc writes
+      if (chunk.length > 1) {
+        console.warn('Duplicate trip batch fallback to per-doc writes:', err);
+        const PER_DOC_CONCURRENCY = 4;
+        for (let j = 0; j < chunk.length; j += PER_DOC_CONCURRENCY) {
+          const slice = chunk.slice(j, j + PER_DOC_CONCURRENCY);
+          await Promise.all(
+            slice.map((op) =>
+              setDoc(doc(db, 'trips', newCode, op.collectionName, op.docId), op.data)
+            )
+          );
+        }
+        return;
+      }
+      throw err;
+    }
+  }
+};
+
 /**
  * Duplicates an existing trip with a new code.
+ * - Uses caller's live snapshotData when available to avoid re-downloading large photo payloads.
+ * - Partitions subcollection writes by both doc count and byte payload (<= 2MB / 100 docs per batch).
+ * - Commits batches with controlled concurrency (4x) so large 18-day trips finish rapidly.
  */
-export const duplicateTrip = async (originalTripId: string): Promise<string> => {
+export const duplicateTrip = async (
+  originalTripId: string,
+  options?: DuplicateTripOptions
+): Promise<string> => {
   try {
-    const originalRef = doc(db, 'trips', originalTripId);
-    const snap = await getDoc(originalRef);
+    await waitForWriteQueueIdle();
 
-    if (!snap.exists()) {
-      throw new Error("找不到原始行程資料");
-    }
-
-    const data = snap.data();
     let newCode = generateTripCode();
     let collision = true;
     let attempts = 0;
 
-    while (collision && attempts < 5) {
-      const docRef = doc(db, 'trips', newCode);
-      const s = await getDoc(docRef);
-      if (!s.exists()) {
+    let payloadResult: { rootDoc: Record<string, any>; writes: SubcollectionWriteOp[] };
+
+    if (options?.snapshotData && typeof options.snapshotData === 'object') {
+      // Check code collision in parallel with preparing payload
+      while (collision && attempts < 5) {
+        const s = await getDoc(doc(db, 'trips', newCode));
+        if (!s.exists()) {
+          collision = false;
+        } else {
+          newCode = generateTripCode();
+          attempts++;
+        }
+      }
+      payloadResult = buildDuplicateTripPayload(options.snapshotData, newCode, Timestamp.now());
+    } else {
+      const originalRef = doc(db, 'trips', originalTripId);
+      const codeCheckPromise = getDoc(doc(db, 'trips', newCode));
+      const [
+        snap,
+        scheduleSnap,
+        pocketSnap,
+        journalSnap,
+        flightsSnap,
+        accSnap,
+        carSnap,
+        firstCodeSnap,
+      ] = await Promise.all([
+        getDoc(originalRef),
+        getDocs(collection(db, 'trips', originalTripId, 'scheduleItems')),
+        getDocs(collection(db, 'trips', originalTripId, 'pocketItems')),
+        getDocs(collection(db, 'trips', originalTripId, 'journals')),
+        getDocs(collection(db, 'trips', originalTripId, 'flights')),
+        getDocs(collection(db, 'trips', originalTripId, 'accommodations')),
+        getDocs(collection(db, 'trips', originalTripId, 'carRentals')),
+        codeCheckPromise,
+      ]);
+
+      if (!snap.exists()) {
+        throw new Error("找不到原始行程資料");
+      }
+
+      if (!firstCodeSnap.exists()) {
         collision = false;
       } else {
-        newCode = generateTripCode();
-        attempts++;
+        attempts = 1;
+        while (collision && attempts < 5) {
+          newCode = generateTripCode();
+          const s = await getDoc(doc(db, 'trips', newCode));
+          if (!s.exists()) {
+            collision = false;
+          } else {
+            attempts++;
+          }
+        }
       }
+
+      const data = snap.data();
+      payloadResult = buildDuplicateTripPayload(data, newCode, Timestamp.now(), {
+        scheduleItems: scheduleSnap.docs.map((d) => ({ docId: d.id, data: d.data() as ScheduleItem })),
+        pocketItems: pocketSnap.docs.map((d) => ({ docId: d.id, data: d.data() as PocketItem })),
+        journals: journalSnap.docs.map((d) => ({ docId: d.id, data: d.data() as Journal })),
+        flights: flightsSnap.docs.map((d) => ({ docId: d.id, data: d.data() })),
+        accommodations: accSnap.docs.map((d) => ({ docId: d.id, data: d.data() })),
+        carRentals: carSnap.docs.map((d) => ({ docId: d.id, data: d.data() })),
+      });
     }
 
-    const newData = {
-      ...data,
-      id: newCode,
-      name: `${data.name} (副本)`,
-      createdAt: Timestamp.now(),
-      scheduleItems: [],
-      pocketItems: [],
-      journals: [],
-    };
+    const { rootDoc, writes } = payloadResult;
+    const batches = partitionWritesIntoBatches(writes, 100, 2_000_000);
+    const totalSteps = 1 + batches.length;
+    let completedSteps = 0;
+
+    options?.onProgress?.(0, totalSteps);
 
     const newTripRef = doc(db, 'trips', newCode);
-    await setDoc(newTripRef, newData);
+    await setDoc(newTripRef, cleanData(rootDoc));
+    completedSteps++;
+    options?.onProgress?.(completedSteps, totalSteps);
 
-    // Also copy subcollection scheduleItems if any
-    try {
-      const scheduleCol = collection(db, 'trips', originalTripId, 'scheduleItems');
-      const scheduleSnap = await getDocs(scheduleCol);
-      for (const itemDoc of scheduleSnap.docs) {
-        await setDoc(doc(db, 'trips', newCode, 'scheduleItems', itemDoc.id), itemDoc.data());
-      }
-    } catch (subErr) {
-      console.warn("Failed to copy subcollection scheduleItems:", subErr);
-    }
-
-    // Also copy subcollection pocketItems if any
-    try {
-      const pocketCol = collection(db, 'trips', originalTripId, 'pocketItems');
-      const pocketSnap = await getDocs(pocketCol);
-      for (const pocketDoc of pocketSnap.docs) {
-        await setDoc(doc(db, 'trips', newCode, 'pocketItems', pocketDoc.id), pocketDoc.data());
-      }
-    } catch (subErr) {
-      console.warn("Failed to copy subcollection pocketItems:", subErr);
-    }
-
-    // Also copy subcollection journals if any
-    try {
-      const journalCol = collection(db, 'trips', originalTripId, 'journals');
-      const journalSnap = await getDocs(journalCol);
-      for (const journalDoc of journalSnap.docs) {
-        await setDoc(doc(db, 'trips', newCode, 'journals', journalDoc.id), journalDoc.data());
-      }
-    } catch (subErr) {
-      console.warn("Failed to copy subcollection journals:", subErr);
-    }
-
-    // Also copy booking subcollections (flights, accommodations, carRentals) if any
-    for (const bookingColName of ['flights', 'accommodations', 'carRentals']) {
-      try {
-        const bookingCol = collection(db, 'trips', originalTripId, bookingColName);
-        const bookingSnap = await getDocs(bookingCol);
-        for (const bookingDoc of bookingSnap.docs) {
-          await setDoc(doc(db, 'trips', newCode, bookingColName, bookingDoc.id), bookingDoc.data());
+    if (batches.length > 0) {
+      const BATCH_CONCURRENCY = 4;
+      let nextIndex = 0;
+      const worker = async () => {
+        while (nextIndex < batches.length) {
+          const idx = nextIndex++;
+          await runBatchWithRetry(newCode, batches[idx]);
+          completedSteps++;
+          options?.onProgress?.(completedSteps, totalSteps);
         }
-      } catch (subErr) {
-        console.warn(`Failed to copy subcollection ${bookingColName}:`, subErr);
-      }
+      };
+      const workerCount = Math.min(BATCH_CONCURRENCY, batches.length);
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
     }
-    
+
     return newCode;
   } catch (error) {
     console.error("Duplicate trip failed", error);

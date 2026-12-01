@@ -183,6 +183,12 @@ export const AddScheduleModal = ({
   const [isPotential, setIsPotential] = useState(false);
 
   const initializedSessionRef = useRef<string | null>(null);
+  const initialFlightDepRef = useRef<string>('');
+  const initialFlightDateMatchedRef = useRef<boolean>(true);
+  const initialStayCheckInRef = useRef<string>('');
+  const initialStayDateMatchedRef = useRef<boolean>(true);
+  const initialPickupRef = useRef<string>('');
+  const initialRentalDateMatchedRef = useRef<boolean>(true);
 
   useEffect(() => {
     if (!isOpen) {
@@ -210,9 +216,12 @@ export const AddScheduleModal = ({
 
         // Flight
         if (initialData.flightDetails) {
+            const initFlightDep = initialData.flightDetails.departureDate || initialData.date || currentDate || '';
+            initialFlightDepRef.current = initFlightDep;
+            initialFlightDateMatchedRef.current = !initialData.date || initialData.date === initFlightDep;
             setFlightAirline(initialData.flightDetails.airline || '');
             setFlightCode(initialData.flightDetails.flightCode || '');
-            setFlightDepDate(initialData.flightDetails.departureDate || initialData.date || currentDate || '');
+            setFlightDepDate(initFlightDep);
             setFlightDepTime(initialData.flightDetails.departureTime || initialData.time || '09:00');
             setFlightArrDate(initialData.flightDetails.arrivalDate || initialData.date || currentDate || '');
             setFlightArrTime(initialData.flightDetails.arrivalTime || '12:00');
@@ -237,7 +246,10 @@ export const AddScheduleModal = ({
             setFlightParticipants(initialData.flightDetails.participants && initialData.flightDetails.participants.length > 0 ? initialData.flightDetails.participants : members.map(m => m.id));
             setIsFlightPotential(initialData.flightDetails.isPotential || false);
         } else {
-            setFlightDepDate(initialData.date || currentDate || '');
+            const initFlightDep = initialData.date || currentDate || '';
+            initialFlightDepRef.current = initFlightDep;
+            initialFlightDateMatchedRef.current = true;
+            setFlightDepDate(initFlightDep);
             setFlightDepTime(initialData.time || '09:00');
             setFlightArrDate(initialData.date || currentDate || '');
             setFlightArrTime('12:00');
@@ -259,6 +271,8 @@ export const AddScheduleModal = ({
         const initCheckOutDate = initialData.stayDetails?.checkOut || initialData.stayDetails?.checkOutDate || initialData.date || currentDate || '';
         const initCheckInTime = initialData.stayDetails?.checkInTime || initialData.checkIn || '15:00';
         const initCheckOutTime = initialData.stayDetails?.checkOutTime || initialData.checkOut || '11:00';
+        initialStayCheckInRef.current = initCheckInDate;
+        initialStayDateMatchedRef.current = !initialData.date || initialData.date === initCheckInDate;
         setCheckIn(initCheckInTime);
         setCheckOut(initCheckOutTime);
         setCheckInDate(initCheckInDate);
@@ -353,10 +367,13 @@ export const AddScheduleModal = ({
 
         // Car Rental
         if (initialData.carRental) {
+           const initPickup = initialData.carRental.pickupDate || initialData.date || currentDate || '';
+           initialPickupRef.current = initPickup;
+           initialRentalDateMatchedRef.current = !initialData.date || initialData.date === initPickup;
            setHasRental(initialData.carRental.hasRental);
            setRentalCompany(initialData.carRental.company || '');
            setCarModel(initialData.carRental.carModel || '');
-           setPickupDate(initialData.carRental.pickupDate || initialData.date || currentDate || '');
+           setPickupDate(initPickup);
            setPickupTime(initialData.carRental.pickupTime || '09:00');
            setReturnDate(initialData.carRental.returnDate || initialData.date || currentDate || '');
            setReturnTime(initialData.carRental.returnTime || '18:00');
@@ -370,16 +387,19 @@ export const AddScheduleModal = ({
            setRentalParticipants(initialData.carRental.participants && initialData.carRental.participants.length > 0 ? initialData.carRental.participants : members.map(m => m.id));
            setIsRentalPotential(initialData.carRental.isPotential || false);
         } else {
-           setPickupDate(initialData.date || currentDate || '');
+           const initPickup = initialData.date || currentDate || '';
+           initialPickupRef.current = initPickup;
+           initialRentalDateMatchedRef.current = true;
+           setPickupDate(initPickup);
            setPickupTime('09:00');
            setReturnDate(initialData.date || currentDate || '');
            setReturnTime('18:00');
            setRentalParticipants(members.map(m => m.id));
         }
 
-        // Spot
+        // Spot / Food
         if (initialData.spotDetails) {
-          setHasTicket(initialData.spotDetails.hasTicket);
+          setHasTicket(Boolean(initialData.spotDetails.hasTicket || Number(initialData.spotDetails.ticketCost) > 0));
           setTicketCost(initialData.spotDetails.ticketCost?.toString() || '');
           setSelectedCurrency(initialData.spotDetails.currency || 'TWD');
           setHasServiceFee(initialData.spotDetails.hasServiceFee || false);
@@ -387,10 +407,21 @@ export const AddScheduleModal = ({
           setParticipantIds(initialData.spotDetails.participants && initialData.spotDetails.participants.length > 0 ? initialData.spotDetails.participants : members.map(m => m.id));
           setIsPotential(initialData.spotDetails.isPotential || false);
         } else {
+            setHasTicket(false);
+            setTicketCost('');
+            setHasServiceFee(false);
+            setServiceFeePercentage('');
             setParticipantIds(members.map(m => m.id));
+            setIsPotential(false);
         }
       } else {
         // Reset Logic
+        initialFlightDepRef.current = currentDate || '';
+        initialFlightDateMatchedRef.current = true;
+        initialStayCheckInRef.current = currentDate || '';
+        initialStayDateMatchedRef.current = true;
+        initialPickupRef.current = currentDate || '';
+        initialRentalDateMatchedRef.current = true;
         setStep('category'); setTitle(''); setItemDate(currentDate || ''); setTime('09:00'); setLocation(''); setNotes(''); setGpsInput('');
         // Reset Category Specifics
         setFlightAirline(''); setFlightCode(''); setFlightDepDate(currentDate || ''); setFlightDepTime('09:00'); setFlightArrDate(currentDate || ''); setFlightArrTime('12:00'); setFlightDepAirport(''); setFlightArrAirport(''); setFlightHasTransit(false); setFlightTransitAirport(''); setFlightTransitCity(''); setFlightTransitArrivalTime(''); setFlightTransitDepartureTime(''); setFlightTransitDuration(''); setFlightTransitFlightCode(''); setFlightFirstLegDuration(''); setFlightSecondLegDuration(''); setFlightDuration(''); setFlightCheckedBag(''); setFlightCarryOnBag(''); setFlightCost(''); setFlightCurrency('TWD'); setFlightHasServiceFee(false); setFlightServiceFeePercentage(''); setFlightParticipants(members.map(m => m.id)); setIsFlightPotential(false);
@@ -549,7 +580,9 @@ export const AddScheduleModal = ({
             checkedBag: flightCheckedBag, carryOnBag: flightCarryOnBag,
             cost: Number(flightCost) || 0, currency: flightCurrency, hasServiceFee: flightHasServiceFee, serviceFeePercentage: flightHasServiceFee ? (Number(flightServiceFeePercentage) || 0) : undefined, participants: flightParticipants, isPotential: isFlightPotential
         };
-        if (flightDepDate) itemData.date = flightDepDate;
+        if (flightDepDate && (initialFlightDateMatchedRef.current || flightDepDate !== initialFlightDepRef.current)) {
+          itemData.date = flightDepDate;
+        }
         if (flightDepTime) itemData.time = flightDepTime;
     }
     if (selectedType === 'stay') {
@@ -594,7 +627,9 @@ export const AddScheduleModal = ({
           checkOutTime: checkOutTime || checkOut,
         };
       }
-      if (checkInDate) itemData.date = checkInDate;
+      if (checkInDate && (initialStayDateMatchedRef.current || checkInDate !== initialStayCheckInRef.current)) {
+        itemData.date = checkInDate;
+      }
       if (checkInTime) itemData.time = checkInTime;
     }
     if (selectedType === 'transport') {
@@ -633,14 +668,26 @@ export const AddScheduleModal = ({
           rentalCost: hasRental ? (Number(rentalCost) || 0) : undefined, rentalCurrency: hasRental ? rentalCurrency : undefined, hasServiceFee: hasRental ? rentalHasServiceFee : false, serviceFeePercentage: hasRental ? (Number(rentalServiceFeePercentage) || 0) : undefined,
           estimatedFuelCost: hasRental ? (Number(estimatedFuelCost) || 0) : undefined, fuelCurrency: hasRental ? fuelCurrency : undefined, expenses: hasRental ? rentalExpenses.map(e => ({...e, amount: Number(e.amount)||0, serviceFeePercentage: Number(e.serviceFeePercentage)||0})) : [], participants: hasRental ? rentalParticipants : [], isPotential: hasRental ? isRentalPotential : false
         };
-        if (pickupDate) itemData.date = pickupDate;
+        if (pickupDate && (initialRentalDateMatchedRef.current || pickupDate !== initialPickupRef.current)) {
+          itemData.date = pickupDate;
+        }
         if (pickupTime) itemData.time = pickupTime;
         else itemData.time = finalTime;
       }
     }
     if (selectedType === 'spot' || selectedType === 'food') {
+      const effectiveHasTicket = selectedType === 'food'
+        ? (hasTicket || Number(ticketCost) > 0)
+        : hasTicket;
       itemData.spotDetails = {
-        hasTicket, ticketCost: hasTicket ? (Number(ticketCost) || 0) : undefined, currency: hasTicket ? selectedCurrency : undefined, hasServiceFee, serviceFee: (hasTicket && hasServiceFee) ? (Number(ticketCost) || 0) * (Number(serviceFeePercentage) || 0) / 100 : undefined, serviceFeePercentage: (hasTicket && hasServiceFee) ? (Number(serviceFeePercentage) || 0) : undefined, participants: hasTicket ? participantIds : undefined, isPotential: hasTicket ? isPotential : false
+        hasTicket: effectiveHasTicket,
+        ticketCost: effectiveHasTicket ? (Number(ticketCost) || 0) : undefined,
+        currency: effectiveHasTicket ? selectedCurrency : undefined,
+        hasServiceFee: effectiveHasTicket ? hasServiceFee : false,
+        serviceFee: (effectiveHasTicket && hasServiceFee) ? (Number(ticketCost) || 0) * (Number(serviceFeePercentage) || 0) / 100 : undefined,
+        serviceFeePercentage: (effectiveHasTicket && hasServiceFee) ? (Number(serviceFeePercentage) || 0) : undefined,
+        participants: effectiveHasTicket ? participantIds : undefined,
+        isPotential: effectiveHasTicket ? isPotential : false
       };
     }
     

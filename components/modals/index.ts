@@ -13,6 +13,7 @@ export { AddScheduleModal } from './AddScheduleModal';
 export { SwapDaysConfirmModal } from './SwapDaysConfirmModal';
 export { ShareTripModal } from './ShareTripModal';
 export { MoveItemConfirmModal } from './MoveItemConfirmModal';
+export { CopyItemConfirmModal } from './CopyItemConfirmModal';
 export { ExportPdfModal } from './ExportPdfModal';
 export { DayTipModal } from './DayTipModal';
 export { TripTipsCenterModal } from './TripTipsCenterModal';

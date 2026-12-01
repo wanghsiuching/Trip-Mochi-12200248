@@ -189,7 +189,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
                   }
               }
           }
-          if ((item.type === 'spot' || item.type === 'food') && item.spotDetails?.hasTicket) {
+          if ((item.type === 'spot' || item.type === 'food') && item.spotDetails && (item.spotDetails.hasTicket || (item.type === 'food' && Number(item.spotDetails.ticketCost) > 0))) {
                processItemCost(item.id, item.date, item.title, item.type === 'food' ? '餐飲' : '門票', Number(item.spotDetails.ticketCost) || 0, item.spotDetails.currency || 'TWD', item.spotDetails.hasServiceFee || false, Number(item.spotDetails.serviceFeePercentage) || 0, item.spotDetails.participants || [], item.spotDetails.isPotential || false);
           }
       });

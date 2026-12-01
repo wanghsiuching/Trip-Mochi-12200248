@@ -652,6 +652,8 @@ export const scheduleItemToTransport = (
       segments,
       cost: f.cost,
       currency: f.currency,
+      hasServiceFee: f.hasServiceFee,
+      serviceFeePercentage: f.serviceFeePercentage,
       baggage: {
         checked: f.checkedBag,
         carryOn: f.carryOnBag,

@@ -15,7 +15,7 @@ import {
 import { BottomNav } from './components/CommonUI';
 import { 
   AddScheduleModal, CreateTripModal, DeleteConfirmModal, SearchErrorModal, DeleteItemConfirmModal, TripSettingsModal, PotentialExpensesModal, EditDayDetailsModal, DeleteDayConfirmModal, BackupConfirmModal, ScheduleDetailModal, SwapDaysConfirmModal,
-  ShareTripModal, MoveItemConfirmModal, DayTipModal, TripTipsCenterModal, DeleteTipConfirmModal
+  ShareTripModal, MoveItemConfirmModal, CopyItemConfirmModal, DayTipModal, TripTipsCenterModal, DeleteTipConfirmModal
 } from './components/modals';
 import { Lightbox } from './components/Lightbox';
 import { PocketPlacesModal } from './components/PocketPlacesModal';
@@ -31,6 +31,7 @@ import { createTrip, joinTripByCode, subscribeToTrip, addTripItem, updateTripFie
 import { getCachedTrip, getCachedTripAsync, setCachedTrip, clearCachedTrip } from './utils/tripCache';
 import { getExchangeRate } from './utils/currency';
 import { resolveStayDetails } from './src/utils/splitCost';
+import { buildCopiedScheduleItem } from './src/utils/copyScheduleItem';
 import { 
   useTripData, 
   useBookingsData, 
@@ -56,12 +57,18 @@ export default function App() {
   const [isTripLoading, setIsTripLoading] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState(false);
   const [isShareTripModalOpen, setIsShareTripModalOpen] = useState(false);
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const [backupProgress, setBackupProgress] = useState<{ completed: number; total: number } | null>(null);
+  const [backupCreatedCode, setBackupCreatedCode] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
   const [pendingMoveItem, setPendingMoveItem] = useState<{
     index: number;
     direction: 'up' | 'down';
     currentItem: ScheduleItem;
     targetItem: ScheduleItem;
   } | null>(null);
+  const [pendingCopyItem, setPendingCopyItem] = useState<ScheduleItem | null>(null);
+  const [copyItemFeedback, setCopyItemFeedback] = useState<string | null>(null);
   const [lightboxState, setLightboxState] = useState<{ images: string[]; index: number } | null>(null);
   
   const [currentTripId, setCurrentTripId] = useState<string>('');
@@ -534,25 +541,60 @@ export default function App() {
   };
 
   const handleOpenBackupModal = () => {
+      setBackupProgress(null);
+      setBackupCreatedCode(null);
+      setBackupError(null);
       setIsBackupConfirmOpen(true);
   };
 
   const executeBackupTrip = async () => {
-    if (!currentTripId) return;
-    setLoading(true);
-    setIsBackupConfirmOpen(false);
+    if (!currentTripId || isBackingUp) return;
+    setIsBackingUp(true);
+    setBackupProgress(null);
+    setBackupError(null);
     try {
-        const newId = await duplicateTrip(currentTripId);
+        const cached = getCachedTrip(currentTripId);
+        const snapshotData = !isTripLoading
+          ? {
+              ...(cached && typeof cached === 'object' ? cached : {}),
+              id: currentTripId,
+              name: currentTripName,
+              tripDays,
+              scheduleItems,
+              pocketItems,
+              journals,
+              flights: bookingFlights,
+              accommodations: bookingAccommodations,
+              carRentals: bookingCarRentals,
+              tickets: bookingTickets,
+              expenses,
+              planning: planningLists,
+              currencies,
+              members,
+              tripTips,
+              scheduleOrder: cached?.scheduleOrder || scheduleItems.map((i) => String(i.id)),
+            }
+          : null;
+
+        const newId = await duplicateTrip(currentTripId, {
+          snapshotData,
+          onProgress: (completed, total) => {
+            setBackupProgress({ completed, total });
+          },
+        });
         const newName = `${currentTripName} (副本)`;
         const today = new Date().toISOString().split('T')[0];
+        if (snapshotData) {
+          setCachedTrip(newId, { ...snapshotData, id: newId, name: newName });
+        }
         setSavedTrips(prev => [{ id: newId, name: newName, date: today }, ...prev]);
         setIsSettingsModalOpen(false);
-        alert(`行程副本建立成功！代碼：${newId}`);
+        setBackupCreatedCode(newId);
     } catch(e) {
         console.error(e);
-        alert("建立副本失敗");
+        setBackupError("建立副本失敗，請檢查網路連線後重試。");
     } finally {
-        setLoading(false);
+        setIsBackingUp(false);
     }
   };
 
@@ -604,6 +646,39 @@ export default function App() {
 
   const handleCancelMoveItem = () => {
     setPendingMoveItem(null);
+  };
+
+  const handleRequestCopyItem = (item: ScheduleItem) => {
+    setPendingCopyItem(item);
+  };
+
+  const handleConfirmCopyItem = async (targetDate: string, includeCost: boolean) => {
+    if (!pendingCopyItem) return;
+    const itemToCopy = pendingCopyItem;
+    const copiedItemData = buildCopiedScheduleItem(itemToCopy, targetDate, includeCost);
+    setPendingCopyItem(null);
+
+    const targetDayInfo = dates.find((d) => d.date === targetDate);
+    const targetLabel = targetDayInfo ? `Day ${targetDayInfo.dayNum} (${targetDayInfo.monthDay})` : targetDate;
+
+    try {
+      await handleSaveTripItem(copiedItemData, null);
+      if (window.navigator?.vibrate) {
+        try {
+          window.navigator.vibrate([25, 35]);
+        } catch (e) {}
+      }
+      setCopyItemFeedback(`已複製「${itemToCopy.title}」至 ${targetLabel}`);
+      setTimeout(() => {
+        setCopyItemFeedback((prev) => (prev?.includes(itemToCopy.title) ? null : prev));
+      }, 2800);
+    } catch (e) {
+      console.error('複製行程失敗:', e);
+    }
+  };
+
+  const handleCancelCopyItem = () => {
+    setPendingCopyItem(null);
   };
 
   const openMap = (location: string) => window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`, '_blank');
@@ -1242,6 +1317,14 @@ export default function App() {
                                          </div>
                                     </div>
                                     <div className="flex items-center gap-1 flex-shrink-0 self-start">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => { e.stopPropagation(); handleRequestCopyItem(item); }}
+                                        title="複製此行程到其他日期"
+                                        className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#8A7D70] hover:bg-sage hover:text-white active:scale-90 hover:border-sage shadow-2xs transition-all"
+                                      >
+                                        <Copy size={12} strokeWidth={2.5} />
+                                      </button>
                                       {index > 0 && (
                                         <button 
                                           type="button"
@@ -1485,12 +1568,23 @@ export default function App() {
                                             </div>
                                         );
                                     })()}
-                                    {(item.type === 'spot' || item.type === 'food') && item.spotDetails?.hasTicket && (
-                                        <div className="bg-white p-3 rounded-2xl border border-[#EAE4D4] flex justify-between items-center">
-                                            <div className="flex items-center gap-2"><Ticket size={14} className="text-sage"/><span className="text-xs font-bold text-cocoa font-sans">{item.type === 'food' ? '餐飲支出' : '預訂門票'}</span></div>
-                                            <span className="text-sm font-black text-sage font-sans tabular-nums">{item.spotDetails.currency} {Number(item.spotDetails.ticketCost).toLocaleString()}</span>
-                                        </div>
-                                    )}
+                                    {(item.type === 'spot' || item.type === 'food') && item.spotDetails && (item.spotDetails.hasTicket || (item.type === 'food' && Number(item.spotDetails.ticketCost) > 0)) && (() => {
+                                        const baseCost = Number(item.spotDetails.ticketCost) || 0;
+                                        const feePct = Number(item.spotDetails.serviceFeePercentage) || 0;
+                                        const totalCost = baseCost + (item.spotDetails.hasServiceFee && baseCost > 0 ? (baseCost * feePct) / 100 : 0);
+                                        return (
+                                            <div className="bg-white p-3 rounded-2xl border border-[#EAE4D4] flex justify-between items-center gap-2">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <Ticket size={14} className="text-sage"/>
+                                                    <span className="text-xs font-bold text-cocoa font-sans">{item.type === 'food' ? '餐飲支出' : '預訂門票'}</span>
+                                                    {item.spotDetails.hasServiceFee && feePct > 0 && (
+                                                        <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">含稅/手續費 {feePct}%</span>
+                                                    )}
+                                                </div>
+                                                <span className="text-sm font-black text-sage font-sans tabular-nums">{item.spotDetails.currency || 'TWD'} {Math.round(totalCost).toLocaleString()}</span>
+                                            </div>
+                                        );
+                                    })()}
                                     {item.notes && (
                                         <div className="flex gap-2 items-start bg-yellow-50/50 p-2.5 rounded-xl border border-yellow-100/50"><StickyNote size={15} className="text-yellow-500 mt-0.5 flex-shrink-0" /><p className="text-[11pt] font-medium text-cocoa font-sans whitespace-pre-wrap leading-relaxed">{item.notes}</p></div>
                                     )}
@@ -1638,7 +1732,27 @@ export default function App() {
           selectedDate={selectedDate}
           scheduleItems={scheduleItems}
         />
-        <BackupConfirmModal isOpen={isBackupConfirmOpen} onClose={() => setIsBackupConfirmOpen(false)} onConfirm={executeBackupTrip} tripName={currentTripName} />
+        <BackupConfirmModal
+          isOpen={isBackupConfirmOpen}
+          onClose={() => {
+            if (!isBackingUp) {
+              setIsBackupConfirmOpen(false);
+              setBackupCreatedCode(null);
+              setBackupError(null);
+            }
+          }}
+          onConfirm={executeBackupTrip}
+          tripName={currentTripName}
+          isProcessing={isBackingUp}
+          progress={backupProgress}
+          createdTripCode={backupCreatedCode}
+          errorMessage={backupError}
+          onOpenCopiedTrip={(code) => {
+            setIsBackupConfirmOpen(false);
+            setBackupCreatedCode(null);
+            openTrip(code, `${currentTripName} (副本)`);
+          }}
+        />
         <SwapDaysConfirmModal 
           isOpen={!!pendingSwapDays} 
           onClose={handleCancelSwapDays} 
@@ -1657,6 +1771,19 @@ export default function App() {
           currentItem={pendingMoveItem?.currentItem || null}
           targetItem={pendingMoveItem?.targetItem || null}
         />
+        <CopyItemConfirmModal
+          isOpen={!!pendingCopyItem}
+          onClose={handleCancelCopyItem}
+          onConfirm={handleConfirmCopyItem}
+          item={pendingCopyItem}
+          dates={dates}
+        />
+        {copyItemFeedback && (
+          <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[65] bg-sage text-white text-xs font-black px-4 py-2.5 rounded-full shadow-lg border-2 border-white flex items-center gap-2 animate-fade-in whitespace-nowrap max-w-[90vw] truncate">
+            <Copy size={14} strokeWidth={2.5} className="flex-shrink-0" />
+            <span className="truncate">{copyItemFeedback}</span>
+          </div>
+        )}
         <PocketPlacesModal 
           isOpen={isPocketModalOpen} 
           onClose={() => setIsPocketModalOpen(false)} 

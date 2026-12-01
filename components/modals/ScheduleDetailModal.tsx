@@ -272,15 +272,23 @@ export const ScheduleDetailModal = ({
                     })()}
 
                     {/* Ticket/Cost Info for Spot/Food */}
-                    {(item.type === 'spot' || item.type === 'food') && item.spotDetails?.hasTicket && (
-                        <div className="bg-white p-3 rounded-2xl border border-beige-dark flex justify-between items-center shadow-sm">
-                            <div className="flex items-center gap-2">
-                                <Ticket size={16} className="text-sage"/>
-                                <span className="text-xs font-bold text-cocoa">{item.type === 'food' ? '預計餐費' : '門票費用'}</span>
+                    {(item.type === 'spot' || item.type === 'food') && item.spotDetails && (item.spotDetails.hasTicket || (item.type === 'food' && Number(item.spotDetails.ticketCost) > 0)) && (() => {
+                        const baseCost = Number(item.spotDetails.ticketCost) || 0;
+                        const feePct = Number(item.spotDetails.serviceFeePercentage) || 0;
+                        const totalCost = baseCost + (item.spotDetails.hasServiceFee && baseCost > 0 ? (baseCost * feePct) / 100 : 0);
+                        return (
+                            <div className="bg-white p-3 rounded-2xl border border-beige-dark flex justify-between items-center shadow-sm gap-2">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <Ticket size={16} className="text-sage"/>
+                                    <span className="text-xs font-bold text-cocoa">{item.type === 'food' ? '預計餐費' : '門票費用'}</span>
+                                    {item.spotDetails.hasServiceFee && feePct > 0 && (
+                                        <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">含稅/手續費 {feePct}%</span>
+                                    )}
+                                </div>
+                                <span className="text-sm font-black text-sage font-sans tabular-nums tracking-tight">{item.spotDetails.currency || 'TWD'} {Math.round(totalCost).toLocaleString()}</span>
                             </div>
-                            <span className="text-sm font-black text-sage font-sans tabular-nums tracking-tight">{item.spotDetails.currency} {Number(item.spotDetails.ticketCost).toLocaleString()}</span>
-                        </div>
-                    )}
+                        );
+                    })()}
 
                     {/* Notes */}
                     {item.notes && (
