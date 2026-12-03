@@ -220,7 +220,7 @@ export const FlightTransportCard: React.FC<FlightTransportCardProps> = ({
       <div
         className={
           isTopBanner
-            ? 'relative w-full h-44 sm:h-56 overflow-hidden border-b border-[#EAE5DC] group/photo cursor-pointer bg-gray-100'
+            ? 'relative w-full h-[224px] overflow-hidden border-b border-[#EAE5DC] group/photo cursor-pointer bg-gray-100'
             : 'relative w-full rounded-2xl overflow-hidden border border-[#EAE5DC] shadow-sm group/photo cursor-pointer bg-gray-100 mt-3.5'
         }
         onClick={(e) => {
@@ -231,7 +231,7 @@ export const FlightTransportCard: React.FC<FlightTransportCardProps> = ({
         <img
           src={images[0]}
           alt={item.title || airlineName}
-          className={`w-full ${isTopBanner ? 'h-full' : 'h-44 sm:h-56'} object-cover transition-transform duration-500 group-hover/photo:scale-105`}
+          className={`w-full ${isTopBanner ? 'h-full' : 'h-[224px]'} object-cover transition-transform duration-500 group-hover/photo:scale-105`}
           style={{ objectPosition: `center ${photoOffsetY}%` }}
           referrerPolicy="no-referrer"
         />

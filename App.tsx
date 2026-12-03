@@ -4,7 +4,7 @@ import {
   MapPin, ArrowRight, Plane, Plus, X, Copy, BookOpen, ChevronLeft, Trash2,
   ChevronUp, ChevronDown, Navigation, StickyNote, Settings, AlertCircle, 
   CalendarCheck, Coins, Edit3, Users, Luggage, Briefcase, Bed, Car, Coffee, Utensils, ShoppingBag, Fuel, Ticket, Clock,
-  Train, Camera, Compass, Share2, Loader2, Bookmark, Layers, Lightbulb, Eye
+  Train, Camera, Compass, Share2, Loader2, Bookmark, Layers, Lightbulb, Eye, Move
 } from 'lucide-react';
 
 import { 
@@ -30,6 +30,7 @@ import { MembersView } from './components/MembersView';
 import { createTrip, joinTripByCode, subscribeToTrip, addTripItem, updateTripField, duplicateTrip, sortScheduleItems } from './services/tripService';
 import { getCachedTrip, getCachedTripAsync, setCachedTrip, clearCachedTrip } from './utils/tripCache';
 import { getExchangeRate } from './utils/currency';
+import { uploadOrCompressImage } from './utils/imageService';
 import { resolveStayDetails } from './src/utils/splitCost';
 import { buildCopiedScheduleItem } from './src/utils/copyScheduleItem';
 import { 
@@ -245,6 +246,11 @@ export default function App() {
   const [tipsCenterInitialTab, setTipsCenterInitialTab] = useState<'daily' | 'general' | 'photos'>('daily');
   const [tripTips, setTripTips] = useState<TripTipItem[]>([]);
   const [dayTipToDeleteDate, setDayTipToDeleteDate] = useState<string | null>(null);
+  const [coverPhoto, setCoverPhoto] = useState<string>('');
+  const [coverPhotoOffsetY, setCoverPhotoOffsetY] = useState<number>(50);
+  const [isUploadingCoverPhoto, setIsUploadingCoverPhoto] = useState<boolean>(false);
+  const [isEditingCoverOffset, setIsEditingCoverOffset] = useState<boolean>(false);
+  const coverPhotoInputRef = useRef<HTMLInputElement>(null);
 
   const currentDayIndex = tripDays.findIndex(d => d.date === selectedDate);
   const currentDayNumber = currentDayIndex >= 0 ? currentDayIndex + 1 : 1;
@@ -285,6 +291,55 @@ export default function App() {
         console.error('Failed to update tripTips:', err);
       });
     }
+  }, [currentTripId]);
+
+  const handleUploadCoverPhoto = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !currentTripId) return;
+    setIsUploadingCoverPhoto(true);
+    try {
+      const urlOrBase64 = await uploadOrCompressImage(file, currentTripId);
+      setCoverPhoto(urlOrBase64);
+      setCoverPhotoOffsetY(50);
+      const cached = getCachedTrip(currentTripId);
+      if (cached) {
+        setCachedTrip(currentTripId, { ...cached, coverPhoto: urlOrBase64, coverPhotoOffsetY: 50 });
+      }
+      await Promise.all([
+        updateTripField(currentTripId, 'coverPhoto', urlOrBase64),
+        updateTripField(currentTripId, 'coverPhotoOffsetY', 50),
+      ]);
+    } catch (err) {
+      console.error('Failed to upload cover photo:', err);
+    } finally {
+      setIsUploadingCoverPhoto(false);
+      if (coverPhotoInputRef.current) coverPhotoInputRef.current.value = '';
+    }
+  }, [currentTripId]);
+
+  const handleChangeCoverPhotoOffsetY = useCallback((val: number) => {
+    setCoverPhotoOffsetY(val);
+    if (!currentTripId) return;
+    const cached = getCachedTrip(currentTripId);
+    if (cached) {
+      setCachedTrip(currentTripId, { ...cached, coverPhotoOffsetY: val });
+    }
+    updateTripField(currentTripId, 'coverPhotoOffsetY', val).catch(err => {
+      console.error('Failed to update coverPhotoOffsetY:', err);
+    });
+  }, [currentTripId]);
+
+  const handleRemoveCoverPhoto = useCallback(() => {
+    setCoverPhoto('');
+    setIsEditingCoverOffset(false);
+    if (!currentTripId) return;
+    const cached = getCachedTrip(currentTripId);
+    if (cached) {
+      setCachedTrip(currentTripId, { ...cached, coverPhoto: '' });
+    }
+    updateTripField(currentTripId, 'coverPhoto', '').catch(err => {
+      console.error('Failed to remove cover photo:', err);
+    });
   }, [currentTripId]);
 
   const getACFruit = (str: string) => {
@@ -376,6 +431,8 @@ export default function App() {
     if (Array.isArray(data.members)) setMembers(data.members);
     if (Array.isArray(data.pocketItems)) setPocketItems(data.pocketItems);
     if (Array.isArray(data.tripTips)) setTripTips(data.tripTips);
+    if (typeof data.coverPhoto === 'string') setCoverPhoto(data.coverPhoto);
+    if (typeof data.coverPhotoOffsetY === 'number') setCoverPhotoOffsetY(data.coverPhotoOffsetY);
   }, [
     setTripDays,
     setSelectedDate,
@@ -408,6 +465,9 @@ export default function App() {
     setMembers([]);
     setPocketItems([]);
     setTripTips([]);
+    setCoverPhoto('');
+    setCoverPhotoOffsetY(50);
+    setIsEditingCoverOffset(false);
   }, [
     setTripDays,
     setSelectedDate,
@@ -572,6 +632,8 @@ export default function App() {
               currencies,
               members,
               tripTips,
+              coverPhoto,
+              coverPhotoOffsetY,
               scheduleOrder: cached?.scheduleOrder || scheduleItems.map((i) => String(i.id)),
             }
           : null;
@@ -941,12 +1003,94 @@ export default function App() {
                 </span>
               )}
             </button>
+            <input
+              ref={coverPhotoInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleUploadCoverPhoto}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={isUploadingCoverPhoto}
+              onClick={() => coverPhotoInputRef.current?.click()}
+              className="text-xs font-black text-cocoa bg-white hover:bg-sage/10 px-3 py-1.5 rounded-xl border-2 border-beige-dark hover:border-sage flex items-center gap-1.5 shadow-hard-sm transition-all active:scale-95 cursor-pointer disabled:opacity-60"
+              title={coverPhoto ? '更換行程封面照片' : '上傳行程封面照片'}
+            >
+              {isUploadingCoverPhoto ? (
+                <Loader2 size={13} className="animate-spin text-sage" />
+              ) : (
+                <Camera size={13} strokeWidth={2.5} className="text-sage" />
+              )}
+              <span>{coverPhoto ? '更換封面' : '封面照片'}</span>
+            </button>
             {isTripLoading && (
               <span className="text-[11px] font-bold text-sage bg-white/90 border border-sage/30 px-2.5 py-1 rounded-xl flex items-center gap-1.5 shadow-sm">
                 <Loader2 size={12} className="animate-spin text-sage" /> 同步手帳中...
               </span>
             )}
           </div>
+
+          {coverPhoto && (
+            <div className="mt-3 space-y-2">
+              <div
+                onClick={() => setLightboxState({ images: [coverPhoto], index: 0 })}
+                className="relative w-full h-[224px] rounded-2xl overflow-hidden border-2 border-beige-dark shadow-sm group/cover cursor-pointer bg-gray-100"
+              >
+                <img
+                  src={coverPhoto}
+                  alt={currentTripName}
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover/cover:scale-105"
+                  style={{ objectPosition: `center ${coverPhotoOffsetY}%` }}
+                  referrerPolicy="no-referrer"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-0 group-hover/cover:opacity-100 transition-opacity pointer-events-none" />
+                <div
+                  className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingCoverOffset((prev) => !prev)}
+                    className="px-2.5 py-1 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-[10px] font-black flex items-center gap-1 border border-white/20 shadow-sm cursor-pointer"
+                    title="調整封面照片上下顯示位置"
+                  >
+                    <Move size={11} /> 位置
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRemoveCoverPhoto}
+                    className="p-1.5 rounded-full bg-black/55 hover:bg-red-500 backdrop-blur-md text-white border border-white/20 shadow-sm cursor-pointer transition-colors"
+                    title="移除封面照片"
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </div>
+              </div>
+
+              {isEditingCoverOffset && (
+                <div className="bg-white/95 px-3 py-2 rounded-xl border border-beige-dark shadow-sm flex items-center gap-3">
+                  <span className="text-[10px] font-black text-cocoa whitespace-nowrap">上下視野 {coverPhotoOffsetY}%</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={coverPhotoOffsetY}
+                    onChange={(e) => handleChangeCoverPhotoOffsetY(Number(e.target.value))}
+                    className="flex-1 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-sage"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingCoverOffset(false)}
+                    className="text-[10px] font-black text-sage px-2 py-0.5 rounded bg-sage/10"
+                  >
+                    完成
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </header>
 
         <main className="min-h-[calc(100vh-160px)]">
@@ -1268,7 +1412,7 @@ export default function App() {
                             {/* 卡片頂部封面橫幅 (Top Cover Banner) */}
                             {item.images && item.images.length > 0 && item.photoPlacement === 'top' && (
                                 <div 
-                                    className="relative w-full h-44 sm:h-56 overflow-hidden border-b border-[#EAE4D4] group/photo cursor-pointer bg-gray-100"
+                                    className="relative w-full h-[224px] overflow-hidden border-b border-[#EAE4D4] group/photo cursor-pointer bg-gray-100"
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         setLightboxState({ images: item.images!, index: 0 });
@@ -1392,7 +1536,7 @@ export default function App() {
                                             <img 
                                                 src={item.images[0]} 
                                                 alt={item.title}
-                                                className="w-full h-44 sm:h-56 object-cover transition-transform duration-500 group-hover/photo:scale-105"
+                                                className="w-full h-[224px] object-cover transition-transform duration-500 group-hover/photo:scale-105"
                                                 style={{ objectPosition: `center ${item.photoOffsetY ?? 50}%` }}
                                                 referrerPolicy="no-referrer"
                                             />
@@ -1604,7 +1748,7 @@ export default function App() {
                                             <img 
                                                 src={item.images[0]} 
                                                 alt={item.title}
-                                                className="w-full h-44 sm:h-56 object-cover transition-transform duration-500 group-hover/photo:scale-105"
+                                                className="w-full h-[224px] object-cover transition-transform duration-500 group-hover/photo:scale-105"
                                                 style={{ objectPosition: `center ${item.photoOffsetY ?? 50}%` }}
                                                 referrerPolicy="no-referrer"
                                             />

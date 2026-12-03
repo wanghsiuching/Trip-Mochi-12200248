@@ -78,7 +78,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
     if (!images || images.length === 0) return null;
     const containerClass =
       variant === 'top'
-        ? 'relative w-full h-44 sm:h-56 overflow-hidden border-b-2 border-beige-dark group/photo cursor-pointer bg-gray-100'
+        ? 'relative w-full h-[224px] overflow-hidden border-b-2 border-beige-dark group/photo cursor-pointer bg-gray-100'
         : variant === 'bottom'
           ? 'relative w-full rounded-2xl overflow-hidden border-2 border-beige-dark shadow-sm group/photo cursor-pointer bg-gray-100 mt-2'
           : 'relative w-full rounded-2xl overflow-hidden border-2 border-beige-dark shadow-sm group/photo cursor-pointer bg-gray-100';
@@ -94,7 +94,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
         <img
           src={images[0]}
           alt={title}
-          className={`w-full ${variant === 'top' ? 'h-full' : 'h-44 sm:h-56'} object-cover transition-transform duration-500 group-hover/photo:scale-105`}
+          className={`w-full ${variant === 'top' ? 'h-full' : 'h-[224px]'} object-cover transition-transform duration-500 group-hover/photo:scale-105`}
           style={{ objectPosition: `center ${offsetY}%` }}
           referrerPolicy="no-referrer"
         />
