@@ -16,6 +16,7 @@ import {
 } from '../types';
 import { TimePickerField } from './TimePickerComponents';
 import { AutoWrapInput } from './AutoWrapInput';
+import { Avatar } from '../src/avatar/Avatar';
 import { getExchangeRate, POPULAR_CURRENCIES } from '../utils/currency';
 import {
   resolveTransitExtraFeeItems,
@@ -1209,13 +1210,16 @@ export const TransitLegEditor: React.FC<{
                       type="button"
                       aria-pressed={isSelected}
                       onClick={() => onToggleParticipant(m.id)}
-                      className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border-2 transition-all cursor-pointer ${
+                      className={`min-h-[44px] flex items-center gap-1.5 pl-2 pr-3.5 py-2 rounded-xl text-xs font-bold border-2 transition-all cursor-pointer ${
                         isSelected
                           ? 'bg-sage text-white border-sage shadow-sm'
                           : 'bg-white text-gray-500 border-beige-dark hover:border-sage/50'
                       }`}
                     >
-                      {m.name}
+                      <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
+                        <Avatar id={m.avatar} seed={m.name} size={24} />
+                      </span>
+                      <span>{m.name}</span>
                     </button>
                   );
                 })}

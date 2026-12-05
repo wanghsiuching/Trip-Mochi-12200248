@@ -13,6 +13,7 @@ import { getExchangeRate, POPULAR_CURRENCIES } from '../../utils/currency';
 import { compressImageToBase64, uploadOrCompressImage } from '../../utils/imageService';
 import { splitCost, calculateNights, DEFAULT_STAY_FEE_RATE, resolveTransitDetails } from '../../src/utils/splitCost';
 import { AutoWrapInput } from '../AutoWrapInput';
+import { Avatar } from '../../src/avatar/Avatar';
 
 const CuteButton = ({ checked, onChange, icon: Icon, label, activeColor = 'bg-orange-100 text-orange-500 border-orange-200' }: any) => (
     <button
@@ -731,9 +732,12 @@ export const AddScheduleModal = ({
                       type="button"
                       aria-pressed={isSelected}
                       onClick={() => toggle(m.id)}
-                      className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border-2 transition-all ${isSelected ? 'bg-sage text-white border-sage shadow-sm' : 'bg-white text-gray-500 border-beige-dark hover:border-sage/50'}`}
+                      className={`min-h-[44px] flex items-center gap-1.5 pl-2 pr-3.5 py-2 rounded-xl text-xs font-bold border-2 transition-all ${isSelected ? 'bg-sage text-white border-sage shadow-sm' : 'bg-white text-gray-500 border-beige-dark hover:border-sage/50'}`}
                   >
-                      {m.name}
+                      <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
+                          <Avatar id={m.avatar} seed={m.name} size={24} />
+                      </span>
+                      <span>{m.name}</span>
                   </button>
               );
           })}

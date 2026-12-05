@@ -1,19 +1,20 @@
 import { useState } from 'react';
 import { Member } from '../types';
-import { getDefaultMemberAvatar } from '../constants/avatars';
+import { defaultAvatarId, parseAvatarId } from '../src/avatar/avatarSvg';
 import { addTripItem, updateTripField } from '../services/tripService';
 
 export const useMembersData = (currentTripId: string) => {
   const [members, setMembers] = useState<Member[]>([]);
 
-  const handleAddMember = (name: string, avatar: string | null) => {
+  const handleAddMember = (name: string, avatar?: string | null) => {
     const fruits = [
       '🍎', '🍏', '🍐', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🫐', 
       '🍈', '🍒', '🍑', '🥭', '🍍', '🥥', '🥝', '🍅', '🥑', '🍆',
       '🥕', '🌽', '🌶️', '🫑', '🥒', '🥬', '🥦', '🍄', '栗', '🌰'
     ];
     const randomFruit = fruits[Math.floor(Math.random() * fruits.length)];
-    const finalAvatar = avatar || getDefaultMemberAvatar(name || `member-${Date.now()}`);
+    const parsed = parseAvatarId(avatar);
+    const finalAvatar = parsed ? avatar! : defaultAvatarId(name || `member-${Date.now()}`);
     addTripItem(currentTripId, 'members', { 
       id: Date.now().toString(), 
       name, 

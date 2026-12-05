@@ -13,6 +13,7 @@ import { TransportCard } from './transport/TransportCard';
 import { bookingFlightToTransport } from './transport/adapters';
 import { Lightbox } from './Lightbox';
 import { AutoWrapInput } from './AutoWrapInput';
+import { Avatar } from '../src/avatar/Avatar';
 
 interface BookingsViewProps {
   tripId?: string;
@@ -723,11 +724,14 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                 <div className="pt-3 border-t-2 border-dashed border-beige-dark flex justify-between items-center">
                                     <div className="flex items-center gap-2">
                                         <div className="flex -space-x-2">
-                                            {acc.participants.slice(0, 3).map((pid, i) => (
-                                                <div key={i} className="w-6 h-6 rounded-full bg-purple-100 border-2 border-white flex items-center justify-center text-[10px] font-black text-purple-700 shadow-xs">
-                                                    {members.find(m => m.id === pid)?.name[0] || '人'}
-                                                </div>
-                                            ))}
+                                            {acc.participants.slice(0, 3).map((pid, i) => {
+                                                const partMember = members.find(m => m.id === pid);
+                                                return (
+                                                  <div key={i} className="rounded-full bg-white border-2 border-white overflow-hidden flex items-center justify-center shadow-xs" title={partMember?.name || '成員'}>
+                                                      <Avatar id={partMember?.avatar} seed={partMember?.name || pid} size={24} />
+                                                  </div>
+                                                );
+                                            })}
                                             {(acc.participants.length > 3) && (
                                                 <div className="w-6 h-6 rounded-full bg-gray-100 border-2 border-white flex items-center justify-center text-[8px] font-bold text-gray-500">
                                                     +{acc.participants.length - 3}
@@ -867,12 +871,15 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
 
                                 <div className="pt-4 border-t-2 border-dashed border-beige-dark flex justify-between items-center">
                                     <div className="flex -space-x-2">
-                                        {car.participants?.slice(0, 3).map((pid, i) => (
-                                            <div key={i} className="w-8 h-8 rounded-full bg-gray-200 border-2 border-white flex items-center justify-center text-xs font-bold text-gray-500 shadow-sm">
-                                                {members.find(m => m.id === pid)?.name[0]}
-                                            </div>
-                                        ))}
-                                        {(car.participants?.length || 0) > 3 && <div className="w-8 h-8 rounded-full bg-gray-100 border-2 border-white flex items-center justify-center text-[10px] font-bold">+{car.participants!.length - 3}</div>}
+                                        {car.participants?.slice(0, 3).map((pid, i) => {
+                                            const partMember = members.find(m => m.id === pid);
+                                            return (
+                                              <div key={i} className="rounded-full bg-white border-2 border-white overflow-hidden flex items-center justify-center shadow-sm" title={partMember?.name || '成員'}>
+                                                  <Avatar id={partMember?.avatar} seed={partMember?.name || pid} size={24} />
+                                              </div>
+                                            );
+                                        })}
+                                        {(car.participants?.length || 0) > 3 && <div className="w-6 h-6 rounded-full bg-gray-100 border-2 border-white flex items-center justify-center text-[9px] font-bold">+{car.participants!.length - 3}</div>}
                                     </div>
                                     <div className="text-right">
                                         <div className="text-[10px] font-bold text-gray-400 uppercase">每人分攤 (含稅)</div>
@@ -1195,7 +1202,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                 <label className="text-[10px] font-bold text-gray-400 block mb-2">參與分攤成員</label>
                                 <div className="flex flex-wrap gap-2">
                                     {members.map(m => (
-                                       <button key={m.id} onClick={() => toggleFlightParticipant(m.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${editingFlight.participants?.includes(m.id) ? 'bg-sage text-white border-sage' : 'bg-gray-50 text-gray-400 border-gray-200'}`}>{m.name}</button>
+                                       <button key={m.id} type="button" onClick={() => toggleFlightParticipant(m.id)} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${editingFlight.participants?.includes(m.id) ? 'bg-sage text-white border-sage' : 'bg-gray-50 text-gray-500 border-gray-200'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
                                     ))}
                                 </div>
                             </div>
@@ -1346,7 +1353,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                 feePct={editingAcc.serviceFeePercentage} 
                             />
 
-                            <div><label className="text-[10px] font-bold text-gray-400 block mb-2">分攤成員</label><div className="flex flex-wrap gap-2">{members.map(m => (<button key={m.id} onClick={() => toggleAccParticipant(m.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${editingAcc.participants.includes(m.id) ? 'bg-sage text-white border-sage' : 'bg-gray-50 text-gray-400 border-gray-200'}`}>{m.name}</button>))}</div></div>
+                            <div><label className="text-[10px] font-bold text-gray-400 block mb-2">分攤成員</label><div className="flex flex-wrap gap-2">{members.map(m => (<button key={m.id} type="button" onClick={() => toggleAccParticipant(m.id)} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${editingAcc.participants.includes(m.id) ? 'bg-sage text-white border-sage' : 'bg-gray-50 text-gray-500 border-gray-200'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>))}</div></div>
                         </div>
 
                         <PhotoUploadSection
@@ -1479,7 +1486,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                 feePct={editingCar.serviceFeePercentage} 
                             />
 
-                            <div><label className="text-[10px] font-bold text-gray-400 block mb-2">分攤成員</label><div className="flex flex-wrap gap-2">{members.map(m => (<button key={m.id} onClick={() => toggleCarParticipant(m.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${editingCar.participants?.includes(m.id) ? 'bg-sage text-white border-sage' : 'bg-gray-50 text-gray-400 border-gray-200'}`}>{m.name}</button>))}</div></div>
+                            <div><label className="text-[10px] font-bold text-gray-400 block mb-2">分攤成員</label><div className="flex flex-wrap gap-2">{members.map(m => (<button key={m.id} type="button" onClick={() => toggleCarParticipant(m.id)} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${editingCar.participants?.includes(m.id) ? 'bg-sage text-white border-sage' : 'bg-gray-50 text-gray-500 border-gray-200'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>))}</div></div>
                         </div>
 
                         <PhotoUploadSection

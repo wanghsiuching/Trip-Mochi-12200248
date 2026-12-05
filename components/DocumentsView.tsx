@@ -31,7 +31,7 @@ import {
   Users
 } from 'lucide-react';
 import { TravelDocument, DocumentCategory, Member } from '../types';
-import { MemberAvatar } from './MemberAvatar';
+import { Avatar } from '../src/avatar/Avatar';
 import { compressImageToBase64, uploadOrCompressImage } from '../utils/imageService';
 import { Lightbox } from './Lightbox';
 
@@ -385,14 +385,9 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                         <span className="text-[10px] font-black text-cocoa">👥 全體</span>
                       ) : (
                         <>
-                          <MemberAvatar
-                            avatar={memberObj?.avatar}
-                            name={doc.holder}
-                            id={memberObj?.id}
-                            size="xs"
-                            showBorder={false}
-                            className="w-4 h-4"
-                          />
+                          <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden">
+                            <Avatar id={memberObj?.avatar} seed={doc.holder} size={24} />
+                          </span>
                           <span className="text-[10px] font-black text-cocoa">{doc.holder}</span>
                         </>
                       )}
@@ -736,20 +731,15 @@ const DocumentModal: React.FC<DocumentModalProps> = ({
                     type="button"
                     key={m.id}
                     onClick={() => setHolder(m.name)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border-2 text-xs font-bold transition-all active:scale-95 ${
+                    className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-full border-2 text-xs font-bold transition-all active:scale-95 ${
                       isSelected
                         ? 'bg-sage text-white border-sage-dark shadow-sm scale-105'
                         : 'bg-white text-cocoa border-beige-dark hover:border-sage/60'
                     }`}
                   >
-                    <MemberAvatar
-                      avatar={m.avatar}
-                      name={m.name}
-                      id={m.id}
-                      size="xs"
-                      showBorder={false}
-                      className="w-4 h-4 rounded-full"
-                    />
+                    <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
+                      <Avatar id={m.avatar} seed={m.name} size={24} />
+                    </span>
                     <span>{m.name}</span>
                   </button>
                 );
@@ -929,14 +919,9 @@ const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
                   <span>👥 全體成員</span>
                 ) : (
                   <>
-                    <MemberAvatar
-                      avatar={memberObj?.avatar}
-                      name={doc.holder}
-                      id={memberObj?.id}
-                      size="xs"
-                      showBorder={false}
-                      className="w-4 h-4"
-                    />
+                    <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden">
+                      <Avatar id={memberObj?.avatar} seed={doc.holder} size={24} />
+                    </span>
                     <span>{doc.holder}</span>
                   </>
                 )}

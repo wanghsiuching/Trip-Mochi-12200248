@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { ScheduleItem, Currency, Member } from '../../types';
 import { TransitLegChainView } from '../TransitComponents';
-import { MemberAvatar } from '../MemberAvatar';
+import { Avatar } from '../../src/avatar/Avatar';
 import { Lightbox } from '../Lightbox';
 import { TransportCard } from '../transport/TransportCard';
 import { scheduleItemToTransport } from '../transport/adapters';
@@ -319,17 +319,10 @@ export const ScheduleDetailModal = ({
                                 if (!isParticipant) return null;
 
                                 return (
-                                    <div key={m.id} className="flex items-center gap-1.5 bg-white px-2 py-1 rounded-lg border border-beige-dark shadow-sm">
-                                        <div className="w-4 h-4 rounded-full overflow-hidden flex items-center justify-center">
-                                            <MemberAvatar 
-                                              avatar={m.avatar} 
-                                              name={m.name} 
-                                              id={m.id} 
-                                              size="xs" 
-                                              showBorder={false}
-                                              className="w-full h-full"
-                                            />
-                                        </div>
+                                    <div key={m.id} className="flex items-center gap-1.5 bg-white pl-1.5 pr-2.5 py-1 rounded-lg border border-beige-dark shadow-sm">
+                                        <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden">
+                                            <Avatar id={m.avatar} seed={m.name} size={24} />
+                                        </span>
                                         <span className="text-[10px] font-bold text-gray-500">{m.name}</span>
                                     </div>
                                 );

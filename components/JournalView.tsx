@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { PenTool, Trash2, X, Feather, Send, Check, AlertCircle, Camera, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { Journal, Member, Comment } from '../types';
 import { DateTimePickerField } from './TimePickerComponents';
-import { MemberAvatar } from './MemberAvatar';
+import { Avatar } from '../src/avatar/Avatar';
 import { compressImageToBase64, uploadOrCompressImage } from '../utils/imageService';
 import { Lightbox } from './Lightbox';
 import { AutoWrapInput } from './AutoWrapInput';
@@ -329,13 +329,11 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
                         <div key={journal.id} className="bg-white rounded-[2rem] p-5 shadow-hard-sm border-2 border-beige-dark flex flex-col relative group hover:-translate-y-1 transition-transform duration-300">
                             <div className="flex justify-between items-center mb-3">
                                 <div className="flex items-center gap-2">
-                                     <div className="w-8 h-8 rounded-full overflow-hidden shadow-sm">
-                                         <MemberAvatar 
-                                           avatar={journalAuthorMember?.avatar} 
-                                           name={journal.author} 
-                                           id={journalAuthorMember?.id} 
-                                           size="sm"
-                                           className="w-full h-full"
+                                     <div aria-hidden="true" className="rounded-full overflow-hidden shadow-sm bg-beige border border-beige-dark flex-shrink-0">
+                                         <Avatar
+                                           id={journalAuthorMember?.avatar}
+                                           seed={journal.author}
+                                           size={40}
                                          />
                                      </div>
                                      <div className="flex flex-col">
@@ -450,14 +448,8 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
 
                                             return (
                                                 <div key={c.id} className="flex gap-2 items-start group/comment">
-                                                    <div className="w-6 h-6 rounded-full flex-shrink-0 overflow-hidden">
-                                                        <MemberAvatar 
-                                                          avatar={author?.avatar} 
-                                                          name={author?.name || '成員'} 
-                                                          id={author?.id} 
-                                                          size="xs"
-                                                          className="w-full h-full"
-                                                        />
+                                                    <div aria-hidden="true" className="rounded-full flex-shrink-0 overflow-hidden">
+                                                        <Avatar id={author?.avatar} seed={author?.name || '成員'} size={24} />
                                                     </div>
                                                     <div className="flex-1 min-w-0">
                                                         {isEditing ? (
@@ -515,16 +507,11 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
                                             <button
                                                 key={m.id}
                                                 onClick={(e) => { e.stopPropagation(); selectCommentAuthor(journal.id, m.id); }}
-                                                className={`flex-shrink-0 flex items-center gap-1.5 px-2 py-1 rounded-full border-2 transition-all ${isSelected ? 'bg-sage text-white border-sage shadow-sm' : 'bg-white text-gray-400 border-beige-dark hover:bg-gray-50'}`}
+                                                className={`flex-shrink-0 flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full border-2 transition-all ${isSelected ? 'bg-sage text-white border-sage shadow-sm' : 'bg-white text-gray-500 border-beige-dark hover:bg-gray-50'}`}
                                             >
-                                                <MemberAvatar 
-                                                  avatar={m.avatar} 
-                                                  name={m.name} 
-                                                  id={m.id} 
-                                                  size="xs" 
-                                                  showBorder={false}
-                                                  className="w-4 h-4"
-                                                />
+                                                <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
+                                                  <Avatar id={m.avatar} seed={m.name} size={24} />
+                                                </span>
                                                 <span className="text-xs font-bold">{m.name}</span>
                                             </button>
                                         );
@@ -603,17 +590,12 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
                                     type="button"
                                     key={m.id}
                                     onClick={() => setForm({...form, author: m.name})}
-                                    className={`px-3 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap transition-all flex items-center gap-1.5 font-bold ${form.author === m.name ? 'bg-sage text-white border-sage-dark shadow-sm' : 'border-beige-dark text-gray-400 bg-beige/40'}`}
+                                    className={`pl-2 pr-3 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap transition-all flex items-center gap-1.5 font-bold ${form.author === m.name ? 'bg-sage text-white border-sage-dark shadow-sm' : 'border-beige-dark text-gray-500 bg-beige/40'}`}
                                 >
-                                    <MemberAvatar 
-                                      avatar={m.avatar} 
-                                      name={m.name} 
-                                      id={m.id} 
-                                      size="xs" 
-                                      showBorder={false}
-                                      className="w-4 h-4"
-                                    />
-                                    {m.name}
+                                    <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
+                                      <Avatar id={m.avatar} seed={m.name} size={24} />
+                                    </span>
+                                    <span>{m.name}</span>
                                 </button>
                             ))}
                         </div>

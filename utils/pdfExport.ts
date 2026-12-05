@@ -13,7 +13,7 @@ import {
   TravelDocument
 } from '../types';
 import { getExchangeRate } from './currency';
-import { getMemberAvatarSrc } from '../constants/avatars';
+import { avatarSvg, defaultAvatarId, parseAvatarId } from '../src/avatar/avatarSvg';
 import { resolveStayDetails, resolveTransitDetails } from '../src/utils/splitCost';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -417,9 +417,15 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
     return amount * rate;
   };
 
-  const effectiveMembers = (members && members.length > 0)
+  const effectiveMembers: Member[] = (members && members.length > 0)
     ? members
-    : [{ id: 'default', name: '我', avatar: null, fruit: '👤' }];
+    : [{ id: 'default', name: '我', fruit: '👤' }];
+
+  const getMemberAvatarDataUri = (avatar: string | undefined, seed: string): string => {
+    const parsed = parseAvatarId(avatar) ?? parseAvatarId(defaultAvatarId(seed));
+    const svg = parsed ? avatarSvg(parsed.style, parsed.index) : '';
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  };
 
   interface MemberScheduleCostItem {
     id: string;
@@ -622,7 +628,7 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
   // 1. 生成全員預計分攤總覽卡片
   const memberOverviewCardsHtml = effectiveMembers.map(member => {
     const data = memberCostMap.get(member.id)!;
-    const avatarSrc = getMemberAvatarSrc(member.avatar, member.name, member.id);
+    const avatarSrc = getMemberAvatarDataUri(member.avatar, member.name || member.id);
     return `
       <div class="member-overview-card">
         <img src="${avatarSrc}" class="member-overview-avatar" alt="${escapeHtml(member.name)}" />
@@ -636,7 +642,7 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
   // 2. 生成各成員詳細行程分攤明細清冊
   const memberBreakdownSectionsHtml = effectiveMembers.map(member => {
     const data = memberCostMap.get(member.id)!;
-    const avatarSrc = getMemberAvatarSrc(member.avatar, member.name, member.id);
+    const avatarSrc = getMemberAvatarDataUri(member.avatar, member.name || member.id);
 
     let contentHtml = '';
     if (data.breakdown.length === 0) {

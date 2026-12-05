@@ -13,7 +13,7 @@ import { Expense, Member, Currency, Comment } from '../types';
 import { ToggleSwitch, DeleteItemConfirmModal } from './modals';
 import { DatePickerField, TimePickerField, DateTimePickerField } from './TimePickerComponents';
 import { AutoWrapInput } from './AutoWrapInput';
-import { MemberAvatar } from './MemberAvatar';
+import { Avatar } from '../src/avatar/Avatar';
 import { ExpenseDistributionChart, detectExpenseCategory, ExpenseCategoryKey } from './ExpenseDistributionChart';
 import { uploadOrCompressImage, calculateImageBudget, balanceImagesForDocument } from '../utils/imageService';
 import { Lightbox } from './Lightbox';
@@ -456,7 +456,14 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             <div className="absolute top-0 right-0 p-4 opacity-5"><HelpCircle size={80}/></div>
             <div className="flex justify-between items-center mb-6">
                 <div className="flex items-center gap-3">
-                    <span className="text-3xl bg-beige p-2 rounded-2xl">{members.find(m => m.name === filter)?.fruit}</span>
+                    {(() => {
+                      const filterMember = members.find(m => m.name === filter);
+                      return (
+                        <div aria-hidden="true" className="bg-beige p-1.5 rounded-2xl border border-beige-dark flex items-center justify-center">
+                          <Avatar id={filterMember?.avatar} seed={filter} size={40} />
+                        </div>
+                      );
+                    })()}
                     <div>
                         <h4 className="font-black text-cocoa text-xl">{filter} 的分帳結報</h4>
                     </div>
@@ -583,21 +590,22 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
                         <div>
                             <label className="text-[10px] text-gray-400 block mb-2 font-bold ml-1 flex items-center gap-1"><User size={12}/> 付款人 (誰墊付?)</label>
-                            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">{members.map(m => (<button key={m.id} onClick={() => setForm({...form, payer: m.name})} className={`px-4 py-2 rounded-full text-xs border-2 whitespace-nowrap font-bold transition-all ${form.payer === m.name ? 'bg-sage text-white border-sage shadow-md' : 'bg-white text-gray-400 border-beige-dark'}`}>{m.name}</button>))}</div>
+                            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">{members.map(m => (<button key={m.id} type="button" onClick={() => setForm({...form, payer: m.name})} className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-full text-xs border-2 whitespace-nowrap font-bold transition-all ${form.payer === m.name ? 'bg-sage text-white border-sage shadow-md' : 'bg-white text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>))}</div>
                         </div>
 
                         <div className="bg-white p-3 rounded-xl border-2 border-beige-dark shadow-sm">
                             <div className="flex justify-between items-center mb-2">
                                 <label className="text-[10px] text-gray-400 font-bold block flex items-center gap-1"><Users size={12}/> 參與分攤成員</label>
                                 <div className="flex gap-2">
-                                    <button onClick={() => setForm({...form, involvedMembers: members.map(m => m.name)})} className="text-[10px] bg-white border-2 border-beige-dark text-cocoa font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-beige active:scale-95 transition-all">全選</button>
-                                    <button onClick={() => setForm({...form, involvedMembers: []})} className="text-[10px] bg-white border-2 border-beige-dark text-gray-400 font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-gray-50 active:scale-95 transition-all">清除</button>
+                                    <button type="button" onClick={() => setForm({...form, involvedMembers: members.map(m => m.name)})} className="text-[10px] bg-white border-2 border-beige-dark text-cocoa font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-beige active:scale-95 transition-all">全選</button>
+                                    <button type="button" onClick={() => setForm({...form, involvedMembers: []})} className="text-[10px] bg-white border-2 border-beige-dark text-gray-400 font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-gray-50 active:scale-95 transition-all">清除</button>
                                 </div>
                             </div>
                             <div className="flex flex-wrap gap-2">
                                 {members.map(m => (
-                                    <button key={m.id} onClick={() => toggleGeneralInvolved(m.name)} className={`px-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${form.involvedMembers.includes(m.name) ? 'bg-orange-50 text-orange-500 border-orange-200' : 'bg-white text-gray-300 border-beige-dark'}`}>
-                                        {m.name}
+                                    <button key={m.id} type="button" onClick={() => toggleGeneralInvolved(m.name)} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${form.involvedMembers.includes(m.name) ? 'bg-orange-50 text-orange-500 border-orange-200' : 'bg-white text-gray-400 border-beige-dark'}`}>
+                                        <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={m.avatar} seed={m.name} size={24} /></span>
+                                        <span>{m.name}</span>
                                     </button>
                                 ))}
                             </div>
@@ -666,8 +674,10 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 <div className="mb-4 overflow-x-auto no-scrollbar py-2 flex gap-2.5 items-center">
                     <button onClick={() => setFilter('all')} className={`flex-shrink-0 px-5 py-2.5 rounded-full border-2 font-black text-sm transition-all ${filter === 'all' ? 'bg-cocoa text-white border-cocoa shadow-md' : 'bg-white text-gray-400 border-beige-dark'}`}>全部</button>
                     {members.map(m => (
-                        <button key={m.id} onClick={() => setFilter(m.name)} className={`flex-shrink-0 flex items-center gap-2 px-4 py-2 rounded-full border-2 transition-all ${filter === m.name ? 'bg-sage text-white border-sage shadow-md scale-105' : 'bg-white text-gray-400 border-beige-dark'}`}>
-                            <MemberAvatar avatar={m.avatar} name={m.name} id={m.id} size="xs" showBorder={false} className="w-5 h-5 border border-white/50" />
+                        <button key={m.id} onClick={() => setFilter(m.name)} className={`flex-shrink-0 flex items-center gap-2 pl-2.5 pr-4 py-1.5 rounded-full border-2 transition-all ${filter === m.name ? 'bg-sage text-white border-sage shadow-md scale-105' : 'bg-white text-gray-500 border-beige-dark'}`}>
+                            <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white border border-white/50">
+                              <Avatar id={m.avatar} seed={m.name} size={24} />
+                            </span>
                             <span className="text-sm font-bold">{m.name}</span>
                         </button>
                     ))}
@@ -722,14 +732,11 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                             </button>
 
                                             <div className="flex items-center gap-4 mb-4">
-                                                <div className="w-14 h-14 rounded-full bg-beige border-2 border-beige-dark flex-shrink-0 flex items-center justify-center relative overflow-hidden shadow-inner p-0.5">
-                                                    <MemberAvatar 
-                                                      avatar={payerMember?.avatar} 
-                                                      name={exp.payer} 
-                                                      id={payerMember?.id} 
-                                                      size="lg" 
-                                                      showBorder={false}
-                                                      className="w-full h-full"
+                                                <div aria-hidden="true" className="w-12 h-12 rounded-full bg-beige border-2 border-beige-dark flex-shrink-0 flex items-center justify-center relative overflow-hidden shadow-inner">
+                                                    <Avatar
+                                                      id={payerMember?.avatar}
+                                                      seed={exp.payer}
+                                                      size={40}
                                                     />
                                                     {isPayer && <div className="absolute bottom-0 w-full bg-sage/90 text-white text-[8px] font-black py-0.5 text-center">付款人</div>}
                                                 </div>
@@ -756,9 +763,9 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                 <div className="flex justify-between items-center mb-3 gap-2 flex-wrap">
                                                     <div className="flex items-center gap-2 flex-wrap">
                                                         <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">分攤成員及繳費狀態</span>
-                                                        <span className="inline-flex items-center gap-1 text-[11px] font-black text-cocoa bg-beige/70 px-2 py-0.5 rounded-lg border border-beige-dark">
-                                                            <User size={11} className="text-sage" />
-                                                            付款人：{exp.payer}
+                                                        <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-cocoa bg-beige/70 pl-1.5 pr-2.5 py-0.5 rounded-lg border border-beige-dark">
+                                                            <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={payerMember?.avatar} seed={exp.payer} size={24} /></span>
+                                                            <span>付款人：{exp.payer}</span>
                                                         </span>
                                                     </div>
                                                     <span className="text-sm sm:text-base font-black text-sage-dark bg-sage-light px-3 py-1 rounded-xl border border-sage/20 font-sans tabular-nums tracking-tight">每人 NT$ {Math.round(splitAmountTWD).toLocaleString()}</span>
@@ -766,12 +773,14 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                 <div className="flex flex-wrap gap-2 items-center">
                                                     {exp.involvedMembers?.map(mName => {
                                                         const isSettled = exp.payer === mName || (exp.settledMembers || []).includes(mName);
+                                                        const involvedMember = members.find(m => m.name === mName);
                                                         return (
                                                             <button 
                                                                 key={mName} 
                                                                 onClick={(e) => { e.stopPropagation(); performToggle(exp, mName); }} 
-                                                                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border-2 transition-all active:scale-95 ${isSettled ? 'bg-sage-light/50 border-sage/30 text-sage' : 'bg-orange-50 border-orange-100 text-orange-400 shadow-sm'}`}
+                                                                className={`flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl border-2 transition-all active:scale-95 ${isSettled ? 'bg-sage-light/50 border-sage/30 text-sage' : 'bg-orange-50 border-orange-100 text-orange-400 shadow-sm'}`}
                                                             >
+                                                                <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={involvedMember?.avatar} seed={mName} size={24} /></span>
                                                                 <div className="flex flex-col items-start leading-tight">
                                                                     <span className="text-xs font-black">{mName}</span>
                                                                     {!isSettled && <span className="text-[10px] font-black text-orange-500">未繳款</span>}
@@ -1073,9 +1082,10 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                key={m.id} 
                                                type="button" 
                                                onClick={() => setEditForm({...editForm, payer: m.name})} 
-                                               className={`px-4 py-2 rounded-full text-xs border-2 whitespace-nowrap font-bold transition-all ${editForm.payer === m.name ? 'bg-sage text-white border-sage shadow-md' : 'bg-white text-gray-400 border-beige-dark'}`}
+                                               className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-full text-xs border-2 whitespace-nowrap font-bold transition-all ${editForm.payer === m.name ? 'bg-sage text-white border-sage shadow-md' : 'bg-white text-gray-500 border-beige-dark'}`}
                                            >
-                                               {m.name}
+                                               <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span>
+                                               <span>{m.name}</span>
                                            </button>
                                        ))}
                                    </div>
@@ -1111,9 +1121,10 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                    const updated = current.includes(m.name) ? current.filter((n: string) => n !== m.name) : [...current, m.name];
                                                    setEditForm({...editForm, involvedMembers: updated});
                                                }} 
-                                               className={`px-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${editForm.involvedMembers?.includes(m.name) ? 'bg-orange-50 text-orange-500 border-orange-200' : 'bg-white text-gray-300 border-beige-dark'}`}
+                                               className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${editForm.involvedMembers?.includes(m.name) ? 'bg-orange-50 text-orange-500 border-orange-200' : 'bg-white text-gray-400 border-beige-dark'}`}
                                            >
-                                               {m.name}
+                                               <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={m.avatar} seed={m.name} size={24} /></span>
+                                               <span>{m.name}</span>
                                            </button>
                                        ))}
                                    </div>
@@ -1208,7 +1219,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                    <label className="text-[10px] text-gray-400 block mb-2 font-bold">繳款人 (修正)</label>
                                    <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
                                        {members.map(m => (
-                                           <button key={m.id} type="button" onClick={() => setEditForm({...editForm, payer: m.name})} className={`px-3 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${editForm.payer === m.name ? 'bg-teal-500 text-white border-teal-600 shadow-sm' : 'bg-beige/40 text-gray-400 border-beige-dark'}`}>{m.name}</button>
+                                           <button key={m.id} type="button" onClick={() => setEditForm({...editForm, payer: m.name})} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${editForm.payer === m.name ? 'bg-teal-500 text-white border-teal-600 shadow-sm' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
                                        ))}
                                    </div>
                                </div>
@@ -1256,7 +1267,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                const current = editForm.involvedMembers || [];
                                                const updated = current.includes(m.name) ? current.filter((n: string) => n !== m.name) : [...current, m.name];
                                                setEditForm({...editForm, involvedMembers: updated});
-                                           }} className={`px-3 py-1.5 rounded-lg text-xs font-bold border-2 whitespace-nowrap transition-all ${editForm.involvedMembers?.includes(m.name) ? 'bg-red-400 text-white border-red-500 shadow-sm' : 'bg-beige/40 text-gray-400 border-beige-dark'}`}>{m.name}</button>
+                                           }} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 whitespace-nowrap transition-all ${editForm.involvedMembers?.includes(m.name) ? 'bg-red-400 text-white border-red-500 shadow-sm' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
                                        ))}
                                    </div>
                                </div>
@@ -1348,7 +1359,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                 <label className="text-[10px] font-bold text-gray-400 ml-1 mb-2 block">繳款人 (可多選，每人金額皆為上方輸入金額)</label>
                                 <div className="flex flex-wrap gap-2">
                                     {members.map(m => (
-                                        <button key={m.id} onClick={() => toggleFundPayer(m.name)} className={`px-4 py-2 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${fundForm.payers.includes(m.name) ? 'bg-teal-500 text-white border-teal-600 shadow-md' : 'bg-beige/40 text-gray-400 border-beige-dark'}`}>{m.name}</button>
+                                        <button key={m.id} type="button" onClick={() => toggleFundPayer(m.name)} className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${fundForm.payers.includes(m.name) ? 'bg-teal-500 text-white border-teal-600 shadow-md' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
                                     ))}
                                 </div>
                             </div>
@@ -1359,7 +1370,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                 <label className="text-[10px] font-bold text-gray-400 ml-1 mb-2 block">參與分攤 (誰使用了公費?)</label>
                                 <div className="flex flex-wrap gap-2">
                                     {members.map(m => (
-                                        <button key={m.id} onClick={() => toggleFundInvolved(m.name)} className={`px-4 py-2 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${fundForm.involvedMembers.includes(m.name) ? 'bg-red-400 text-white border-red-500 shadow-md' : 'bg-beige/40 text-gray-400 border-beige-dark'}`}>{m.name}</button>
+                                        <button key={m.id} type="button" onClick={() => toggleFundInvolved(m.name)} className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${fundForm.involvedMembers.includes(m.name) ? 'bg-red-400 text-white border-red-500 shadow-md' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
                                     ))}
                                 </div>
                             </div>

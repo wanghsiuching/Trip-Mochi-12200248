@@ -2,7 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { X, Coins } from 'lucide-react';
 import { ScheduleItem, Currency, Member } from '../../types';
-import { MemberAvatar } from '../MemberAvatar';
+import { Avatar } from '../../src/avatar/Avatar';
 import { resolveStayDetails, resolveTransitDetails, formatTicketAmount } from '../../src/utils/splitCost';
 
 export const PotentialExpensesModal = ({ 
@@ -227,15 +227,10 @@ export const PotentialExpensesModal = ({
                             <div className="grid grid-cols-2 gap-2">
                                 {members.map(m => (
                                     <div key={m.id} className="bg-white border border-beige-dark p-2.5 rounded-xl flex justify-between items-center shadow-sm">
-                                        <div className="flex items-center gap-1.5">
-                                            <MemberAvatar 
-                                              avatar={m.avatar} 
-                                              name={m.name} 
-                                              id={m.id} 
-                                              size="xs" 
-                                              showBorder={false}
-                                              className="w-5 h-5 border border-gray-200"
-                                            />
+                                        <div className="flex items-center gap-2">
+                                            <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden border border-gray-200">
+                                              <Avatar id={m.avatar} seed={m.name} size={24} />
+                                            </span>
                                             <span className="text-xs font-bold text-cocoa">{m.name}</span>
                                         </div>
                                         <span className="text-xs font-black text-sage font-sans tabular-nums">${Math.round(memberTotals[m.id]).toLocaleString()}</span>
@@ -289,15 +284,8 @@ export const PotentialExpensesModal = ({
                                                 const mem = members.find(m => m.id === pid);
                                                 if (!mem) return null;
                                                 return (
-                                                    <div key={pid} className="w-4 h-4 rounded-full overflow-hidden flex items-center justify-center border border-white" title={mem.name}>
-                                                        <MemberAvatar 
-                                                          avatar={mem.avatar} 
-                                                          name={mem.name} 
-                                                          id={mem.id} 
-                                                          size="xs" 
-                                                          showBorder={false}
-                                                          className="w-full h-full"
-                                                        />
+                                                    <div key={pid} className="rounded-full overflow-hidden flex items-center justify-center border border-white bg-white" title={mem.name}>
+                                                        <Avatar id={mem.avatar} seed={mem.name} size={24} />
                                                     </div>
                                                 )
                                             })}

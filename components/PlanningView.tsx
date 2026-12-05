@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { ClipboardList, Luggage, Heart, FolderClosed, PenTool, Trash2, Link, X, Check, Plus, Edit3, MessageCircle, Send } from 'lucide-react';
 import { TodoItem, Member, Comment, TravelDocument } from '../types';
-import { MemberAvatar } from './MemberAvatar';
+import { Avatar } from '../src/avatar/Avatar';
 import { DocumentsView } from './DocumentsView';
 import { PackingList } from './PackingList';
 import { AutoWrapInput } from './AutoWrapInput';
@@ -299,16 +299,11 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                             <button
                                 key={m.id}
                                 onClick={() => toggleMemberFilter(m.name)}
-                                className={`flex items-center gap-2 px-3 py-2 rounded-full border-2 transition-all active:scale-95 whitespace-nowrap ${isSelected ? 'bg-sage text-white border-sage shadow-md scale-105' : 'bg-white text-gray-400 border-beige-dark'}`}
+                                className={`flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-full border-2 transition-all active:scale-95 whitespace-nowrap ${isSelected ? 'bg-sage text-white border-sage shadow-md scale-105' : 'bg-white text-gray-500 border-beige-dark'}`}
                             >
-                                <MemberAvatar 
-                                  avatar={m.avatar} 
-                                  name={m.name} 
-                                  id={m.id} 
-                                  size="xs" 
-                                  showBorder={false}
-                                  className="w-5 h-5 border border-white/50"
-                                />
+                                <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white border border-white/50">
+                                  <Avatar id={m.avatar} seed={m.name} size={24} />
+                                </span>
                                 <span className="text-sm font-bold">{m.name}</span>
                             </button>
                         );
@@ -474,10 +469,13 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                                     <button 
                                                         key={m.id}
                                                         onMouseDown={(e) => { e.stopPropagation(); onToggle(currentList, item.id, m.name); }}
-                                                        className={`text-[10px] px-2 py-1 rounded-full font-bold transition-colors border-2 flex items-center gap-1 ${isDone ? 'bg-sage text-white border-sage' : 'bg-white text-gray-400 border-beige-dark hover:bg-gray-50'}`}
+                                                        className={`text-[10px] pl-1.5 pr-2.5 py-1 rounded-full font-bold transition-colors border-2 flex items-center gap-1.5 ${isDone ? 'bg-sage text-white border-sage' : 'bg-white text-gray-500 border-beige-dark hover:bg-gray-50'}`}
                                                     >
+                                                        <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
+                                                          <Avatar id={m.avatar} seed={m.name} size={24} />
+                                                        </span>
                                                         {isDone && <Check size={8} strokeWidth={3} />}
-                                                        {m.name}
+                                                        <span>{m.name}</span>
                                                     </button>
                                                 );
                                             })}
@@ -512,15 +510,8 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
 
                                             return (
                                                 <div key={c.id} className="flex gap-2 items-start group/comment">
-                                                    <div className="w-5 h-5 flex-shrink-0 overflow-hidden">
-                                                        <MemberAvatar 
-                                                          avatar={author?.avatar} 
-                                                          name={author?.name || '成員'} 
-                                                          id={author?.id} 
-                                                          size="xs" 
-                                                          showBorder={false}
-                                                          className="w-full h-full"
-                                                        />
+                                                    <div aria-hidden="true" className="flex-shrink-0 rounded-full overflow-hidden">
+                                                        <Avatar id={author?.avatar} seed={author?.name || '成員'} size={24} />
                                                     </div>
                                                     <div className="flex-1 min-w-0">
                                                         {isEditing ? (
@@ -577,16 +568,11 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                             <button
                                                 key={m.id}
                                                 onClick={(e) => { e.stopPropagation(); selectCommentAuthor(item.id, m.id); }}
-                                                className={`flex-shrink-0 flex items-center gap-1.5 px-2 py-1 rounded-full border-2 transition-all ${isSelected ? 'bg-sage text-white border-sage shadow-sm' : 'bg-white text-gray-400 border-beige-dark hover:bg-gray-50'}`}
+                                                className={`flex-shrink-0 flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full border-2 transition-all ${isSelected ? 'bg-sage text-white border-sage shadow-sm' : 'bg-white text-gray-500 border-beige-dark hover:bg-gray-50'}`}
                                             >
-                                                <MemberAvatar 
-                                                  avatar={m.avatar} 
-                                                  name={m.name} 
-                                                  id={m.id} 
-                                                  size="xs" 
-                                                  showBorder={false}
-                                                  className="w-4 h-4"
-                                                />
+                                                <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
+                                                  <Avatar id={m.avatar} seed={m.name} size={24} />
+                                                </span>
                                                 <span className="text-xs font-bold">{m.name}</span>
                                             </button>
                                         );

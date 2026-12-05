@@ -1,7 +1,7 @@
 
 import React from 'react';
 import { Member, Tab } from '../types';
-import { MemberAvatar } from './MemberAvatar';
+import { Avatar } from '../src/avatar/Avatar';
 
 interface LayoutProps {
   currentTab: Tab;
@@ -27,14 +27,8 @@ export const Layout: React.FC<LayoutProps> = ({ currentTab, setCurrentTab, membe
         <div className="mb-8 flex items-center gap-3 flex-shrink-0">
           <div className="flex -space-x-3 overflow-hidden py-1 pl-1">
             {members.slice(0, 4).map((member, idx) => (
-              <div key={idx} className="relative z-0" style={{ zIndex: members.length - idx }}>
-                <MemberAvatar 
-                  avatar={member.avatar} 
-                  name={member.name} 
-                  id={member.id} 
-                  size="md"
-                  className="w-10 h-10 border-2 border-white shadow-sm"
-                />
+              <div key={member.id || idx} className="relative z-0 rounded-full overflow-hidden border-2 border-white shadow-sm bg-white" style={{ zIndex: members.length - idx }} title={member.name}>
+                <Avatar id={member.avatar} seed={member.name} size={40} />
               </div>
             ))}
           </div>
@@ -71,14 +65,8 @@ export const Layout: React.FC<LayoutProps> = ({ currentTab, setCurrentTab, membe
             </div>
             <div className="flex -space-x-2 overflow-hidden pl-1 flex-shrink-0">
                 {members.slice(0, 4).map((member, idx) => (
-                    <div key={idx} className="relative z-0" style={{ zIndex: members.length - idx }}>
-                        <MemberAvatar 
-                          avatar={member.avatar} 
-                          name={member.name} 
-                          id={member.id} 
-                          size="sm"
-                          className="w-9 h-9 border-2 border-white shadow-sm"
-                        />
+                    <div key={member.id || idx} className="relative z-0 rounded-full overflow-hidden border-2 border-white shadow-sm bg-white" style={{ zIndex: members.length - idx }} title={member.name}>
+                        <Avatar id={member.avatar} seed={member.name} size={24} />
                     </div>
                 ))}
             </div>

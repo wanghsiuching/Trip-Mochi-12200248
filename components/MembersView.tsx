@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { Member, ScheduleItem, Currency, Expense } from '../types';
 import { User, PenTool, X, Lock, Plus, Info, DollarSign, Navigation, Calendar, ArrowRight, CheckCircle2, Coins, Edit2, Trash2, Sparkles, Smile } from 'lucide-react';
 import { AvatarPickerModal } from './AvatarPickerModal';
-import { MemberAvatar } from './MemberAvatar';
-import { getMemberAvatarSrc, getDefaultMemberAvatar } from '../constants/avatars';
+import { Avatar } from '../src/avatar/Avatar';
+import { defaultAvatarId, parseAvatarId } from '../src/avatar/avatarSvg';
 import { resolveStayDetails, resolveTransitDetails, formatTicketAmount } from '../src/utils/splitCost';
 import { AutoWrapInput } from './AutoWrapInput';
 
@@ -13,7 +13,7 @@ interface MembersViewProps {
   scheduleItems: ScheduleItem[];
   expenses: Expense[];
   currencies: Currency[];
-  onAdd: (name: string, avatar: string | null) => void;
+  onAdd: (name: string, avatar?: string | null) => void;
   onUpdate: (member: Member) => void;
   onDelete: (id: string) => void;
   onJumpToSchedule: (date: string, itemId: string) => void;
@@ -34,7 +34,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [includePotential, setIncludePotential] = useState(false);
   const potentialClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [form, setForm] = useState<{ id: string; name: string; avatar: string | null }>({ id: '', name: '', avatar: null });
+  const [form, setForm] = useState<{ id: string; name: string; avatar?: string }>({ id: '', name: '' });
 
   useEffect(() => {
     return () => {
@@ -218,10 +218,12 @@ export const MembersView: React.FC<MembersViewProps> = ({
     if (passwordInput === '0000') {
       setShowPasswordModal(false);
       if (pendingAction?.type === 'edit') {
+        const editMember = pendingAction.payload as Member;
+        const parsed = parseAvatarId(editMember.avatar);
         setForm({ 
-          id: pendingAction.payload.id, 
-          name: pendingAction.payload.name, 
-          avatar: pendingAction.payload.avatar || getDefaultMemberAvatar(pendingAction.payload.name || pendingAction.payload.id) 
+          id: editMember.id, 
+          name: editMember.name, 
+          avatar: parsed ? editMember.avatar : defaultAvatarId(editMember.name || editMember.id)
         });
         setShowMemberModal(true);
       } else if (pendingAction?.type === 'delete') {
@@ -236,9 +238,10 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
   const handleSaveMember = () => {
     if (!form.name.trim()) return;
-    const finalAvatar = form.avatar || getDefaultMemberAvatar(form.name);
+    const parsed = parseAvatarId(form.avatar);
+    const finalAvatar = parsed ? form.avatar : defaultAvatarId(form.name.trim());
     if (pendingAction?.type === 'edit') {
-      onUpdate({ ...pendingAction.payload, name: form.name.trim(), avatar: finalAvatar });
+      onUpdate({ ...(pendingAction.payload as Member), name: form.name.trim(), avatar: finalAvatar });
     } else {
       onAdd(form.name.trim(), finalAvatar);
     }
@@ -256,11 +259,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
     setShowAvatarPicker(true);
   };
 
-  const handleSelectAvatar = (avatarUrl: string) => {
+  const handleSelectAvatar = (selectedAvatarId: string) => {
     if (avatarPickerContext === 'form') {
-      setForm(prev => ({ ...prev, avatar: avatarUrl }));
+      setForm(prev => ({ ...prev, avatar: selectedAvatarId }));
     } else if (avatarPickerContext === 'direct' && selectedMemberData) {
-      onUpdate({ ...selectedMemberData, avatar: avatarUrl });
+      onUpdate({ ...selectedMemberData, avatar: selectedAvatarId });
     }
   };
 
@@ -285,7 +288,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
             <button 
               onClick={() => { 
                 setPendingAction({type: 'add'}); 
-                setForm({ id: '', name: '', avatar: getDefaultMemberAvatar(`member-${Date.now()}`) }); 
+                setForm({ id: '', name: '', avatar: defaultAvatarId(`member-${Date.now()}`) }); 
                 setShowMemberModal(true); 
               }} 
               className="text-sm bg-sage text-white px-4 py-2 rounded-full shadow-hard-sage active:shadow-none active:translate-y-[4px] transition-all hover:bg-sage-dark font-black border-2 border-white flex items-center gap-1.5"
@@ -296,7 +299,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
         <div className="bg-white p-6 rounded-[2rem] shadow-hard-sm min-h-[50vh] border-2 border-beige-dark">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
-                {members.map((member, idx) => {
+                {members.map((member) => {
                     const costs = calculateMemberCosts(member.id);
                     return (
                         <div 
@@ -304,15 +307,13 @@ export const MembersView: React.FC<MembersViewProps> = ({
                           onClick={() => { setSelectedMemberId(member.id); setIncludePotential(false); }} 
                           className="bg-gray-50/70 p-4 rounded-[1.8rem] flex flex-col items-center justify-center relative group hover:bg-beige transition-all border-2 border-beige-dark cursor-pointer hover:-translate-y-1 hover:border-sage shadow-sm"
                         >
-                            {/* Cute Face Avatar Display */}
-                            <div className="w-18 h-18 rounded-full bg-white mb-2 p-1 border-2 border-beige-dark group-hover:border-sage shadow-inner transition-colors flex items-center justify-center relative">
-                                <MemberAvatar 
-                                  avatar={member.avatar} 
-                                  name={member.name} 
-                                  id={member.id} 
-                                  size="lg" 
-                                  showBorder={false}
-                                  className="w-16 h-16 transition-transform group-hover:scale-105"
+                            {/* Avatar Display */}
+                            <div aria-hidden="true" className="w-14 h-14 rounded-full bg-white mb-2 p-1 border-2 border-beige-dark group-hover:border-sage shadow-inner transition-colors flex items-center justify-center relative">
+                                <Avatar
+                                  id={member.avatar}
+                                  seed={member.name}
+                                  size={40}
+                                  className="transition-transform group-hover:scale-105"
                                 />
                                 <div className="absolute -bottom-1 -right-1 bg-white rounded-full p-1 border border-beige-dark shadow-sm text-xs leading-none">
                                   <Sparkles size={11} className="text-sage" />
@@ -350,19 +351,20 @@ export const MembersView: React.FC<MembersViewProps> = ({
                     <div className="overflow-y-auto custom-scroll flex-1 py-4 pr-1 space-y-5">
                         <div className="flex flex-col items-center">
                             <div className="relative group/avatar cursor-pointer" onClick={handleOpenAvatarPickerForSelected}>
-                                <div className="w-24 h-24 rounded-full bg-white border-4 border-beige-dark overflow-hidden shadow-sm p-1">
-                                    <MemberAvatar 
-                                      avatar={selectedMemberData.avatar} 
-                                      name={selectedMemberData.name} 
-                                      id={selectedMemberData.id} 
-                                      size="xl" 
-                                      showBorder={false}
-                                      className="w-full h-full"
-                                    />
+                                <div className="w-20 h-20 rounded-full bg-white border-4 border-beige-dark overflow-hidden shadow-sm p-1 flex items-center justify-center">
+                                    <span aria-hidden="true" className="inline-flex items-center justify-center">
+                                      <Avatar
+                                        id={selectedMemberData.avatar}
+                                        seed={selectedMemberData.name}
+                                        size={56}
+                                      />
+                                    </span>
                                 </div>
                                 <button 
-                                  className="absolute -bottom-1 -right-1 bg-sage text-white p-2.5 rounded-full border-2 border-white shadow-md hover:bg-sage-dark transition-all text-xs flex items-center gap-1 cursor-pointer"
-                                  title="更換可愛頭像"
+                                  type="button"
+                                  aria-label="更換頭像"
+                                  className="absolute -bottom-1 -right-1 bg-sage text-white p-2 rounded-full border-2 border-white shadow-md hover:bg-sage-dark transition-all text-xs flex items-center gap-1 cursor-pointer"
+                                  title="更換頭像"
                                 >
                                   <Smile size={16} strokeWidth={2.5} />
                                 </button>
@@ -370,17 +372,18 @@ export const MembersView: React.FC<MembersViewProps> = ({
                             
                             <div className="flex items-center gap-2 mt-3">
                                <h3 className="text-2xl font-black text-cocoa flex items-center gap-2">{selectedMemberData.name}</h3>
-                               <button onClick={() => handleEditInit(selectedMemberData)} className="p-2 bg-white rounded-xl border border-beige-dark text-gray-400 hover:text-sage transition-colors shadow-sm cursor-pointer" title="編輯名稱">
+                               <button onClick={() => handleEditInit(selectedMemberData)} className="p-2 bg-white rounded-xl border border-beige-dark text-gray-400 hover:text-sage transition-colors shadow-sm cursor-pointer" title="編輯成員">
                                  <Edit2 size={15} />
                                </button>
                             </div>
 
                             <button 
+                              type="button"
                               onClick={handleOpenAvatarPickerForSelected}
                               className="mt-2.5 text-xs font-black text-sage bg-white hover:bg-sage-light/40 px-3.5 py-1.5 rounded-full border border-sage/40 shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
                             >
                               <Sparkles size={14} />
-                              <span>更換可愛人臉頭像</span>
+                              <span>更換頭像</span>
                             </button>
                         </div>
 
@@ -534,31 +537,33 @@ export const MembersView: React.FC<MembersViewProps> = ({
                     </div>
 
                     <div className="overflow-y-auto custom-scroll flex-1 py-6 flex flex-col items-center justify-center space-y-6">
-                        {/* Interactive Cute Avatar Selection preview */}
+                        {/* Avatar Selection preview */}
                         <div className="flex flex-col items-center">
-                          <div 
+                          <button
+                            type="button"
                             onClick={handleOpenAvatarPickerForForm}
-                            className="w-24 h-24 rounded-full bg-white border-3 border-sage p-1.5 shadow-md cursor-pointer hover:scale-105 transition-all relative group"
-                            title="點擊挑選可愛人臉頭像"
+                            aria-label="更換頭像"
+                            className="w-20 h-20 rounded-full bg-white border-3 border-sage p-1.5 shadow-md cursor-pointer hover:scale-105 transition-all relative group flex items-center justify-center"
+                            title="點擊更換頭像"
                           >
-                            <MemberAvatar 
-                              avatar={form.avatar} 
-                              name={form.name || '新成員'} 
-                              size="xl" 
-                              showBorder={false}
-                              className="w-full h-full"
-                            />
+                            <span aria-hidden="true" className="inline-flex items-center justify-center">
+                              <Avatar
+                                id={form.avatar}
+                                seed={form.name || '新成員'}
+                                size={56}
+                              />
+                            </span>
                             <div className="absolute inset-0 bg-black/20 rounded-full opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                               <Smile size={24} className="text-white" />
                             </div>
-                          </div>
+                          </button>
                           <button
                             type="button"
                             onClick={handleOpenAvatarPickerForForm}
                             className="mt-3 text-xs font-black text-sage bg-sage-light/70 hover:bg-sage-light px-4 py-1.5 rounded-full border border-sage/40 flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
                           >
                             <Sparkles size={14} />
-                            <span>挑選可愛頭像</span>
+                            <span>更換頭像</span>
                           </button>
                         </div>
 
@@ -588,11 +593,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
             document.body
         )}
 
-        {/* Cute Avatar Picker Modal */}
+        {/* Avatar Picker Modal */}
         <AvatarPickerModal 
           isOpen={showAvatarPicker}
           onClose={() => setShowAvatarPicker(false)}
-          currentAvatar={avatarPickerContext === 'form' ? form.avatar : (selectedMemberData?.avatar || null)}
+          currentAvatar={avatarPickerContext === 'form' ? (form.avatar ?? null) : (selectedMemberData?.avatar || null)}
           memberName={avatarPickerContext === 'form' ? (form.name || '新成員') : (selectedMemberData?.name || '成員')}
           onSelectAvatar={handleSelectAvatar}
         />

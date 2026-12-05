@@ -117,7 +117,7 @@ export interface Currency {
 export interface Member {
   id: string;
   name: string;
-  avatar?: string | null;
+  avatar?: string;
   fruit?: string; // Random fruit icon
 }
 

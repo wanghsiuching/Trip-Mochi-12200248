@@ -19,7 +19,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { TodoItem, Member } from '../types';
-import { MemberAvatar } from './MemberAvatar';
+import { Avatar } from '../src/avatar/Avatar';
 import { AutoWrapInput } from './AutoWrapInput';
 
 export type PackingCategoryKey = 'clothes' | 'toiletries' | 'electronics' | 'documents' | 'medicine' | 'other';
@@ -259,14 +259,8 @@ export const PackingList: React.FC<PackingListProps> = ({
                   : 'bg-white text-cocoa border-beige-dark hover:bg-beige-light'
               }`}
             >
-              <div className="relative">
-                <MemberAvatar
-                  avatar={m.avatar}
-                  id={m.id}
-                  size="xs"
-                  showBorder={false}
-                  className="w-5 h-5 rounded-full"
-                />
+              <div aria-hidden="true" className="relative rounded-full overflow-hidden bg-white">
+                <Avatar id={m.avatar} seed={m.name} size={24} />
               </div>
               <div className="flex flex-col text-left">
                 <span className="font-black text-xs leading-none">
