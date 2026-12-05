@@ -10,6 +10,7 @@ interface TripCoverPhotoBannerProps {
   onCommitOffsetY: (val: number) => void;
   onRemoveCoverPhoto: () => void;
   onOpenLightbox: () => void;
+  isReadOnly?: boolean;
 }
 
 export const TripCoverPhotoBanner: React.FC<TripCoverPhotoBannerProps> = memo(({
@@ -21,6 +22,7 @@ export const TripCoverPhotoBanner: React.FC<TripCoverPhotoBannerProps> = memo(({
   onCommitOffsetY,
   onRemoveCoverPhoto,
   onOpenLightbox,
+  isReadOnly = false,
 }) => {
   const [localOffsetY, setLocalOffsetY] = useState<number>(offsetY);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -157,38 +159,40 @@ export const TripCoverPhotoBanner: React.FC<TripCoverPhotoBannerProps> = memo(({
           referrerPolicy="no-referrer"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-0 group-hover/cover:opacity-100 transition-opacity pointer-events-none" />
-        <div
-          className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              if (isEditingOffset) {
-                commitIfChanged();
-              }
-              onToggleEditOffset();
-            }}
-            className="px-2.5 py-1 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-[10px] font-black flex items-center gap-1 border border-white/20 shadow-sm cursor-pointer"
-            title="調整封面照片上下顯示位置"
+        {!isReadOnly && (
+          <div
+            className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5"
+            onClick={(e) => e.stopPropagation()}
           >
-            <Move size={11} /> 位置
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              clearPendingTimer();
-              onRemoveCoverPhoto();
-            }}
-            className="p-1.5 rounded-full bg-black/55 hover:bg-red-500 backdrop-blur-md text-white border border-white/20 shadow-sm cursor-pointer transition-colors"
-            title="移除封面照片"
-          >
-            <Trash2 size={11} />
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (isEditingOffset) {
+                  commitIfChanged();
+                }
+                onToggleEditOffset();
+              }}
+              className="px-2.5 py-1 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-[10px] font-black flex items-center gap-1 border border-white/20 shadow-sm cursor-pointer"
+              title="調整封面照片上下顯示位置"
+            >
+              <Move size={11} /> 位置
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearPendingTimer();
+                onRemoveCoverPhoto();
+              }}
+              className="p-1.5 rounded-full bg-black/55 hover:bg-red-500 backdrop-blur-md text-white border border-white/20 shadow-sm cursor-pointer transition-colors"
+              title="移除封面照片"
+            >
+              <Trash2 size={11} />
+            </button>
+          </div>
+        )}
       </div>
 
-      {isEditingOffset && (
+      {!isReadOnly && isEditingOffset && (
         <div className="bg-white/95 px-3 py-2 rounded-xl border border-beige-dark shadow-sm flex items-center gap-3">
           <span ref={labelRef} className="text-[10px] font-black text-cocoa whitespace-nowrap tabular-nums">
             上下視野 {localOffsetY}%

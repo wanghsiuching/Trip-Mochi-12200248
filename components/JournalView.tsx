@@ -22,9 +22,10 @@ interface JournalViewProps {
   onUpdate: (journal: Journal) => Promise<void> | void;
   onDelete: (id: number) => void;
   tripId?: string;
+  isReadOnly?: boolean;
 }
 
-export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onAdd, onUpdate, onDelete, tripId }) => {
+export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onAdd, onUpdate, onDelete, tripId, isReadOnly = false }) => {
   const [showModal, setShowModal] = useState(false);
   const [editingJournal, setEditingJournal] = useState<Journal | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -63,6 +64,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
   const [deletingComment, setDeletingComment] = useState<{ itemId: number, commentId: string } | null>(null);
 
   const openAdd = () => {
+      if (isReadOnly) return;
       setEditingJournal(null);
       setForm({ content: '', date: getCurrentDateTime(), author: members[0]?.name || '我', photos: [] });
       setFormImages([]);
@@ -71,6 +73,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
   };
 
   const openEdit = (journal: Journal) => {
+      if (isReadOnly) return;
       setEditingJournal(journal);
       let formattedDate = journal.date;
       if (formattedDate.length === 10) { 
@@ -288,9 +291,11 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
             <h2 className="text-xl font-black text-cocoa">旅行日誌</h2>
             <p className="text-[10px] text-gray-400 font-bold">紀錄旅途中的每一個精彩瞬間與照片回憶</p>
         </div>
-        <button onClick={openAdd} className="text-xs bg-sage text-white px-4 py-2 rounded-full shadow-hard-sm-sage active:shadow-none active:translate-y-[3px] transition-all hover:bg-sage-dark font-black border-2 border-white flex items-center gap-1.5">
-          <PenTool size={14} /> 寫日誌
-        </button>
+        {!isReadOnly && (
+          <button onClick={openAdd} className="text-xs bg-sage text-white px-4 py-2 rounded-full shadow-hard-sm-sage active:shadow-none active:translate-y-[3px] transition-all hover:bg-sage-dark font-black border-2 border-white flex items-center gap-1.5">
+            <PenTool size={14} /> 寫日誌
+          </button>
+        )}
       </div>
 
       <div className="p-4 space-y-10 min-h-[50vh] pb-32">
@@ -300,7 +305,9 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
                     <Feather size={48} className="text-sage/50" />
                 </div>
                 <p className="font-bold text-lg">還沒有寫下任何回憶...</p>
-                <p className="text-xs text-gray-400 mt-1">點擊上方「寫日誌」記錄旅程與上傳照片</p>
+                {!isReadOnly && (
+                  <p className="text-xs text-gray-400 mt-1">點擊上方「寫日誌」記錄旅程與上傳照片</p>
+                )}
             </div>
         )}
 
@@ -341,10 +348,12 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
                                          {journalTime && <span className="text-[10px] text-gray-400 font-bold">{journalTime}</span>}
                                      </div>
                                 </div>
-                                <div className="flex gap-1">
-                                    <button onClick={(e) => { e.stopPropagation(); openEdit(journal); }} className="text-gray-300 hover:text-sage p-2 bg-[#F9FAFB] rounded-full hover:bg-sage-light transition-colors" title="編輯日誌"><PenTool size={14}/></button>
-                                    <button onClick={(e) => { e.stopPropagation(); setDeletingId(journal.id); }} className="text-gray-300 hover:text-red-400 p-2 bg-[#F9FAFB] rounded-full hover:bg-red-50 transition-colors" title="刪除日誌"><Trash2 size={14}/></button>
-                                </div>
+                                {!isReadOnly && (
+                                  <div className="flex gap-1">
+                                      <button onClick={(e) => { e.stopPropagation(); openEdit(journal); }} className="text-gray-300 hover:text-sage p-2 bg-[#F9FAFB] rounded-full hover:bg-sage-light transition-colors" title="編輯日誌"><PenTool size={14}/></button>
+                                      <button onClick={(e) => { e.stopPropagation(); setDeletingId(journal.id); }} className="text-gray-300 hover:text-red-400 p-2 bg-[#F9FAFB] rounded-full hover:bg-red-50 transition-colors" title="刪除日誌"><Trash2 size={14}/></button>
+                                  </div>
+                                )}
                             </div>
 
                             {/* Journal Text Content */}
@@ -438,110 +447,118 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
                             )}
 
                             {/* Comments Section */}
-                            <div className="pt-3 border-t-2 border-dashed border-gray-100 mt-auto">
-                                {journal.comments && journal.comments.length > 0 && (
-                                    <div className="space-y-2 mb-3">
-                                        {journal.comments.map(c => {
-                                            const author = members.find(m => m.id === c.authorId);
-                                            const isEditing = editingComment?.commentId === c.id && editingComment?.itemId === journal.id;
-                                            const isDeleting = deletingComment?.commentId === c.id && deletingComment?.itemId === journal.id;
+                            {(!isReadOnly || (journal.comments && journal.comments.length > 0)) && (
+                              <div className="pt-3 border-t-2 border-dashed border-gray-100 mt-auto">
+                                  {journal.comments && journal.comments.length > 0 && (
+                                      <div className="space-y-2 mb-3">
+                                          {journal.comments.map(c => {
+                                              const author = members.find(m => m.id === c.authorId);
+                                              const isEditing = !isReadOnly && editingComment?.commentId === c.id && editingComment?.itemId === journal.id;
+                                              const isDeleting = !isReadOnly && deletingComment?.commentId === c.id && deletingComment?.itemId === journal.id;
 
-                                            return (
-                                                <div key={c.id} className="flex gap-2 items-start group/comment">
-                                                    <div aria-hidden="true" className="rounded-full flex-shrink-0 overflow-hidden">
-                                                        <Avatar id={author?.avatar} seed={author?.name || '成員'} size={24} />
-                                                    </div>
-                                                    <div className="flex-1 min-w-0">
-                                                        {isEditing ? (
-                                                            <div className="flex flex-col gap-2">
-                                                                <textarea 
-                                                                    value={editingComment.text} 
-                                                                    onChange={(e) => setEditingComment({ ...editingComment, text: e.target.value })}
-                                                                    className="w-full bg-white border-2 border-sage rounded-lg px-2 py-1.5 text-xs font-bold text-cocoa outline-none resize-none h-16"
-                                                                    autoFocus
-                                                                />
-                                                                <div className="flex gap-2 justify-end">
-                                                                    <button onClick={() => cancelEditComment()} className="px-2 py-1 rounded-lg bg-gray-100 text-gray-400 hover:bg-gray-200 text-[10px] font-bold">取消</button>
-                                                                    <button onClick={() => saveEditComment(journal)} className="px-2 py-1 rounded-lg bg-sage text-white hover:bg-sage-dark text-[10px] font-bold">儲存</button>
-                                                                </div>
-                                                            </div>
-                                                        ) : (
-                                                            <>
-                                                                <div className="bg-gray-50 rounded-lg rounded-tl-none px-3 py-2 inline-block border border-beige-dark/50 max-w-full">
-                                                                    <p className="text-xs font-bold text-cocoa leading-snug whitespace-pre-wrap break-words">{c.text}</p>
-                                                                </div>
-                                                                <div className="flex items-center justify-between mt-0.5 ml-1 pr-1">
-                                                                    <div className="text-[9px] font-bold text-gray-300">
-                                                                        {author?.name} • {new Date(c.createdAt).toLocaleDateString([], {month:'numeric', day:'numeric'})}
-                                                                    </div>
-                                                                    
-                                                                    {/* Action Buttons */}
-                                                                    <div className="flex items-center gap-1.5">
-                                                                        {isDeleting ? (
-                                                                            <div className="flex items-center gap-1 animate-scale-in">
-                                                                                <button onClick={() => confirmDeleteComment(journal)} className="bg-red-500 text-white text-[9px] px-2 py-0.5 rounded-full font-bold hover:bg-red-600 shadow-sm">確定?</button>
-                                                                                <button onClick={() => setDeletingComment(null)} className="text-gray-300 hover:text-gray-500"><X size={12}/></button>
-                                                                            </div>
-                                                                        ) : (
-                                                                            <div className="flex gap-1.5 opacity-100 lg:opacity-0 lg:group-hover/comment:opacity-100 transition-opacity">
-                                                                                <button onClick={() => startEditComment(journal.id, c)} className="text-gray-300 hover:text-sage transition-colors"><PenTool size={10}/></button>
-                                                                                <button onClick={() => promptDeleteComment(journal.id, c.id)} className="text-gray-300 hover:text-red-400 transition-colors"><Trash2 size={10}/></button>
-                                                                            </div>
-                                                                        )}
-                                                                    </div>
-                                                                </div>
-                                                            </>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
+                                              return (
+                                                  <div key={c.id} className="flex gap-2 items-start group/comment">
+                                                      <div aria-hidden="true" className="rounded-full flex-shrink-0 overflow-hidden">
+                                                          <Avatar id={author?.avatar} seed={author?.name || '成員'} size={24} />
+                                                      </div>
+                                                      <div className="flex-1 min-w-0">
+                                                          {isEditing ? (
+                                                              <div className="flex flex-col gap-2">
+                                                                  <textarea 
+                                                                      value={editingComment.text} 
+                                                                      onChange={(e) => setEditingComment({ ...editingComment, text: e.target.value })}
+                                                                      className="w-full bg-white border-2 border-sage rounded-lg px-2 py-1.5 text-xs font-bold text-cocoa outline-none resize-none h-16"
+                                                                      autoFocus
+                                                                  />
+                                                                  <div className="flex gap-2 justify-end">
+                                                                      <button onClick={() => cancelEditComment()} className="px-2 py-1 rounded-lg bg-gray-100 text-gray-400 hover:bg-gray-200 text-[10px] font-bold">取消</button>
+                                                                      <button onClick={() => saveEditComment(journal)} className="px-2 py-1 rounded-lg bg-sage text-white hover:bg-sage-dark text-[10px] font-bold">儲存</button>
+                                                                  </div>
+                                                              </div>
+                                                          ) : (
+                                                              <>
+                                                                  <div className="bg-gray-50 rounded-lg rounded-tl-none px-3 py-2 inline-block border border-beige-dark/50 max-w-full">
+                                                                      <p className="text-xs font-bold text-cocoa leading-snug whitespace-pre-wrap break-words">{c.text}</p>
+                                                                  </div>
+                                                                  <div className="flex items-center justify-between mt-0.5 ml-1 pr-1">
+                                                                      <div className="text-[9px] font-bold text-gray-300">
+                                                                          {author?.name} • {new Date(c.createdAt).toLocaleDateString([], {month:'numeric', day:'numeric'})}
+                                                                      </div>
+                                                                      
+                                                                      {/* Action Buttons */}
+                                                                      {!isReadOnly && (
+                                                                        <div className="flex items-center gap-1.5">
+                                                                            {isDeleting ? (
+                                                                                <div className="flex items-center gap-1 animate-scale-in">
+                                                                                    <button onClick={() => confirmDeleteComment(journal)} className="bg-red-500 text-white text-[9px] px-2 py-0.5 rounded-full font-bold hover:bg-red-600 shadow-sm">確定?</button>
+                                                                                    <button onClick={() => setDeletingComment(null)} className="text-gray-300 hover:text-gray-500"><X size={12}/></button>
+                                                                                </div>
+                                                                            ) : (
+                                                                                <div className="flex gap-1.5 opacity-100 lg:opacity-0 lg:group-hover/comment:opacity-100 transition-opacity">
+                                                                                    <button onClick={() => startEditComment(journal.id, c)} className="text-gray-300 hover:text-sage transition-colors"><PenTool size={10}/></button>
+                                                                                    <button onClick={() => promptDeleteComment(journal.id, c.id)} className="text-gray-300 hover:text-red-400 transition-colors"><Trash2 size={10}/></button>
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                      )}
+                                                                  </div>
+                                                              </>
+                                                          )}
+                                                      </div>
+                                                  </div>
+                                              );
+                                          })}
+                                      </div>
+                                  )}
 
-                                {/* Member Selector (Scrollable) */}
-                                <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 mb-2 items-center" onMouseDown={e => e.stopPropagation()}>
-                                    {members.map(m => {
-                                        const isSelected = (commentAuthors[journal.id] || members[0]?.id) === m.id;
-                                        return (
-                                            <button
-                                                key={m.id}
-                                                onClick={(e) => { e.stopPropagation(); selectCommentAuthor(journal.id, m.id); }}
-                                                className={`flex-shrink-0 flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full border-2 transition-all ${isSelected ? 'bg-sage text-white border-sage shadow-sm' : 'bg-white text-gray-500 border-beige-dark hover:bg-gray-50'}`}
-                                            >
-                                                <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
-                                                  <Avatar id={m.avatar} seed={m.name} size={24} />
-                                                </span>
-                                                <span className="text-xs font-bold">{m.name}</span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
+                                  {!isReadOnly && (
+                                    <>
+                                      {/* Member Selector (Scrollable) */}
+                                      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 mb-2 items-center" onMouseDown={e => e.stopPropagation()}>
+                                          {members.map(m => {
+                                              const isSelected = (commentAuthors[journal.id] || members[0]?.id) === m.id;
+                                              return (
+                                                  <button
+                                                      key={m.id}
+                                                      onClick={(e) => { e.stopPropagation(); selectCommentAuthor(journal.id, m.id); }}
+                                                      className={`flex-shrink-0 flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full border-2 transition-all ${isSelected ? 'bg-sage text-white border-sage shadow-sm' : 'bg-white text-gray-500 border-beige-dark hover:bg-gray-50'}`}
+                                                  >
+                                                      <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
+                                                        <Avatar id={m.avatar} seed={m.name} size={24} />
+                                                      </span>
+                                                      <span className="text-xs font-bold">{m.name}</span>
+                                                  </button>
+                                              );
+                                          })}
+                                      </div>
 
-                                {/* Input Field */}
-                                <div className="relative">
-                                    <AutoWrapInput 
-                                        value={currentDraft}
-                                        onChange={e => handleInlineCommentChange(journal.id, e.target.value)}
-                                        onKeyDown={e => {
-                                            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                                                submitInlineComment(e as any, journal);
-                                            }
-                                        }}
-                                        placeholder={`用 ${currentAuthor?.name} 的身份留言...`}
-                                        className="w-full bg-gray-50 text-cocoa rounded-xl px-3 py-2 outline-none border border-beige-dark/50 font-bold text-xs placeholder-gray-300 focus:border-sage focus:bg-white transition-colors pr-9"
-                                        onClick={e => e.stopPropagation()}
-                                    />
-                                    {currentDraft.trim() && (
-                                        <button 
-                                            onClick={(e) => submitInlineComment(e, journal)} 
-                                            className="absolute right-1.5 top-1/2 -translate-y-1/2 text-sage hover:text-sage-dark p-1"
-                                        >
-                                            <Send size={14}/>
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
+                                      {/* Input Field */}
+                                      <div className="relative">
+                                          <AutoWrapInput 
+                                              value={currentDraft}
+                                              onChange={e => handleInlineCommentChange(journal.id, e.target.value)}
+                                              onKeyDown={e => {
+                                                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                                      submitInlineComment(e as any, journal);
+                                                  }
+                                              }}
+                                              placeholder={`用 ${currentAuthor?.name} 的身份留言...`}
+                                              className="w-full bg-gray-50 text-cocoa rounded-xl px-3 py-2 outline-none border border-beige-dark/50 font-bold text-xs placeholder-gray-300 focus:border-sage focus:bg-white transition-colors pr-9"
+                                              onClick={e => e.stopPropagation()}
+                                          />
+                                          {currentDraft.trim() && (
+                                              <button 
+                                                  onClick={(e) => submitInlineComment(e, journal)} 
+                                                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-sage hover:text-sage-dark p-1"
+                                              >
+                                                  <Send size={14}/>
+                                              </button>
+                                          )}
+                                      </div>
+                                    </>
+                                  )}
+                              </div>
+                            )}
                         </div>
                     )})}
                 </div>

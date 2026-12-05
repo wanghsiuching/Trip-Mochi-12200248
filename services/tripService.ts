@@ -12,11 +12,17 @@ import {
   arrayUnion, 
   arrayRemove,
   Timestamp,
-  writeBatch
+  writeBatch,
+  increment,
+  query,
+  where,
+  serverTimestamp
 } from 'firebase/firestore';
-import { PocketItem, Journal, ScheduleItem } from '../types';
+import { PocketItem, Journal, ScheduleItem, SavedTrip, TripLimits } from '../types';
 import { compressBase64IfNeeded, calculateImageBudget, balanceImagesForDocument } from '../utils/imageService';
 import { buildDuplicateTripPayload, partitionWritesIntoBatches, SubcollectionWriteOp } from '../src/utils/duplicateTripHelpers';
+import { fetchAppConfig } from '../src/services/userService';
+import { computeDefaultTripLimits, isLegacyTrip, formatTripErrorMessage } from '../src/utils/tripLimits';
 
 const BOOKING_SUBCOLLECTIONS = new Set(['flights', 'accommodations', 'carRentals']);
 
@@ -196,11 +202,47 @@ export const generateTripCode = (): string => {
   return code;
 };
 
+export interface TripOwnerContext {
+  uid: string;
+  email: string;
+  displayName: string;
+}
+
+export interface ClaimLegacyTripResult {
+  tripId: string;
+  tripName: string;
+  ownerUid: string;
+  memberUids: string[];
+  memberCount: number;
+  dayCount: number;
+  limits: TripLimits;
+}
+
+export type ClaimLegacyTripOutcome =
+  | { ok: true; status: 'claimed'; result: ClaimLegacyTripResult }
+  | {
+      ok: false;
+      status: 'invalid-input' | 'not-found' | 'already-owner' | 'has-other-owner' | 'error';
+      message: string;
+      result?: ClaimLegacyTripResult;
+    };
+
+const buildTripLimitsPayload = async (): Promise<TripLimits> => {
+  const appConfig = await fetchAppConfig();
+  const computed = computeDefaultTripLimits(appConfig);
+  return {
+    maxDays: computed.maxDays,
+    maxMembers: computed.maxMembers,
+    expiresAt: computed.expiresAtDate ? Timestamp.fromDate(computed.expiresAtDate) : null,
+    locked: false,
+  };
+};
+
 /**
  * Creates a new trip document with a unique 6-digit ID.
- * Performs collision check to ensure ID uniqueness.
+ * Performs collision check to ensure ID uniqueness and initializes ownership + limits.
  */
-export const createTrip = async (name: string): Promise<string> => {
+export const createTrip = async (name: string, owner?: TripOwnerContext): Promise<string> => {
   try {
     let code = generateTripCode();
     let collision = true;
@@ -218,13 +260,16 @@ export const createTrip = async (name: string): Promise<string> => {
       }
     }
 
-    const initialData = {
+    const limits = await buildTripLimitsPayload();
+
+    const initialData: Record<string, any> = {
       id: code,
       name,
       createdAt: Timestamp.now(),
       tripDays: [{ date: new Date().toISOString().split('T')[0], location: '第一天' }],
+      dayCount: 1,
       scheduleItems: [],
-      members: [{ id: '1', name: '我', fruit: '🍎' }],
+      members: [{ id: '1', name: owner?.displayName?.trim() || '我', fruit: '🍎' }],
       flights: [],
       accommodations: [],
       carRentals: [],
@@ -237,22 +282,46 @@ export const createTrip = async (name: string): Promise<string> => {
         { code: 'USD', rate: 32.5 }, 
         { code: 'KRW', rate: 0.024 }
       ],
-      pocketItems: []
+      pocketItems: [],
+      limits,
     };
 
+    if (owner?.uid) {
+      initialData.ownerUid = owner.uid;
+      initialData.memberUids = [owner.uid];
+      initialData.memberCount = 1;
+    }
+
     const tripRef = doc(db, 'trips', code);
-    await setDoc(tripRef, initialData);
+    if (owner?.uid) {
+      const batch = writeBatch(db);
+      batch.set(tripRef, initialData);
+      batch.set(doc(db, 'trips', code, 'tripMembers', owner.uid), {
+        uid: owner.uid,
+        email: owner.email || '',
+        displayName: owner.displayName || '旅伴',
+        role: 'owner',
+        joinedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'users', owner.uid), {
+        tripsCreated: increment(1),
+      });
+      await batch.commit();
+    } else {
+      await setDoc(tripRef, initialData);
+    }
     
     return code;
   } catch (error) {
     console.error("Failed to create trip:", error);
-    throw new Error("建立行程失敗，請檢查網路連線。");
+    throw new Error(formatTripErrorMessage(error, "建立行程失敗，請檢查網路連線。"));
   }
 };
 
 export interface DuplicateTripOptions {
   snapshotData?: Record<string, any> | null;
   onProgress?: (completedSteps: number, totalSteps: number) => void;
+  owner?: TripOwnerContext;
 }
 
 const runBatchWithRetry = async (
@@ -324,6 +393,11 @@ export const duplicateTrip = async (
     let collision = true;
     let attempts = 0;
 
+    const freshLimits = await buildTripLimitsPayload();
+    const ownership = options?.owner?.uid
+      ? { ownerUid: options.owner.uid, limits: freshLimits }
+      : { limits: freshLimits };
+
     let payloadResult: { rootDoc: Record<string, any>; writes: SubcollectionWriteOp[] };
 
     if (options?.snapshotData && typeof options.snapshotData === 'object') {
@@ -337,7 +411,7 @@ export const duplicateTrip = async (
           attempts++;
         }
       }
-      payloadResult = buildDuplicateTripPayload(options.snapshotData, newCode, Timestamp.now());
+      payloadResult = buildDuplicateTripPayload(options.snapshotData, newCode, Timestamp.now(), undefined, ownership);
     } else {
       const originalRef = doc(db, 'trips', originalTripId);
       const codeCheckPromise = getDoc(doc(db, 'trips', newCode));
@@ -388,7 +462,7 @@ export const duplicateTrip = async (
         flights: flightsSnap.docs.map((d) => ({ docId: d.id, data: d.data() })),
         accommodations: accSnap.docs.map((d) => ({ docId: d.id, data: d.data() })),
         carRentals: carSnap.docs.map((d) => ({ docId: d.id, data: d.data() })),
-      });
+      }, ownership);
     }
 
     const { rootDoc, writes } = payloadResult;
@@ -399,7 +473,23 @@ export const duplicateTrip = async (
     options?.onProgress?.(0, totalSteps);
 
     const newTripRef = doc(db, 'trips', newCode);
-    await setDoc(newTripRef, cleanData(rootDoc));
+    if (options?.owner?.uid) {
+      const initBatch = writeBatch(db);
+      initBatch.set(newTripRef, cleanData(rootDoc));
+      initBatch.set(doc(db, 'trips', newCode, 'tripMembers', options.owner.uid), {
+        uid: options.owner.uid,
+        email: options.owner.email || '',
+        displayName: options.owner.displayName || '旅伴',
+        role: 'owner',
+        joinedAt: serverTimestamp(),
+      });
+      initBatch.update(doc(db, 'users', options.owner.uid), {
+        tripsCreated: increment(1),
+      });
+      await initBatch.commit();
+    } else {
+      await setDoc(newTripRef, cleanData(rootDoc));
+    }
     completedSteps++;
     options?.onProgress?.(completedSteps, totalSteps);
 
@@ -421,7 +511,7 @@ export const duplicateTrip = async (
     return newCode;
   } catch (error) {
     console.error("Duplicate trip failed", error);
-    throw new Error("建立副本失敗");
+    throw new Error(formatTripErrorMessage(error, "建立副本失敗"));
   }
 };
 
@@ -562,8 +652,147 @@ export const joinTripByCode = async (code: string): Promise<any> => {
 
     return data;
   } catch (error: any) {
-    console.error("Failed to join trip:", error);
+    if (error?.message !== '請輸入代碼' && error?.message !== '找不到此行程碼，請檢查是否輸入正確。') {
+      console.warn("Failed to join trip:", error);
+    }
+    const code = String(error?.code || '');
+    const msg = String(error?.message || '').toLowerCase();
+    if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+      throw new Error('權限不足，您尚未加入此行程（若為朋友分享請改輸入 8 碼邀請碼）。');
+    }
     throw error;
+  }
+};
+
+/**
+ * Claims a legacy trip (without ownerUid) for the signed-in active user.
+ * Returns a structured outcome so expected validation states never spam console.error.
+ */
+export const claimLegacyTrip = async (
+  tripId: string,
+  owner: TripOwnerContext
+): Promise<ClaimLegacyTripOutcome> => {
+  const cleanId = tripId.trim().toUpperCase();
+  if (!cleanId) {
+    return { ok: false, status: 'invalid-input', message: '請輸入 6 碼行程代碼' };
+  }
+  if (!owner?.uid) {
+    return { ok: false, status: 'invalid-input', message: '尚未登入，無法認領行程' };
+  }
+
+  try {
+    const tripRef = doc(db, 'trips', cleanId);
+    const snap = await getDoc(tripRef);
+    if (!snap.exists()) {
+      return { ok: false, status: 'not-found', message: '找不到此行程碼，請檢查是否輸入正確。' };
+    }
+
+    const data = snap.data() as Record<string, any>;
+    const resolvedName = typeof data.name === 'string' && data.name.trim() ? data.name.trim() : '未命名行程';
+    const dayCount = Array.isArray(data.tripDays) && data.tripDays.length > 0 ? data.tripDays.length : 1;
+
+    if (!isLegacyTrip(data)) {
+      if (data.ownerUid === owner.uid) {
+        const existingLimits: TripLimits =
+          data.limits && typeof data.limits === 'object'
+            ? {
+                maxDays: typeof data.limits.maxDays === 'number' ? data.limits.maxDays : 14,
+                maxMembers: typeof data.limits.maxMembers === 'number' ? data.limits.maxMembers : 10,
+                expiresAt: data.limits.expiresAt ?? null,
+                locked: Boolean(data.limits.locked),
+              }
+            : await buildTripLimitsPayload();
+        return {
+          ok: false,
+          status: 'already-owner',
+          message: '您已經是此行程的擁有者，無需重複認領。',
+          result: {
+            tripId: cleanId,
+            tripName: resolvedName,
+            ownerUid: owner.uid,
+            memberUids: Array.isArray(data.memberUids) ? data.memberUids : [owner.uid],
+            memberCount: typeof data.memberCount === 'number' ? data.memberCount : 1,
+            dayCount,
+            limits: existingLimits,
+          },
+        };
+      }
+      return {
+        ok: false,
+        status: 'has-other-owner',
+        message: '此行程已有擁有者，無法認領。請向擁有者索取邀請碼加入。',
+      };
+    }
+
+    const limits = await buildTripLimitsPayload();
+
+    const batch = writeBatch(db);
+    batch.update(tripRef, {
+      ownerUid: owner.uid,
+      memberUids: [owner.uid],
+      memberCount: 1,
+      dayCount,
+      limits,
+      claimedFromLegacy: true,
+      claimedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'trips', cleanId, 'tripMembers', owner.uid), {
+      uid: owner.uid,
+      email: owner.email || '',
+      displayName: owner.displayName || '旅伴',
+      role: 'owner',
+      joinedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    return {
+      ok: true,
+      status: 'claimed',
+      result: {
+        tripId: cleanId,
+        tripName: resolvedName,
+        ownerUid: owner.uid,
+        memberUids: [owner.uid],
+        memberCount: 1,
+        dayCount,
+        limits,
+      },
+    };
+  } catch (err) {
+    console.warn('claimLegacyTrip error:', err);
+    return {
+      ok: false,
+      status: 'error',
+      message: formatTripErrorMessage(err, '認領舊行程失敗，請稍後再試'),
+    };
+  }
+};
+
+/**
+ * Fetches trips where the signed-in user is in `memberUids` (single query, NOT onSnapshot).
+ */
+export const fetchUserTrips = async (uid: string): Promise<SavedTrip[]> => {
+  if (!uid) return [];
+  try {
+    const q = query(collection(db, 'trips'), where('memberUids', 'array-contains', uid));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data() as Record<string, any>;
+      const firstDate =
+        Array.isArray(data.tripDays) && data.tripDays[0]?.date
+          ? String(data.tripDays[0].date)
+          : new Date().toISOString().split('T')[0];
+      return {
+        id: d.id,
+        name: typeof data.name === 'string' && data.name.trim() ? data.name.trim() : '未命名行程',
+        date: firstDate,
+        ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : undefined,
+        isLegacy: isLegacyTrip(data),
+      };
+    });
+  } catch (err) {
+    console.warn('fetchUserTrips fallback (local cache preserved):', err);
+    return [];
   }
 };
 
@@ -621,7 +850,7 @@ export const saveScheduleItem = async (tripId: string, item: ScheduleItem): Prom
       }
     } catch (err) {
       console.error("Failed to save schedule item to subcollection:", err);
-      throw err;
+      throw new Error(formatTripErrorMessage(err, '儲存行程項目失敗'));
     }
   });
 };
@@ -637,7 +866,7 @@ export const deleteScheduleItem = async (tripId: string, itemId: string): Promis
       await deleteDoc(itemRef);
     } catch (err) {
       console.error("Failed to delete schedule item from subcollection:", err);
-      throw err;
+      throw new Error(formatTripErrorMessage(err, '刪除行程項目失敗'));
     }
   });
 };
@@ -737,7 +966,7 @@ export const savePocketItem = async (tripId: string, item: PocketItem): Promise<
       }
     } catch (err) {
       console.error("Failed to save pocket item to subcollection:", err);
-      throw err;
+      throw new Error(formatTripErrorMessage(err, '儲存口袋名單失敗'));
     }
   });
 };
@@ -753,7 +982,7 @@ export const deletePocketItem = async (tripId: string, itemId: string): Promise<
       await deleteDoc(itemRef);
     } catch (err) {
       console.error("Failed to delete pocket item from subcollection:", err);
-      throw err;
+      throw new Error(formatTripErrorMessage(err, '刪除口袋名單失敗'));
     }
   });
 };
@@ -822,7 +1051,7 @@ export const saveJournalItem = async (tripId: string, journal: Journal): Promise
       }
     } catch (err) {
       console.error("Failed to save journal item to subcollection:", err);
-      throw err;
+      throw new Error(formatTripErrorMessage(err, '儲存旅遊日誌失敗'));
     }
   });
 };
@@ -838,7 +1067,7 @@ export const deleteJournalItem = async (tripId: string, journalId: number | stri
       await deleteDoc(itemRef);
     } catch (err) {
       console.error("Failed to delete journal item from subcollection:", err);
-      throw err;
+      throw new Error(formatTripErrorMessage(err, '刪除旅遊日誌失敗'));
     }
   });
 };
@@ -1139,7 +1368,7 @@ export const saveBookingItem = async (tripId: string, collectionName: string, it
       }
     } catch (err) {
       console.error(`Failed to save ${collectionName} item to subcollection:`, err);
-      throw err;
+      throw new Error(formatTripErrorMessage(err, '儲存預訂資料失敗'));
     }
   });
 };
@@ -1172,7 +1401,7 @@ export const addTripItem = async (tripId: string, collectionName: string, item: 
       }, { merge: true });
     } catch (error) {
       console.error(`Failed to add item to ${collectionName}:`, error);
-      throw new Error("更新資料失敗");
+      throw new Error(formatTripErrorMessage(error, "更新資料失敗"));
     }
   });
 };
@@ -1206,6 +1435,7 @@ export const reorderScheduleItems = async (
       await batch.commit();
     } catch (err) {
       console.error("Failed to persist reordered schedule items:", err);
+      throw new Error(formatTripErrorMessage(err, '調整行程順序失敗'));
     }
   });
 };
@@ -1270,10 +1500,11 @@ export const updateTripDaysAndSchedule = async (
         }
       }
 
-      // 3. Update root document with tripDays and scheduleOrder (NEVER bloated scheduleItems)
+      // 3. Update root document with tripDays, dayCount, and scheduleOrder (NEVER bloated scheduleItems)
       const tripRef = doc(db, 'trips', tripId);
       batch.set(tripRef, { 
         tripDays: cleanData(tripDays), 
+        dayCount: Array.isArray(tripDays) ? tripDays.length : 0,
         scheduleOrder: orderIds 
       }, { merge: true });
       batchCount++;
@@ -1283,7 +1514,7 @@ export const updateTripDaysAndSchedule = async (
       }
     } catch (err) {
       console.error("Failed to update trip days and schedule:", err);
-      throw err;
+      throw new Error(formatTripErrorMessage(err, '更新天數與行程失敗'));
     }
   });
 };
@@ -1328,10 +1559,11 @@ export const updateTripDayDateAndDetails = async (
         }
       }
 
-      // 4. Update the root trip document with new tripDays and scheduleOrder (NEVER bloated scheduleItems)
+      // 4. Update the root trip document with new tripDays, dayCount, and scheduleOrder (NEVER bloated scheduleItems)
       const tripRef = doc(db, 'trips', tripId);
       batch.set(tripRef, {
         tripDays: cleanData(updatedDays),
+        dayCount: updatedDays.length,
         scheduleOrder: updatedSchedule.map(i => String(i.id))
       }, { merge: true });
 
@@ -1339,7 +1571,7 @@ export const updateTripDayDateAndDetails = async (
       await batch.commit();
     } catch (err) {
       console.error("Failed to atomically update trip day date and details:", err);
-      throw err;
+      throw new Error(formatTripErrorMessage(err, '更新行程日期與地點失敗'));
     }
   });
 };
@@ -1516,12 +1748,16 @@ export const updateTripField = async (tripId: string, field: string, value: any)
 
       const tripRef = doc(db, 'trips', tripId);
       const cleanedValue = cleanData(value);
-      await setDoc(tripRef, {
-        [field]: cleanedValue
-      }, { merge: true });
+      const payload: Record<string, any> = {
+        [field]: cleanedValue,
+      };
+      if (field === 'tripDays' && Array.isArray(value)) {
+        payload.dayCount = value.length;
+      }
+      await setDoc(tripRef, payload, { merge: true });
     } catch (error) {
       console.error(`Failed to update field ${field}:`, error);
-      throw new Error("同步資料失敗");
+      throw new Error(formatTripErrorMessage(error, "同步資料失敗"));
     }
   });
 };

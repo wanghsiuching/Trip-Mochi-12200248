@@ -30,6 +30,7 @@ interface ExpensesViewProps {
   highlightId?: string | null;
   tripId?: string;
   onOpenLightbox?: (images: string[], index: number) => void;
+  isReadOnly?: boolean;
 }
 
 const CATEGORY_OPTIONS: { key: ExpenseCategoryKey; label: string; icon: React.ComponentType<{ size?: number; className?: string }>; color: string }[] = [
@@ -41,13 +42,14 @@ const CATEGORY_OPTIONS: { key: ExpenseCategoryKey; label: string; icon: React.Co
 ];
 
 export const ExpensesView: React.FC<ExpensesViewProps> = ({ 
-  expenses, members, currencies, onAdd, onUpdate, onDelete, onShowToast, highlightId, tripId, onOpenLightbox 
+  expenses, members, currencies, onAdd, onUpdate, onDelete, onShowToast, highlightId, tripId, onOpenLightbox,
+  isReadOnly = false,
 }) => {
   // Helper: Defined getExchangeRate helper inside the component
   const getExchangeRate = (code: string): number => currencies.find(c => c.code === code)?.rate || 1;
 
   const [viewMode, setViewMode] = useState<'general' | 'fund'>('general');
-  const [mobileTab, setMobileTab] = useState<'input' | 'list'>(highlightId ? 'list' : 'input');
+  const [mobileTab, setMobileTab] = useState<'input' | 'list'>(highlightId || isReadOnly ? 'list' : 'input');
   
   // General Form State
   const [form, setForm] = useState({ 
@@ -103,6 +105,12 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   };
 
   const FUND_SHORTCUTS = ['早餐', '中餐', '晚餐', '加油', '門票', '交通'];
+
+  useEffect(() => {
+    if (isReadOnly && mobileTab === 'input') {
+      setMobileTab('list');
+    }
+  }, [isReadOnly, mobileTab]);
 
   useEffect(() => {
     // Default involved members to all for general expenses initially
@@ -241,6 +249,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
   // Handlers
   const handleAddGeneral = async () => {
+    if (isReadOnly) return;
     if (!form.amount || !form.title) {
         onShowToast("請填寫金額與項目", "error");
         return;
@@ -266,6 +275,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   };
 
   const handleAddFund = () => {
+      if (isReadOnly) return;
       if (!fundForm.amount || !fundForm.title) {
           onShowToast("請填寫金額與項目", "error");
           return;
@@ -310,6 +320,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   };
 
   const handleEditClick = (exp: Expense) => {
+      if (isReadOnly) return;
       const existingImages = exp.images && exp.images.length > 0 ? exp.images : (exp.image ? [exp.image] : []);
       setEditingExpense(exp);
       setEditForm({
@@ -355,10 +366,12 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   };
 
   const handleDeleteClick = (id: number) => {
+      if (isReadOnly) return;
       setItemToDelete(id);
   };
 
   const confirmDelete = () => {
+    if (isReadOnly) return;
     if (itemToDelete !== null) {
         onDelete(itemToDelete);
         setItemToDelete(null);
@@ -368,6 +381,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   };
 
   const performToggle = (exp: Expense, memberName: string) => {
+      if (isReadOnly) return;
       if (settleConfirm) {
           const updatedSettled = [...(exp.settledMembers || []), memberName];
           onUpdate({ ...exp, settledMembers: updatedSettled });
@@ -595,7 +609,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             </div>
             
             {/* Tab Switcher */}
-            {viewMode === 'general' && (
+            {viewMode === 'general' && !isReadOnly && (
                 <div className="flex gap-2">
                     <button onClick={() => setMobileTab('input')} className={`flex-1 py-2.5 rounded-xl text-xs font-black transition-all border-2 ${mobileTab === 'input' ? 'bg-sage border-sage text-white shadow-sm' : 'bg-white border-beige-dark text-gray-400 hover:bg-gray-50'}`}>新增支出</button>
                     <button onClick={() => setMobileTab('list')} className={`flex-1 py-2.5 rounded-xl text-xs font-black transition-all border-2 ${mobileTab === 'list' ? 'bg-sage border-sage text-white shadow-sm' : 'bg-white border-beige-dark text-gray-400 hover:bg-gray-50'}`}>查看明細</button>
@@ -830,17 +844,19 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                         <div 
                                             key={exp.id} 
                                             id={`expense-${exp.id}`} 
-                                            onClick={() => handleEditClick(exp)}
-                                            className="bg-white p-5 rounded-[2rem] shadow-hard-sm border-2 transition-all border-beige-dark hover:border-sage relative group cursor-pointer"
+                                            onClick={isReadOnly ? undefined : () => handleEditClick(exp)}
+                                            className={`bg-white p-5 rounded-[2rem] shadow-hard-sm border-2 transition-all border-beige-dark relative group ${isReadOnly ? '' : 'hover:border-sage cursor-pointer'}`}
                                         >
-                                            <button 
-                                                type="button"
-                                                onClick={(e) => { e.stopPropagation(); handleEditClick(exp); }}
-                                                className="absolute top-4 right-4 p-2 bg-gray-50 text-gray-400 rounded-full border border-beige-dark opacity-100 sm:opacity-80 sm:group-hover:opacity-100 transition-all hover:bg-sage hover:text-white z-20"
-                                                title="編輯此支出"
-                                            >
-                                                <Edit3 size={16} />
-                                            </button>
+                                            {!isReadOnly && (
+                                              <button 
+                                                  type="button"
+                                                  onClick={(e) => { e.stopPropagation(); handleEditClick(exp); }}
+                                                  className="absolute top-4 right-4 p-2 bg-gray-50 text-gray-400 rounded-full border border-beige-dark opacity-100 sm:opacity-80 sm:group-hover:opacity-100 transition-all hover:bg-sage hover:text-white z-20"
+                                                  title="編輯此支出"
+                                              >
+                                                  <Edit3 size={16} />
+                                              </button>
+                                            )}
 
                                             <div className="flex items-center gap-3.5 mb-3.5 pr-10">
                                                 <div aria-hidden="true" className="w-12 h-12 rounded-full bg-beige border-2 border-beige-dark flex-shrink-0 flex items-center justify-center relative overflow-hidden shadow-inner">
@@ -944,8 +960,10 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                         return (
                                                             <button 
                                                                 key={mName} 
-                                                                onClick={(e) => { e.stopPropagation(); performToggle(exp, mName); }} 
-                                                                className={`flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl border-2 transition-all active:scale-95 ${isSettled ? 'bg-sage-light/50 border-sage/30 text-sage' : 'bg-orange-50 border-orange-100 text-orange-400 shadow-sm'}`}
+                                                                type="button"
+                                                                disabled={isReadOnly}
+                                                                onClick={isReadOnly ? undefined : (e) => { e.stopPropagation(); performToggle(exp, mName); }} 
+                                                                className={`flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl border-2 transition-all ${isReadOnly ? 'cursor-default' : 'active:scale-95'} ${isSettled ? 'bg-sage-light/50 border-sage/30 text-sage' : 'bg-orange-50 border-orange-100 text-orange-400 shadow-sm'}`}
                                                             >
                                                                 <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={involvedMember?.avatar} seed={mName} size={24} /></span>
                                                                 <div className="flex flex-col items-start leading-tight">
@@ -1027,19 +1045,21 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                    </div>
 
                    {/* Action Buttons - Spend is now larger */}
-                   <div className="flex gap-4 mb-8 items-stretch">
-                       <button onClick={() => { setFundForm({...fundForm, type: 'deposit', payers: [], title: '', amount: ''}); setShowFundInputModal(true); }} className="flex-1 bg-white border-2 border-beige-dark p-4 rounded-2xl shadow-hard-sm active:translate-y-1 active:shadow-none transition-all flex flex-col items-center justify-center gap-1 group hover:border-teal-300">
-                           <div className="w-10 h-10 bg-green-50 text-green-500 rounded-full flex items-center justify-center border-2 border-green-100 group-hover:scale-110 transition-transform"><PiggyBank size={20} className="opacity-80"/><PlusCircle size={14} className="absolute -top-1 -right-1"/></div>
-                           <span className="font-bold text-cocoa text-xs">入金</span>
-                       </button>
-                       <button onClick={() => { setFundForm({...fundForm, type: 'expense', involvedMembers: members.map(m=>m.name), title: '', amount: ''}); setShowFundInputModal(true); }} className="flex-[2.5] bg-white border-2 border-beige-dark p-5 rounded-2xl shadow-hard-sm active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-4 group hover:border-red-300">
-                           <div className="w-14 h-14 bg-red-50 text-red-500 rounded-full flex items-center justify-center border-2 border-red-200 group-hover:scale-110 transition-transform shadow-inner"><HandCoins size={28} strokeWidth={2.5}/></div>
-                           <div className="text-left">
-                               <span className="font-black text-cocoa text-xl block">公費支出</span>
-                               <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Record Spend</span>
-                           </div>
-                       </button>
-                   </div>
+                   {!isReadOnly && (
+                     <div className="flex gap-4 mb-8 items-stretch">
+                         <button onClick={() => { setFundForm({...fundForm, type: 'deposit', payers: [], title: '', amount: ''}); setShowFundInputModal(true); }} className="flex-1 bg-white border-2 border-beige-dark p-4 rounded-2xl shadow-hard-sm active:translate-y-1 active:shadow-none transition-all flex flex-col items-center justify-center gap-1 group hover:border-teal-300">
+                             <div className="w-10 h-10 bg-green-50 text-green-500 rounded-full flex items-center justify-center border-2 border-green-100 group-hover:scale-110 transition-transform"><PiggyBank size={20} className="opacity-80"/><PlusCircle size={14} className="absolute -top-1 -right-1"/></div>
+                             <span className="font-bold text-cocoa text-xs">入金</span>
+                         </button>
+                         <button onClick={() => { setFundForm({...fundForm, type: 'expense', involvedMembers: members.map(m=>m.name), title: '', amount: ''}); setShowFundInputModal(true); }} className="flex-[2.5] bg-white border-2 border-beige-dark p-5 rounded-2xl shadow-hard-sm active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-4 group hover:border-red-300">
+                             <div className="w-14 h-14 bg-red-50 text-red-500 rounded-full flex items-center justify-center border-2 border-red-200 group-hover:scale-110 transition-transform shadow-inner"><HandCoins size={28} strokeWidth={2.5}/></div>
+                             <div className="text-left">
+                                 <span className="font-black text-cocoa text-xl block">公費支出</span>
+                                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Record Spend</span>
+                             </div>
+                         </button>
+                     </div>
+                   )}
 
                    {/* Public Fund Expense Category Distribution Chart (D3) */}
                    <ExpenseDistributionChart 
@@ -1090,10 +1110,12 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                    {exp.currency !== 'TWD' && <div className="text-[10px] font-bold text-gray-300">≈ NT$ {calculateTWD(exp.amount, exp.currency).toLocaleString()}</div>}
                                                </div>
                                                
-                                               <div className="absolute -top-2 -right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                   <button onClick={() => handleEditClick(exp)} className="bg-white text-gray-400 p-1.5 rounded-full border border-beige-dark shadow-sm hover:text-sage"><Edit3 size={12}/></button>
-                                                   <button onClick={() => handleDeleteClick(exp.id)} className="bg-red-100 text-red-400 p-1.5 rounded-full border border-red-200 shadow-sm hover:bg-red-200"><Trash2 size={12}/></button>
-                                               </div>
+                                               {!isReadOnly && (
+                                                 <div className="absolute -top-2 -right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                     <button onClick={() => handleEditClick(exp)} className="bg-white text-gray-400 p-1.5 rounded-full border border-beige-dark shadow-sm hover:text-sage"><Edit3 size={12}/></button>
+                                                     <button onClick={() => handleDeleteClick(exp.id)} className="bg-red-100 text-red-400 p-1.5 rounded-full border border-red-200 shadow-sm hover:bg-red-200"><Trash2 size={12}/></button>
+                                                 </div>
+                                               )}
                                            </div>
                                        );
                                    })}

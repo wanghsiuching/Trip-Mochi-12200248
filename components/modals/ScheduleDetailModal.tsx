@@ -13,7 +13,7 @@ import { getExchangeRate } from '../../utils/currency';
 import { resolveStayDetails, resolveTransitDetails } from '../../src/utils/splitCost';
 
 export const ScheduleDetailModal = ({
-    isOpen, onClose, item, onEdit, onDelete, currencies, members
+    isOpen, onClose, item, onEdit, onDelete, currencies, members, isReadOnly = false
 }: {
     isOpen: boolean, 
     onClose: () => void, 
@@ -21,7 +21,8 @@ export const ScheduleDetailModal = ({
     onEdit: () => void, 
     onDelete?: (item: ScheduleItem) => void,
     currencies: Currency[], 
-    members: Member[]
+    members: Member[],
+    isReadOnly?: boolean
 }) => {
     const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
@@ -62,7 +63,7 @@ export const ScheduleDetailModal = ({
                         </div>
                     </div>
                     <div className="flex items-center gap-1.5 flex-shrink-0">
-                        {onDelete && (
+                        {onDelete && !isReadOnly && (
                             <button 
                                 type="button" 
                                 onClick={() => onDelete(item)} 
@@ -333,19 +334,31 @@ export const ScheduleDetailModal = ({
 
                 {/* Footer Action */}
                 <div className="mt-4 pt-4 border-t-2 border-beige-dark border-dashed flex-shrink-0 flex gap-2.5">
-                    {onDelete && (
-                        <button 
+                    {isReadOnly ? (
+                        <button
                             type="button"
-                            onClick={() => onDelete(item)} 
-                            className="px-4 py-3 rounded-2xl font-black bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-600 border-2 border-red-200 transition-all active:translate-y-1 shadow-sm flex items-center justify-center gap-1.5 text-sm flex-shrink-0"
-                            title="刪除此行程項目"
+                            onClick={onClose}
+                            className="flex-1 bg-white text-cocoa py-3 rounded-2xl font-black border-2 border-beige-dark hover:bg-gray-50 transition-all flex items-center justify-center gap-2 text-sm cursor-pointer"
                         >
-                            <Trash2 size={16} strokeWidth={2.5} /> 刪除
+                            <span>唯讀模式（關閉）</span>
                         </button>
+                    ) : (
+                        <>
+                            {onDelete && (
+                                <button 
+                                    type="button"
+                                    onClick={() => onDelete(item)} 
+                                    className="px-4 py-3 rounded-2xl font-black bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-600 border-2 border-red-200 transition-all active:translate-y-1 shadow-sm flex items-center justify-center gap-1.5 text-sm flex-shrink-0"
+                                    title="刪除此行程項目"
+                                >
+                                    <Trash2 size={16} strokeWidth={2.5} /> 刪除
+                                </button>
+                            )}
+                            <button onClick={onEdit} className="flex-1 bg-sage text-white py-3 rounded-2xl font-black shadow-hard-sage active:translate-y-1 active:shadow-none transition-all border-2 border-sage-dark flex items-center justify-center gap-2 text-sm">
+                                <Edit3 size={16} strokeWidth={2.5}/> 編輯項目
+                            </button>
+                        </>
                     )}
-                    <button onClick={onEdit} className="flex-1 bg-sage text-white py-3 rounded-2xl font-black shadow-hard-sage active:translate-y-1 active:shadow-none transition-all border-2 border-sage-dark flex items-center justify-center gap-2 text-sm">
-                        <Edit3 size={16} strokeWidth={2.5}/> 編輯項目
-                    </button>
                 </div>
             </div>
 

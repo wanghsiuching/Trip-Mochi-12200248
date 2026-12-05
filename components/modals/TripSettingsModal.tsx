@@ -36,7 +36,11 @@ export const TripSettingsModal = ({
     onApplyAppUpdate,
     currentUserUid,
     currentUserEmail,
-    onSignOut
+    onSignOut,
+    isReadOnly = false,
+    readOnlyReasonTitle,
+    onOpenAccessModal,
+    canManageAccess = false,
 }: { 
     isOpen: boolean;
     onClose: () => void;
@@ -69,6 +73,10 @@ export const TripSettingsModal = ({
     currentUserUid?: string;
     currentUserEmail?: string;
     onSignOut?: () => Promise<void> | void;
+    isReadOnly?: boolean;
+    readOnlyReasonTitle?: string;
+    onOpenAccessModal?: () => void;
+    canManageAccess?: boolean;
 }) => {
     const [newCurrencyCode, setNewCurrencyCode] = useState('');
     const [newCurrencyRate, setNewCurrencyRate] = useState('');
@@ -77,6 +85,7 @@ export const TripSettingsModal = ({
     const [isExportPdfOpen, setIsExportPdfOpen] = useState(false);
     const [isConvertingPdf, setIsConvertingPdf] = useState(false);
     const [pdfSuccess, setPdfSuccess] = useState(false);
+    const [jsonExportSuccess, setJsonExportSuccess] = useState(false);
     const [updateCheckStatus, setUpdateCheckStatus] = useState<'idle' | 'checking' | 'latest' | 'found' | 'error'>('idle');
     const [editedTripName, setEditedTripName] = useState(tripName || '');
     const [isSavingName, setIsSavingName] = useState(false);
@@ -155,6 +164,29 @@ export const TripSettingsModal = ({
         }
     };
 
+    const handleExportTripJson = () => {
+        try {
+            const payload = {
+                exportedAt: new Date().toISOString(),
+                version: 'trip-mochi-v1',
+                ...exportData,
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `trip-mochi-${(tripId || 'trip').toLowerCase()}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            setJsonExportSuccess(true);
+            setTimeout(() => setJsonExportSuccess(false), 2500);
+        } catch (err) {
+            console.error('匯出行程 JSON 失敗:', err);
+        }
+    };
+
     return (
       <>
         <div 
@@ -172,6 +204,12 @@ export const TripSettingsModal = ({
                 </div>
 
                 <div className="overflow-y-auto custom-scroll flex-1 min-h-0 py-4 pr-1 space-y-6">
+                    {isReadOnly && (
+                        <div className="bg-[#F6DEDE] border border-[#E5B8B8] rounded-2xl px-4 py-3 text-xs font-bold text-[#8A2A2A] leading-relaxed">
+                            {readOnlyReasonTitle || '此行程目前為唯讀模式'}，無法更改標題或匯率設定，仍可匯出 JSON 與 PDF 保存紀錄。
+                        </div>
+                    )}
+
                     {/* Trip Title Rename Section */}
                     {onRenameTrip && (
                         <div className="bg-white border-2 border-beige-dark p-4 rounded-2xl shadow-sm">
@@ -181,6 +219,7 @@ export const TripSettingsModal = ({
                             <div className="flex gap-2 items-center">
                                 <AutoWrapInput
                                     value={editedTripName}
+                                    disabled={isReadOnly}
                                     onChange={(e) => {
                                         setEditedTripName(e.target.value);
                                         if (savedNameSuccess) setSavedNameSuccess(false);
@@ -188,16 +227,16 @@ export const TripSettingsModal = ({
                                     onKeyDown={(e) => {
                                         if (e.key === 'Enter') {
                                             e.preventDefault();
-                                            handleSaveTripName();
+                                            if (!isReadOnly) handleSaveTripName();
                                         }
                                     }}
                                     placeholder="輸入行程標題名稱..."
-                                    className="flex-1 min-w-0 min-h-[44px] py-2.5 bg-[#FAF8F2] px-3.5 rounded-xl text-sm font-black text-cocoa outline-none border-2 border-beige-dark focus:border-sage transition-colors"
+                                    className="flex-1 min-w-0 min-h-[44px] py-2.5 bg-[#FAF8F2] px-3.5 rounded-xl text-sm font-black text-cocoa outline-none border-2 border-beige-dark focus:border-sage transition-colors disabled:opacity-60"
                                 />
                                 <button
                                     type="button"
                                     onClick={handleSaveTripName}
-                                    disabled={isSavingName || !editedTripName.trim() || editedTripName.trim() === (tripName || '').trim()}
+                                    disabled={isReadOnly || isSavingName || !editedTripName.trim() || editedTripName.trim() === (tripName || '').trim()}
                                     className="h-11 px-4 flex-shrink-0 bg-sage hover:bg-sage-dark text-white font-black text-xs rounded-xl shadow-hard-sm-sage disabled:opacity-50 disabled:shadow-none flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
                                 >
                                     {isSavingName ? (
@@ -223,7 +262,7 @@ export const TripSettingsModal = ({
 
                     {/* Trip Code Section */}
                     {tripId && (
-                        <div className="bg-white border-2 border-beige-dark p-4 rounded-2xl shadow-sm">
+                        <div className="bg-white border-2 border-beige-dark p-4 rounded-2xl shadow-sm space-y-3">
                             <div className="flex items-center justify-between">
                                 <div>
                                     <span className="text-[10px] font-black text-gray-400 uppercase tracking-wider flex items-center gap-1">
@@ -238,7 +277,19 @@ export const TripSettingsModal = ({
                                     {copiedCode ? <><Check size={14} className="text-sage"/> 已複製</> : <><Copy size={14}/> 複製代碼</>}
                                 </button>
                             </div>
-                            <p className="text-[10px] text-gray-400 mt-2">好友可在首頁輸入此代碼加入或查看此行程。</p>
+                            <p className="text-[10px] text-gray-400">已加入此行程的夥伴可輸入此 6 碼開啟行程；新朋友請使用 8 碼邀請碼加入。</p>
+                            {onOpenAccessModal && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        onClose();
+                                        onOpenAccessModal();
+                                    }}
+                                    className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-[#EEF3EC] hover:bg-[#DCE8DA] text-[#2D4A3A] border border-[#D8E2D6] font-black text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                                >
+                                    <span>{canManageAccess ? '管理 8 碼邀請碼與共用成員' : '查看共用成員與額度'}</span>
+                                </button>
+                            )}
                         </div>
                     )}
 
@@ -284,6 +335,23 @@ export const TripSettingsModal = ({
                                 )}
                             </button>
                         </div>
+                        <button
+                            type="button"
+                            onClick={handleExportTripJson}
+                            className="mt-2.5 w-full min-h-[44px] py-2.5 px-3 bg-white text-[#2D4A3A] font-black rounded-xl text-xs border-2 border-[#D8E2D6] hover:border-[#5D7A64] flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
+                        >
+                            {jsonExportSuccess ? (
+                                <>
+                                    <Check size={15} className="text-sage" />
+                                    <span>已匯出此行程 JSON！</span>
+                                </>
+                            ) : (
+                                <>
+                                    <Download size={15} className="text-sage" />
+                                    <span>匯出此行程 JSON</span>
+                                </>
+                            )}
+                        </button>
                     </div>
 
                     {/* Currency Section */}
@@ -295,15 +363,22 @@ export const TripSettingsModal = ({
                                      <span className="font-bold text-cocoa">{c.code}</span>
                                      <div className="flex items-center gap-3">
                                          <span className="font-mono text-gray-500 font-bold">{c.rate}</span>
-                                         <button onClick={() => onRemoveCurrency(c.code)} className="text-red-300 hover:text-red-500"><X size={14}/></button>
+                                         <button
+                                           type="button"
+                                           disabled={isReadOnly}
+                                           onClick={() => onRemoveCurrency(c.code)}
+                                           className="text-red-300 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed"
+                                         >
+                                           <X size={14}/>
+                                         </button>
                                      </div>
                                  </div>
                              ))}
                          </div>
                          <div className="flex gap-2 items-center">
-                             <input value={newCurrencyCode} onChange={e => setNewCurrencyCode(e.target.value)} placeholder="幣別 (如 CHF)" className="w-24 h-11 bg-white px-3 rounded-xl text-sm font-bold outline-none border border-beige-dark focus:border-sage text-cocoa text-center uppercase"/>
-                             <input type="number" value={newCurrencyRate} onChange={e => setNewCurrencyRate(e.target.value)} placeholder="匯率 (如 37.5)" className="w-32 h-11 bg-white px-3 rounded-xl text-sm font-bold outline-none border border-beige-dark focus:border-sage text-cocoa text-center"/>
-                             <button onClick={handleAddCurrency} disabled={!newCurrencyCode || !newCurrencyRate} className="h-11 w-11 flex-shrink-0 flex items-center justify-center bg-sage text-white rounded-xl shadow-hard-sm-sage disabled:opacity-50 hover:bg-sage-dark transition-colors"><Plus size={20}/></button>
+                             <input value={newCurrencyCode} disabled={isReadOnly} onChange={e => setNewCurrencyCode(e.target.value)} placeholder="幣別 (如 CHF)" className="w-24 h-11 bg-white px-3 rounded-xl text-sm font-bold outline-none border border-beige-dark focus:border-sage text-cocoa text-center uppercase disabled:opacity-60"/>
+                             <input type="number" value={newCurrencyRate} disabled={isReadOnly} onChange={e => setNewCurrencyRate(e.target.value)} placeholder="匯率 (如 37.5)" className="w-32 h-11 bg-white px-3 rounded-xl text-sm font-bold outline-none border border-beige-dark focus:border-sage text-cocoa text-center disabled:opacity-60"/>
+                             <button type="button" onClick={handleAddCurrency} disabled={isReadOnly || !newCurrencyCode || !newCurrencyRate} className="h-11 w-11 flex-shrink-0 flex items-center justify-center bg-sage text-white rounded-xl shadow-hard-sm-sage disabled:opacity-50 hover:bg-sage-dark transition-colors"><Plus size={20}/></button>
                          </div>
                     </div>
 

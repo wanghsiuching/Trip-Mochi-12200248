@@ -14,6 +14,7 @@ interface DayTipModalProps {
   onOpenTipsCenter: () => void;
   onOpenLightbox?: (images: string[], index: number) => void;
   zIndex?: string;
+  isReadOnly?: boolean;
 }
 
 export const DayTipModal: React.FC<DayTipModalProps> = ({
@@ -24,7 +25,8 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
   onSaveDayTip,
   onOpenTipsCenter,
   onOpenLightbox,
-  zIndex = 'z-[75]'
+  zIndex = 'z-[75]',
+  isReadOnly = false,
 }) => {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -128,7 +130,7 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
             </div>
 
             <div className="flex items-center gap-2 flex-shrink-0">
-              {hasAnyContent && (
+              {hasAnyContent && !isReadOnly && (
                 <button
                   type="button"
                   onClick={() => setIsDeleteModalOpen(true)}
@@ -159,9 +161,10 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
             <AutoWrapInput 
               type="text"
               value={title}
+              disabled={isReadOnly}
               onChange={e => setTitle(e.target.value)}
               placeholder="例：少女峰登頂防寒與換票重點"
-              className="w-full p-3 bg-white rounded-2xl border-2 border-beige-dark font-bold text-cocoa text-xs sm:text-sm focus:border-amber-400 focus:outline-none transition-colors placeholder:text-gray-300"
+              className="w-full p-3 bg-white rounded-2xl border-2 border-beige-dark font-bold text-cocoa text-xs sm:text-sm focus:border-amber-400 focus:outline-none transition-colors placeholder:text-gray-300 disabled:opacity-70"
             />
           </div>
 
@@ -173,9 +176,10 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
             <textarea 
               rows={4}
               value={content}
+              readOnly={isReadOnly}
               onChange={e => setContent(e.target.value)}
               placeholder="請填寫當天注意事項，例如：&#10;1. 早上 08:30 需抵達纜車站出示 STP 半價票換實體券&#10;2. 山頂風大氣溫約 -2°C，手套圍巾需放隨身包&#10;3. 車站置物櫃只收 5 瑞郎硬幣"
-              className="w-full p-3 bg-white rounded-2xl border-2 border-beige-dark font-medium text-cocoa text-xs sm:text-sm focus:border-amber-400 focus:outline-none transition-colors placeholder:text-gray-300 leading-relaxed resize-none"
+              className="w-full p-3 bg-white rounded-2xl border-2 border-beige-dark font-medium text-cocoa text-xs sm:text-sm focus:border-amber-400 focus:outline-none transition-colors placeholder:text-gray-300 leading-relaxed resize-none read-only:opacity-80"
             />
           </div>
 
@@ -186,15 +190,17 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
                 <ImageIcon size={14} className="text-amber-600" />
                 <span>參考相片與截圖 ({photos.length} 張)</span>
               </label>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isCompressing}
-                className="text-[11px] font-black text-amber-700 bg-amber-100/80 hover:bg-amber-200/80 px-2.5 py-1 rounded-xl border border-amber-300 flex items-center gap-1 transition-all active:scale-95 disabled:opacity-50"
-              >
-                <Plus size={12} strokeWidth={3} />
-                <span>{isCompressing ? '處理中...' : '上傳相片'}</span>
-              </button>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isCompressing}
+                  className="text-[11px] font-black text-amber-700 bg-amber-100/80 hover:bg-amber-200/80 px-2.5 py-1 rounded-xl border border-amber-300 flex items-center gap-1 transition-all active:scale-95 disabled:opacity-50"
+                >
+                  <Plus size={12} strokeWidth={3} />
+                  <span>{isCompressing ? '處理中...' : '上傳相片'}</span>
+                </button>
+              )}
             </div>
 
             <input 
@@ -223,16 +229,22 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
                     <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
                       <Eye size={16} />
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeletePhoto(idx, e)}
-                      className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-red-500 transition-colors z-10"
-                      title="刪除相片"
-                    >
-                      <Trash2 size={12} />
-                    </button>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeletePhoto(idx, e)}
+                        className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-red-500 transition-colors z-10"
+                        title="刪除相片"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
                   </div>
                 ))}
+              </div>
+            ) : isReadOnly ? (
+              <div className="py-5 px-4 bg-white/60 border-2 border-dashed border-gray-200 rounded-2xl text-center">
+                <p className="text-xs font-bold text-gray-400">尚未附參考相片</p>
               </div>
             ) : (
               <div 
@@ -273,16 +285,18 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
               onClick={onClose}
               className="flex-1 py-3 rounded-2xl font-bold text-gray-400 bg-white border-2 border-beige-dark hover:bg-gray-50 transition-colors text-xs sm:text-sm cursor-pointer"
             >
-              取消
+              {isReadOnly ? '關閉' : '取消'}
             </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              className="flex-1 py-3 rounded-2xl font-black text-white bg-amber-500 hover:bg-amber-600 shadow-hard-sm border-2 border-amber-600 active:translate-y-0.5 active:shadow-none transition-all flex items-center justify-center gap-1.5 text-xs sm:text-sm cursor-pointer"
-            >
-              <Lightbulb size={15} className="fill-white" />
-              <span>保存當日 TIP</span>
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={handleSave}
+                className="flex-1 py-3 rounded-2xl font-black text-white bg-amber-500 hover:bg-amber-600 shadow-hard-sm border-2 border-amber-600 active:translate-y-0.5 active:shadow-none transition-all flex items-center justify-center gap-1.5 text-xs sm:text-sm cursor-pointer"
+              >
+                <Lightbulb size={15} className="fill-white" />
+                <span>保存當日 TIP</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

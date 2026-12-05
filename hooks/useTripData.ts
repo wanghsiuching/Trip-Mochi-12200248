@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { TripDay, ScheduleItem } from '../types';
+import { TripDay, ScheduleItem, TripLimits } from '../types';
+import { canAddTripDay, formatTripErrorMessage } from '../src/utils/tripLimits';
 import { 
   saveScheduleItem, 
   deleteScheduleItem, 
@@ -10,7 +11,11 @@ import {
   updateTripDayDateAndDetails
 } from '../services/tripService';
 
-export const useTripData = (currentTripId: string) => {
+export const useTripData = (
+  currentTripId: string,
+  tripLimits?: TripLimits | null,
+  onLimitBlocked?: (message: string) => void
+) => {
   const [tripDays, setTripDays] = useState<TripDay[]>([]);
   const [scheduleItems, setScheduleItems] = useState<ScheduleItem[]>([]);
 
@@ -94,6 +99,7 @@ export const useTripData = (currentTripId: string) => {
     // Lightweight single document deletion
     deleteScheduleItem(currentTripId, targetId).catch(err => {
       console.error("Failed to delete schedule item:", err);
+      onLimitBlocked?.(formatTripErrorMessage(err));
     });
   };
 
@@ -155,11 +161,19 @@ export const useTripData = (currentTripId: string) => {
     const fullOrderIds = updatedArr.map(item => String(item.id));
     reorderScheduleItems(currentTripId, changedItems, fullOrderIds).catch(err => {
       console.error("Failed to reorder items in Firestore:", err);
+      onLimitBlocked?.(formatTripErrorMessage(err));
     });
   };
 
   const handleAddDay = () => {
     if (tripDays.length === 0) return;
+    const check = canAddTripDay(tripDays.length, tripLimits);
+    if (!check.allowed) {
+      if (check.reason && onLimitBlocked) {
+        onLimitBlocked(check.reason);
+      }
+      return;
+    }
     const sortedByDate = [...tripDays].sort((a, b) => a.date.localeCompare(b.date));
     const latestDay = sortedByDate[sortedByDate.length - 1];
     
@@ -177,7 +191,10 @@ export const useTripData = (currentTripId: string) => {
     ].sort((a, b) => a.date.localeCompare(b.date));
 
     setTripDays(newDays);
-    updateTripField(currentTripId, 'tripDays', newDays).catch(err => console.error(err));
+    updateTripField(currentTripId, 'tripDays', newDays).catch(err => {
+      console.error(err);
+      onLimitBlocked?.(formatTripErrorMessage(err));
+    });
   };
 
   const confirmDeleteDay = (
@@ -194,7 +211,10 @@ export const useTripData = (currentTripId: string) => {
           onDeleted(newDays[0].date);
         }
       }
-      updateTripDaysAndSchedule(currentTripId, newDays, newSchedule).catch(err => console.error(err));
+      updateTripDaysAndSchedule(currentTripId, newDays, newSchedule).catch(err => {
+        console.error(err);
+        onLimitBlocked?.(formatTripErrorMessage(err));
+      });
     }
   };
 
@@ -231,7 +251,10 @@ export const useTripData = (currentTripId: string) => {
       newFruit, 
       tripDays, 
       scheduleItems
-    ).catch(err => console.error('Failed to atomically update trip day details:', err));
+    ).catch(err => {
+      console.error('Failed to atomically update trip day details:', err);
+      onLimitBlocked?.(formatTripErrorMessage(err));
+    });
   };
 
   const handleSwapLogic = (
@@ -268,7 +291,10 @@ export const useTripData = (currentTripId: string) => {
     if (window.navigator.vibrate) window.navigator.vibrate([30, 50, 30]);
 
     // Atomic coordinated background update
-    updateTripDaysAndSchedule(currentTripId, newTripDays, updatedScheduleItems).catch(err => console.error(err));
+    updateTripDaysAndSchedule(currentTripId, newTripDays, updatedScheduleItems).catch(err => {
+      console.error(err);
+      onLimitBlocked?.(formatTripErrorMessage(err));
+    });
   };
 
   return {

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { CONTACT_TEXT } from '../../constants/contact';
+import { isSuperAdminUid } from '../../constants/admin';
 import { getInitials } from '../../services/userService';
 import { MochiLogo } from '../MochiLogo';
 
@@ -570,15 +571,21 @@ export const DisabledOrClosedScreen: React.FC<{ variant: 'disabled' | 'signup-cl
 interface AccountSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenAdminConsole?: () => void;
 }
 
-export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOpen, onClose }) => {
+export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
+  isOpen,
+  onClose,
+  onOpenAdminConsole,
+}) => {
   const { firebaseUser, userProfile, signOutUser } = useAuth();
   const [copiedUid, setCopiedUid] = useState(false);
 
   if (!isOpen) return null;
 
   const uid = userProfile?.uid || firebaseUser?.uid || '';
+  const isSuperAdmin = isSuperAdminUid(uid);
   const email = userProfile?.email || firebaseUser?.email || '';
   const displayName = userProfile?.displayName || firebaseUser?.displayName || email || '旅伴';
   const initials = getInitials(displayName, email);
@@ -666,9 +673,22 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
             {uid || '—'}
           </div>
           <p className="text-[13px] text-[#5E554C] leading-relaxed">
-            UID 不是祕密，可複製貼到 Security Rules 的 ADMIN_UID_HERE 或提供給管理員設定權限。
+            UID 不是祕密；超級管理員請將此 UID 填入 <code className="font-mono">src/constants/admin.ts</code> 與 <code className="font-mono">firestore.rules</code>。
           </p>
         </div>
+
+        {isSuperAdmin && onOpenAdminConsole && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenAdminConsole();
+            }}
+            className={`w-full h-[48px] rounded-[12px] bg-[#2D4A3A] text-white text-[16px] font-bold hover:opacity-95 cursor-pointer ${FOCUS_RING}`}
+          >
+            開啟超級管理員後台
+          </button>
+        )}
 
         <button
           type="button"

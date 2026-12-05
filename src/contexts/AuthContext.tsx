@@ -18,6 +18,7 @@ import {
   fetchUserProfile,
   getCachedUserProfile,
   mapFirebaseAuthError,
+  setCachedUserProfile,
 } from '../services/userService';
 
 export type AuthGateState =
@@ -41,6 +42,7 @@ interface AuthContextValue {
   registerWithEmail: (email: string, password: string) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
   recheckUserStatus: () => Promise<void>;
+  incrementLocalTripsCreated: () => void;
   signOutUser: () => Promise<void>;
   clearAuthError: () => void;
 }
@@ -228,6 +230,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthError(null);
   }, []);
 
+  const incrementLocalTripsCreated = useCallback(() => {
+    setUserProfile((prev) => {
+      if (!prev) return prev;
+      const updated: UserProfile = {
+        ...prev,
+        tripsCreated: (typeof prev.tripsCreated === 'number' ? prev.tripsCreated : 0) + 1,
+      };
+      setCachedUserProfile(updated);
+      return updated;
+    });
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -242,6 +256,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         registerWithEmail,
         sendPasswordReset,
         recheckUserStatus,
+        incrementLocalTripsCreated,
         signOutUser,
         clearAuthError,
       }}

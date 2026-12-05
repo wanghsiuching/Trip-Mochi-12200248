@@ -31,6 +31,7 @@ interface PocketPlacesModalProps {
   onUpdateItem: (item: PocketItem) => Promise<void> | void;
   onDeleteItem: (id: string) => void;
   onAddToSchedule?: (item: PocketItem, targetDate: string, time: string) => void;
+  isReadOnly?: boolean;
 }
 
 const FOOD_PRESET_TAGS = ['拉麵', '燒肉', '甜點/咖啡', '壽司/海鮮', '居酒屋', '米其林/名店', '排隊美食', '伴手禮', '早午餐'];
@@ -45,6 +46,7 @@ interface PocketItemCardProps {
   isShopping: boolean;
   isCopied: boolean;
   canAddToSchedule: boolean;
+  isReadOnly: boolean;
   onToggleVisited: (item: PocketItem) => void;
   onAddToSchedule: (item: PocketItem) => void;
   onOpenEditForm: (item: PocketItem) => void;
@@ -62,6 +64,7 @@ const PocketItemCard: React.FC<PocketItemCardProps> = React.memo(({
   isShopping,
   isCopied,
   canAddToSchedule,
+  isReadOnly,
   onToggleVisited,
   onAddToSchedule,
   onOpenEditForm,
@@ -102,9 +105,10 @@ const PocketItemCard: React.FC<PocketItemCardProps> = React.memo(({
         <div className="flex items-start gap-2.5 flex-1 min-w-0">
           <button
             type="button"
-            onClick={() => onToggleVisited(item)}
-            className="mt-0.5 text-gray-400 hover:text-sage transition-colors flex-shrink-0"
-            title={item.isVisited ? '標記為未造訪/未購買' : '標記為已造訪/已購買'}
+            disabled={isReadOnly}
+            onClick={() => !isReadOnly && onToggleVisited(item)}
+            className={`mt-0.5 text-gray-400 transition-colors flex-shrink-0 ${isReadOnly ? 'cursor-default' : 'hover:text-sage'}`}
+            title={isReadOnly ? '唯讀模式' : (item.isVisited ? '標記為未造訪/未購買' : '標記為已造訪/已購買')}
           >
             {item.isVisited ? (
               <CheckCircle2 size={20} className="text-emerald-500 fill-emerald-50" />
@@ -166,34 +170,36 @@ const PocketItemCard: React.FC<PocketItemCardProps> = React.memo(({
         </div>
 
         {/* Action buttons */}
-        <div className="flex items-center gap-1 flex-shrink-0">
-          {canAddToSchedule && (
+        {!isReadOnly && (
+          <div className="flex items-center gap-1 flex-shrink-0">
+            {canAddToSchedule && (
+              <button
+                type="button"
+                onClick={() => onAddToSchedule(item)}
+                className="p-1.5 text-sage hover:bg-sage/10 rounded-lg transition-colors"
+                title="加入每日行程"
+              >
+                <CalendarPlus size={16} />
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => onAddToSchedule(item)}
-              className="p-1.5 text-sage hover:bg-sage/10 rounded-lg transition-colors"
-              title="加入每日行程"
+              onClick={() => onOpenEditForm(item)}
+              className="p-1.5 text-gray-400 hover:text-cocoa hover:bg-gray-100 rounded-lg transition-colors"
+              title="編輯"
             >
-              <CalendarPlus size={16} />
+              <Edit3 size={15} />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onOpenEditForm(item)}
-            className="p-1.5 text-gray-400 hover:text-cocoa hover:bg-gray-100 rounded-lg transition-colors"
-            title="編輯"
-          >
-            <Edit3 size={15} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onDeleteItem(item.id, item.title)}
-            className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-            title="刪除"
-          >
-            <Trash2 size={15} />
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => onDeleteItem(item.id, item.title)}
+              className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+              title="刪除"
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Location & Address with Map navigation */}
@@ -309,6 +315,7 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
   onUpdateItem,
   onDeleteItem,
   onAddToSchedule,
+  isReadOnly = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'all' | 'food' | 'spot' | 'shopping'>(initialTab || 'all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -491,6 +498,7 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
   }, [totalPages, safeCurrentPage]);
 
   const handleOpenAddForm = (category: 'food' | 'spot' | 'shopping') => {
+    if (isReadOnly) return;
     setEditingId(null);
     setUploadError(null);
     setFormData({
@@ -509,6 +517,7 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
   };
 
   const handleOpenEditForm = (item: PocketItem) => {
+    if (isReadOnly) return;
     setEditingId(item.id);
     setUploadError(null);
     const cat = (item.category === 'food' || item.category === 'shopping' || item.category === 'spot')
@@ -699,11 +708,12 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
   };
 
   const handleToggleVisited = useCallback((item: PocketItem) => {
+    if (isReadOnly) return;
     onUpdateItem({
       ...item,
       isVisited: !item.isVisited,
     });
-  }, [onUpdateItem]);
+  }, [onUpdateItem, isReadOnly]);
 
   const handleCopyText = useCallback((text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -719,17 +729,19 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
   const [itemToDelete, setItemToDelete] = useState<{ id: string; title: string } | null>(null);
 
   const handleDeleteItem = useCallback((id: string, title: string) => {
+    if (isReadOnly) return;
     setItemToDelete({ id, title });
-  }, []);
+  }, [isReadOnly]);
 
   const handleOpenLightbox = useCallback((images: string[], index: number) => {
     setLightboxState({ images, index });
   }, []);
 
   const handleAddToScheduleClick = useCallback((item: PocketItem) => {
+    if (isReadOnly) return;
     setAddToScheduleTarget(item);
     setTargetScheduleDate(item.assignedDate || tripDays[0]?.date || '');
-  }, [tripDays]);
+  }, [tripDays, isReadOnly]);
 
   const confirmAddToSchedule = () => {
     if (addToScheduleTarget && onAddToSchedule) {
@@ -907,12 +919,14 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
               )}
             </div>
 
-            <button
-              onClick={() => handleOpenAddForm(activeTab === 'all' ? 'food' : activeTab)}
-              className={`${currentTheme.primary} ${currentTheme.primaryHover} text-white px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 flex-shrink-0`}
-            >
-              <Plus size={15} strokeWidth={2.5} /> 新增{activeTab === 'food' ? '美食' : activeTab === 'spot' ? '景點' : activeTab === 'shopping' ? '購物' : '筆記'}
-            </button>
+            {!isReadOnly && (
+              <button
+                onClick={() => handleOpenAddForm(activeTab === 'all' ? 'food' : activeTab)}
+                className={`${currentTheme.primary} ${currentTheme.primaryHover} text-white px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 flex-shrink-0`}
+              >
+                <Plus size={15} strokeWidth={2.5} /> 新增{activeTab === 'food' ? '美食' : activeTab === 'spot' ? '景點' : activeTab === 'shopping' ? '購物' : '筆記'}
+              </button>
+            )}
           </div>
 
           {/* Tag Chips Horizontal Scroll */}
@@ -1032,12 +1046,14 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
                   ? '可以記錄網路上查到想吃的私房餐廳、必逛打卡點、地址超連結與備註！'
                   : '可以記錄美食、景點、購物清單，隨時隨地加入行程中！'}
               </p>
-              <button
-                onClick={() => handleOpenAddForm(activeTab === 'all' ? 'food' : activeTab)}
-                className={`inline-flex items-center gap-1.5 ${currentTheme.primary} ${currentTheme.primaryHover} text-white px-4 py-2 rounded-xl text-xs font-bold shadow-sm transition-all`}
-              >
-                <Plus size={16} /> 立即新增第一筆{currentTheme.itemType}
-              </button>
+              {!isReadOnly && (
+                <button
+                  onClick={() => handleOpenAddForm(activeTab === 'all' ? 'food' : activeTab)}
+                  className={`inline-flex items-center gap-1.5 ${currentTheme.primary} ${currentTheme.primaryHover} text-white px-4 py-2 rounded-xl text-xs font-bold shadow-sm transition-all`}
+                >
+                  <Plus size={16} /> 立即新增第一筆{currentTheme.itemType}
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -1050,7 +1066,8 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
                   isSpot={item.category === 'spot'}
                   isShopping={item.category === 'shopping'}
                   isCopied={copiedId === item.id}
-                  canAddToSchedule={!!onAddToSchedule}
+                  canAddToSchedule={!!onAddToSchedule && !isReadOnly}
+                  isReadOnly={isReadOnly}
                   onToggleVisited={handleToggleVisited}
                   onAddToSchedule={handleAddToScheduleClick}
                   onOpenEditForm={handleOpenEditForm}

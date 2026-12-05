@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { TodoItem, TravelDocument, Member } from '../types';
 import { updateTripField } from '../services/tripService';
+import { formatTripErrorMessage } from '../src/utils/tripLimits';
 
 export interface PlanningListsState {
   todo: TodoItem[];
@@ -10,7 +11,11 @@ export interface PlanningListsState {
   documents?: TravelDocument[];
 }
 
-export const usePlanningData = (currentTripId: string, members: Member[] = []) => {
+export const usePlanningData = (
+  currentTripId: string,
+  members: Member[] = [],
+  onError?: (message: string) => void
+) => {
   const [planningLists, setPlanningLists] = useState<PlanningListsState>({ 
     todo: [], 
     packing: [], 
@@ -32,7 +37,10 @@ export const usePlanningData = (currentTripId: string, members: Member[] = []) =
     const currentList = planningLists[type] || [];
     const newLists = { ...planningLists, [type]: [...currentList, newItem] };
     setPlanningLists(newLists);
-    updateTripField(currentTripId, 'planning', newLists);
+    updateTripField(currentTripId, 'planning', newLists).catch((err) => {
+      console.error('Failed to add planning item:', err);
+      onError?.(formatTripErrorMessage(err));
+    });
   };
 
   const handleTogglePlanning = (
@@ -63,7 +71,10 @@ export const usePlanningData = (currentTripId: string, members: Member[] = []) =
       }) 
     };
     setPlanningLists(newLists);
-    updateTripField(currentTripId, 'planning', newLists);
+    updateTripField(currentTripId, 'planning', newLists).catch((err) => {
+      console.error('Failed to toggle planning item:', err);
+      onError?.(formatTripErrorMessage(err));
+    });
   };
 
   const handleUpdatePlanning = (
@@ -77,7 +88,10 @@ export const usePlanningData = (currentTripId: string, members: Member[] = []) =
       [type]: currentList.map(item => item.id === id ? { ...item, ...updates } : item) 
     };
     setPlanningLists(newLists);
-    updateTripField(currentTripId, 'planning', newLists);
+    updateTripField(currentTripId, 'planning', newLists).catch((err) => {
+      console.error('Failed to update planning item:', err);
+      onError?.(formatTripErrorMessage(err));
+    });
   };
 
   const handleDeletePlanning = (
@@ -90,7 +104,10 @@ export const usePlanningData = (currentTripId: string, members: Member[] = []) =
       [type]: currentList.filter(item => item.id !== id) 
     };
     setPlanningLists(newLists);
-    updateTripField(currentTripId, 'planning', newLists);
+    updateTripField(currentTripId, 'planning', newLists).catch((err) => {
+      console.error('Failed to delete planning item:', err);
+      onError?.(formatTripErrorMessage(err));
+    });
   };
 
   const handleAddDocument = (newDoc: Omit<TravelDocument, 'id' | 'createdAt'>) => {
@@ -102,21 +119,30 @@ export const usePlanningData = (currentTripId: string, members: Member[] = []) =
     const updatedDocs = [...(planningLists.documents || []), docWithId];
     const newPlanning = { ...planningLists, documents: updatedDocs };
     setPlanningLists(newPlanning);
-    updateTripField(currentTripId, 'planning', newPlanning);
+    updateTripField(currentTripId, 'planning', newPlanning).catch((err) => {
+      console.error('Failed to add document:', err);
+      onError?.(formatTripErrorMessage(err));
+    });
   };
 
   const handleUpdateDocument = (id: string | number, updates: Partial<TravelDocument>) => {
     const updatedDocs = (planningLists.documents || []).map(d => String(d.id) === String(id) ? { ...d, ...updates } : d);
     const newPlanning = { ...planningLists, documents: updatedDocs };
     setPlanningLists(newPlanning);
-    updateTripField(currentTripId, 'planning', newPlanning);
+    updateTripField(currentTripId, 'planning', newPlanning).catch((err) => {
+      console.error('Failed to update document:', err);
+      onError?.(formatTripErrorMessage(err));
+    });
   };
 
   const handleDeleteDocument = (id: string | number) => {
     const updatedDocs = (planningLists.documents || []).filter(d => String(d.id) !== String(id));
     const newPlanning = { ...planningLists, documents: updatedDocs };
     setPlanningLists(newPlanning);
-    updateTripField(currentTripId, 'planning', newPlanning);
+    updateTripField(currentTripId, 'planning', newPlanning).catch((err) => {
+      console.error('Failed to delete document:', err);
+      onError?.(formatTripErrorMessage(err));
+    });
   };
 
   return {

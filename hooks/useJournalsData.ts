@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import { Journal } from '../types';
 import { saveJournalItem, deleteJournalItem } from '../services/tripService';
+import { formatTripErrorMessage } from '../src/utils/tripLimits';
 
-export const useJournalsData = (currentTripId: string) => {
+export const useJournalsData = (
+  currentTripId: string,
+  onError?: (message: string) => void
+) => {
   const [journals, setJournals] = useState<Journal[]>([]);
 
   const handleAddJournal = async (newJournal: Journal): Promise<void> => {
@@ -29,6 +33,7 @@ export const useJournalsData = (currentTripId: string) => {
     setJournals(prev => prev.filter(j => j.id !== id));
     deleteJournalItem(currentTripId, id).catch(err => {
       console.error("Failed to delete journal:", err);
+      onError?.(formatTripErrorMessage(err));
     });
   };
 

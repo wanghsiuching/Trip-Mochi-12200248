@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Member, ScheduleItem, Currency, Expense } from '../types';
-import { User, PenTool, X, Lock, Plus, Info, DollarSign, Navigation, Calendar, ArrowRight, CheckCircle2, Coins, Edit2, Trash2, Sparkles, Smile } from 'lucide-react';
+import { User, PenTool, X, Lock, Plus, Info, DollarSign, Navigation, Calendar, ArrowRight, CheckCircle2, Coins, Edit2, Trash2, Sparkles, Smile, KeyRound } from 'lucide-react';
 import { AvatarPickerModal } from './AvatarPickerModal';
 import { Avatar } from '../src/avatar/Avatar';
 import { defaultAvatarId, parseAvatarId } from '../src/avatar/avatarSvg';
@@ -19,10 +19,20 @@ interface MembersViewProps {
   onJumpToSchedule: (date: string, itemId: string) => void;
   onJumpToExpense: (expenseId: string) => void;
   onOpenPotentialModal?: () => void;
+  isReadOnly?: boolean;
+  onOpenAccessModal?: () => void;
+  accessMemberCount?: number;
+  accessMaxMembers?: number;
+  canManageAccess?: boolean;
 }
 
 export const MembersView: React.FC<MembersViewProps> = ({ 
-  members, scheduleItems, expenses, currencies, onAdd, onUpdate, onDelete, onJumpToSchedule, onJumpToExpense, onOpenPotentialModal 
+  members, scheduleItems, expenses, currencies, onAdd, onUpdate, onDelete, onJumpToSchedule, onJumpToExpense, onOpenPotentialModal,
+  isReadOnly = false,
+  onOpenAccessModal,
+  accessMemberCount,
+  accessMaxMembers,
+  canManageAccess = false,
 }) => {
   const [showMemberModal, setShowMemberModal] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -208,6 +218,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   };
 
   const handleEditInit = (member: Member) => {
+    if (isReadOnly) return;
     setPendingAction({ type: 'edit', payload: member });
     setPasswordInput('');
     setShowPasswordModal(true);
@@ -215,6 +226,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   };
 
   const handlePasswordConfirm = () => {
+    if (isReadOnly) return;
     if (passwordInput === '0000') {
       setShowPasswordModal(false);
       if (pendingAction?.type === 'edit') {
@@ -237,7 +249,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   };
 
   const handleSaveMember = () => {
-    if (!form.name.trim()) return;
+    if (isReadOnly || !form.name.trim()) return;
     const parsed = parseAvatarId(form.avatar);
     const finalAvatar = parsed ? form.avatar : defaultAvatarId(form.name.trim());
     if (pendingAction?.type === 'edit') {
@@ -250,16 +262,19 @@ export const MembersView: React.FC<MembersViewProps> = ({
   };
 
   const handleOpenAvatarPickerForForm = () => {
+    if (isReadOnly) return;
     setAvatarPickerContext('form');
     setShowAvatarPicker(true);
   };
 
   const handleOpenAvatarPickerForSelected = () => {
+    if (isReadOnly) return;
     setAvatarPickerContext('direct');
     setShowAvatarPicker(true);
   };
 
   const handleSelectAvatar = (selectedAvatarId: string) => {
+    if (isReadOnly) return;
     if (avatarPickerContext === 'form') {
       setForm(prev => ({ ...prev, avatar: selectedAvatarId }));
     } else if (avatarPickerContext === 'direct' && selectedMemberData) {
@@ -285,17 +300,40 @@ export const MembersView: React.FC<MembersViewProps> = ({
                 </span>
               </h2>
             </div>
-            <button 
-              onClick={() => { 
-                setPendingAction({type: 'add'}); 
-                setForm({ id: '', name: '', avatar: defaultAvatarId(`member-${Date.now()}`) }); 
-                setShowMemberModal(true); 
-              }} 
-              className="text-sm bg-sage text-white px-4 py-2 rounded-full shadow-hard-sage active:shadow-none active:translate-y-[4px] transition-all hover:bg-sage-dark font-black border-2 border-white flex items-center gap-1.5"
-            >
-                <Plus size={16} strokeWidth={3}/> 新增成員
-            </button>
+            {!isReadOnly && (
+              <button 
+                onClick={() => { 
+                  setPendingAction({type: 'add'}); 
+                  setForm({ id: '', name: '', avatar: defaultAvatarId(`member-${Date.now()}`) }); 
+                  setShowMemberModal(true); 
+                }} 
+                className="text-sm bg-sage text-white px-4 py-2 rounded-full shadow-hard-sage active:shadow-none active:translate-y-[4px] transition-all hover:bg-sage-dark font-black border-2 border-white flex items-center gap-1.5"
+              >
+                  <Plus size={16} strokeWidth={3}/> 新增成員
+              </button>
+            )}
         </div>
+
+        {onOpenAccessModal && (
+          <div className="bg-white p-4 rounded-2xl border-2 border-[#D8E2D6] shadow-xs flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm font-black text-[#2D4A3A] flex items-center gap-1.5">
+                <KeyRound size={15} className="text-[#5D7A64] flex-shrink-0" />
+                <span>帳號共編權限與 8 碼邀請碼</span>
+              </div>
+              <p className="text-xs font-bold text-[#7A6B60] mt-0.5 font-sans tabular-nums">
+                目前已加入帳號 {accessMemberCount ?? 1} / {accessMaxMembers ?? 10} 位
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenAccessModal}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#2D4A3A] text-white text-xs font-black flex-shrink-0 hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+            >
+              {canManageAccess ? '管理邀請碼與成員' : '查看共用成員'}
+            </button>
+          </div>
+        )}
 
         <div className="bg-white p-6 rounded-[2rem] shadow-hard-sm min-h-[50vh] border-2 border-beige-dark">
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
@@ -350,7 +388,10 @@ export const MembersView: React.FC<MembersViewProps> = ({
                     
                     <div className="overflow-y-auto custom-scroll flex-1 py-4 pr-1 space-y-5">
                         <div className="flex flex-col items-center">
-                            <div className="relative group/avatar cursor-pointer" onClick={handleOpenAvatarPickerForSelected}>
+                            <div
+                              className={`relative group/avatar ${isReadOnly ? '' : 'cursor-pointer'}`}
+                              onClick={isReadOnly ? undefined : handleOpenAvatarPickerForSelected}
+                            >
                                 <div className="w-20 h-20 rounded-full bg-white border-4 border-beige-dark overflow-hidden shadow-sm p-1 flex items-center justify-center">
                                     <span aria-hidden="true" className="inline-flex items-center justify-center">
                                       <Avatar
@@ -360,31 +401,37 @@ export const MembersView: React.FC<MembersViewProps> = ({
                                       />
                                     </span>
                                 </div>
-                                <button 
-                                  type="button"
-                                  aria-label="更換頭像"
-                                  className="absolute -bottom-1 -right-1 bg-sage text-white p-2 rounded-full border-2 border-white shadow-md hover:bg-sage-dark transition-all text-xs flex items-center gap-1 cursor-pointer"
-                                  title="更換頭像"
-                                >
-                                  <Smile size={16} strokeWidth={2.5} />
-                                </button>
+                                {!isReadOnly && (
+                                  <button 
+                                    type="button"
+                                    aria-label="更換頭像"
+                                    className="absolute -bottom-1 -right-1 bg-sage text-white p-2 rounded-full border-2 border-white shadow-md hover:bg-sage-dark transition-all text-xs flex items-center gap-1 cursor-pointer"
+                                    title="更換頭像"
+                                  >
+                                    <Smile size={16} strokeWidth={2.5} />
+                                  </button>
+                                )}
                             </div>
                             
                             <div className="flex items-center gap-2 mt-3">
                                <h3 className="text-2xl font-black text-cocoa flex items-center gap-2">{selectedMemberData.name}</h3>
-                               <button onClick={() => handleEditInit(selectedMemberData)} className="p-2 bg-white rounded-xl border border-beige-dark text-gray-400 hover:text-sage transition-colors shadow-sm cursor-pointer" title="編輯成員">
-                                 <Edit2 size={15} />
-                               </button>
+                               {!isReadOnly && (
+                                 <button onClick={() => handleEditInit(selectedMemberData)} className="p-2 bg-white rounded-xl border border-beige-dark text-gray-400 hover:text-sage transition-colors shadow-sm cursor-pointer" title="編輯成員">
+                                   <Edit2 size={15} />
+                                 </button>
+                               )}
                             </div>
 
-                            <button 
-                              type="button"
-                              onClick={handleOpenAvatarPickerForSelected}
-                              className="mt-2.5 text-xs font-black text-sage bg-white hover:bg-sage-light/40 px-3.5 py-1.5 rounded-full border border-sage/40 shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                            >
-                              <Sparkles size={14} />
-                              <span>更換頭像</span>
-                            </button>
+                            {!isReadOnly && (
+                              <button 
+                                type="button"
+                                onClick={handleOpenAvatarPickerForSelected}
+                                className="mt-2.5 text-xs font-black text-sage bg-white hover:bg-sage-light/40 px-3.5 py-1.5 rounded-full border border-sage/40 shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+                              >
+                                <Sparkles size={14} />
+                                <span>更換頭像</span>
+                              </button>
+                            )}
                         </div>
 
                         <div className="bg-white p-4 rounded-2xl border-2 border-beige-dark text-center shadow-xs">
@@ -475,17 +522,19 @@ export const MembersView: React.FC<MembersViewProps> = ({
                         </div>
                     </div>
                     
-                    <div className="pt-3 border-t-2 border-beige-dark flex justify-between items-center mt-auto flex-shrink-0 bg-[#FAF8F2]">
-                        <button 
-                            onClick={() => {
-                                setPendingAction({ type: 'delete', payload: selectedMemberData.id });
-                                setPasswordInput('');
-                                setShowPasswordModal(true);
-                            }}
-                            className="text-xs font-bold text-red-400 hover:text-red-600 transition-colors flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 border border-red-200 cursor-pointer"
-                        >
-                            <Trash2 size={13} /> 刪除成員
-                        </button>
+                    <div className={`pt-3 border-t-2 border-beige-dark flex items-center mt-auto flex-shrink-0 bg-[#FAF8F2] ${isReadOnly ? 'justify-end' : 'justify-between'}`}>
+                        {!isReadOnly && (
+                          <button 
+                              onClick={() => {
+                                  setPendingAction({ type: 'delete', payload: selectedMemberData.id });
+                                  setPasswordInput('');
+                                  setShowPasswordModal(true);
+                              }}
+                              className="text-xs font-bold text-red-400 hover:text-red-600 transition-colors flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 border border-red-200 cursor-pointer"
+                          >
+                              <Trash2 size={13} /> 刪除成員
+                          </button>
+                        )}
                         <button
                             onClick={() => setSelectedMemberId(null)}
                             className="px-6 py-2.5 bg-sage text-white font-black rounded-xl text-xs shadow-sm hover:bg-sage-dark transition-all cursor-pointer"

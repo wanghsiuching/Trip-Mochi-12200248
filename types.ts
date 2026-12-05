@@ -278,6 +278,8 @@ export interface SavedTrip {
   id: string;
   name: string;
   date: string;
+  ownerUid?: string;
+  isLegacy?: boolean;
 }
 
 export interface Comment {
@@ -632,4 +634,40 @@ export interface AppConfig {
   allowSignup: boolean;
 }
 
+export interface TripLimits {
+  maxDays: number;
+  maxMembers: number;
+  expiresAt: unknown | null;
+  locked: boolean;
+}
 
+export type TripMemberRole = 'owner' | 'member';
+
+export interface TripMemberRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: TripMemberRole;
+  joinedAt?: unknown;
+  inviteCode?: string;
+}
+
+export interface TripInvite {
+  code: string;
+  tripId: string;
+  createdBy: string;
+  createdAt?: unknown;
+  expiresAt?: unknown | null;
+  maxUses: number;
+  usedCount: number;
+  active: boolean;
+}
+
+export interface TripMeta {
+  ownerUid?: string;
+  memberUids?: string[];
+  memberCount?: number;
+  dayCount?: number;
+  limits?: TripLimits;
+  claimedFromLegacy?: boolean;
+}

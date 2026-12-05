@@ -170,4 +170,34 @@ describe('duplicateTripHelpers', () => {
     expect(opsBatches).toHaveLength(3);
     expect(opsBatches.map((b) => b.length)).toEqual([2, 2, 1]);
   });
+
+  it('assigns new ownerUid, memberUids, memberCount, dayCount, and fresh limits on duplicate', () => {
+    const { rootDoc } = buildDuplicateTripPayload(
+      {
+        id: 'ORIG99',
+        name: '瑞士行',
+        ownerUid: 'old-owner',
+        memberUids: ['old-owner', 'friend-1'],
+        memberCount: 2,
+        claimedFromLegacy: true,
+        tripDays: [{ date: '2026-10-01', location: 'D1' }, { date: '2026-10-02', location: 'D2' }],
+        limits: { maxDays: 30, maxMembers: 20, expiresAt: null, locked: true },
+      },
+      'COPY88',
+      { seconds: 2000, nanoseconds: 0 },
+      undefined,
+      {
+        ownerUid: 'new-owner',
+        limits: { maxDays: 14, maxMembers: 10, expiresAt: null, locked: false },
+      }
+    );
+
+    expect(rootDoc.ownerUid).toBe('new-owner');
+    expect(rootDoc.memberUids).toEqual(['new-owner']);
+    expect(rootDoc.memberCount).toBe(1);
+    expect(rootDoc.dayCount).toBe(2);
+    expect(rootDoc.claimedFromLegacy).toBeUndefined();
+    expect(rootDoc.limits).toEqual({ maxDays: 14, maxMembers: 10, expiresAt: null, locked: false });
+  });
 });
+

@@ -1,14 +1,13 @@
 import { User } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db } from '../../firebase';
-import { AuthProviderType, UserProfile } from '../../types';
+import { AppConfig, AuthProviderType, UserProfile } from '../../types';
+import { DEFAULT_APP_CONFIG, normalizeAppConfig } from '../utils/tripLimits';
 
 const USER_PROFILE_CACHE_PREFIX = 'trip_mochi_user_profile_v1_';
-
-const DEFAULT_SIGNUP_CONFIG = {
-  allowSignup: true,
-  defaultTripQuota: 0,
-};
+const APP_CONFIG_TTL_MS = 60_000;
+let cachedAppConfig: AppConfig | null = null;
+let cachedAppConfigAt = 0;
 
 export function getCachedUserProfile(uid: string): UserProfile | null {
   if (typeof window === 'undefined' || !uid) return null;
@@ -69,11 +68,29 @@ export function getInitials(displayName?: string | null, email?: string | null):
   return clean.slice(0, 2).toUpperCase();
 }
 
+export async function fetchAppConfig(forceRefresh = false): Promise<AppConfig> {
+  const now = Date.now();
+  if (!forceRefresh && cachedAppConfig && now - cachedAppConfigAt < APP_CONFIG_TTL_MS) {
+    return cachedAppConfig;
+  }
+  try {
+    const configSnap = await getDoc(doc(db, 'config', 'app'));
+    const normalized = configSnap.exists()
+      ? normalizeAppConfig(configSnap.data() as Record<string, unknown>)
+      : { ...DEFAULT_APP_CONFIG };
+    cachedAppConfig = normalized;
+    cachedAppConfigAt = now;
+    return normalized;
+  } catch {
+    return cachedAppConfig || { ...DEFAULT_APP_CONFIG };
+  }
+}
+
 export async function fetchAppSignupConfig(): Promise<{ allowSignup: boolean; defaultTripQuota: number }> {
   try {
     const configSnap = await getDoc(doc(db, 'config', 'app'));
     if (!configSnap.exists()) {
-      return DEFAULT_SIGNUP_CONFIG;
+      return { allowSignup: true, defaultTripQuota: 0 };
     }
     const data = configSnap.data();
     return {
@@ -84,7 +101,7 @@ export async function fetchAppSignupConfig(): Promise<{ allowSignup: boolean; de
           : 0,
     };
   } catch {
-    return DEFAULT_SIGNUP_CONFIG;
+    return { allowSignup: true, defaultTripQuota: 0 };
   }
 }
 

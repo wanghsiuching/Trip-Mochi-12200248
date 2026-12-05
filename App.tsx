@@ -4,13 +4,13 @@ import {
   MapPin, ArrowRight, Plane, Plus, X, Copy, BookOpen, ChevronLeft, Trash2,
   ChevronUp, ChevronDown, Navigation, StickyNote, Settings, AlertCircle, 
   CalendarCheck, Coins, Edit3, Users, Luggage, Briefcase, Bed, Car, Coffee, Utensils, ShoppingBag, Fuel, Ticket, Clock,
-  Train, Camera, Compass, Share2, Loader2, Bookmark, Layers, Lightbulb, Eye
+  Train, Camera, Compass, Share2, Loader2, Bookmark, Layers, Lightbulb, Eye, ShieldCheck, KeyRound, Lock
 } from 'lucide-react';
 
 import { 
   Tab, ViewState, ScheduleItem, SavedTrip, Currency, Member, THEME, TripDay, TripTipItem,
   BookingFlight, BookingAccommodation, BookingCarRental, BookingTicket, Expense, Journal, TodoItem,
-  PocketItem, TravelDocument
+  PocketItem, TravelDocument, TripMeta
 } from './types';
 import { BottomNav } from './components/CommonUI';
 import { 
@@ -28,12 +28,13 @@ import { ExpensesView } from './components/ExpensesView';
 import { JournalView } from './components/JournalView';
 import { PlanningView } from './components/PlanningView';
 import { MembersView } from './components/MembersView';
-import { createTrip, joinTripByCode, subscribeToTrip, addTripItem, updateTripField, duplicateTrip, sortScheduleItems } from './services/tripService';
+import { createTrip, joinTripByCode, subscribeToTrip, addTripItem, updateTripField, duplicateTrip, sortScheduleItems, fetchUserTrips, type ClaimLegacyTripResult, type TripOwnerContext } from './services/tripService';
 import { getCachedTrip, getCachedTripAsync, setCachedTrip, clearCachedTrip } from './utils/tripCache';
 import { getExchangeRate } from './utils/currency';
 import { uploadOrCompressImage } from './utils/imageService';
 import { resolveStayDetails } from './src/utils/splitCost';
 import { buildCopiedScheduleItem } from './src/utils/copyScheduleItem';
+import { canAddTripDay, canUserCreateTrip, extractTripMeta, formatTripErrorMessage, getRemainingDaysInfo, getTripReadOnlyReason, isEightCharInviteCode, isLegacyTrip } from './src/utils/tripLimits';
 import { 
   useTripData, 
   useBookingsData, 
@@ -57,10 +58,24 @@ import {
   LoginRegisterScreen,
   PendingApprovalScreen,
 } from './src/components/auth/AuthScreens';
+import { ClaimLegacyTripModal } from './src/components/auth/ClaimLegacyTripModal';
+import { TripAccessModal } from './src/components/trip/TripAccessModal';
+import { joinTripWithInviteCode } from './src/services/inviteService';
+import { isSuperAdminUid } from './src/constants/admin';
+
+const LazyAdminConsoleModal = React.lazy(() => import('./src/components/admin/AdminConsoleModal'));
 
 function AuthenticatedApp() {
-  const { firebaseUser, userProfile, signOutUser } = useAuth();
+  const { firebaseUser, userProfile, signOutUser, incrementLocalTripsCreated } = useAuth();
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState(false);
+  const [isClaimLegacyModalOpen, setIsClaimLegacyModalOpen] = useState(false);
+  const [isAccessModalOpen, setIsAccessModalOpen] = useState(false);
+  const currentUserUid = userProfile?.uid || firebaseUser?.uid || '';
+  const isSuperAdmin = isSuperAdminUid(currentUserUid);
+  const [claimPrefillCode, setClaimPrefillCode] = useState('');
+  const [limitNotice, setLimitNotice] = useState<{ message: string; tone: 'error' | 'success' } | null>(null);
+  const [currentTripMeta, setCurrentTripMeta] = useState<TripMeta | null>(null);
   const pwaUpdate = usePWAUpdate();
   const [view, setView] = useState<ViewState>('landing');
   const [activeTab, setActiveTab] = useState<Tab>('schedule');
@@ -89,6 +104,26 @@ function AuthenticatedApp() {
   const [currentTripName, setCurrentTripName] = useState('');
   const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
 
+  const showLimitNotice = useCallback((msg: string, tone: 'error' | 'success' = 'error') => {
+    setLimitNotice({ message: msg, tone });
+    setTimeout(() => {
+      setLimitNotice((prev) => (prev?.message === msg ? null : prev));
+    }, 3600);
+  }, []);
+
+  const ownerContext: TripOwnerContext | null = useMemo(() => {
+    const uid = userProfile?.uid || firebaseUser?.uid;
+    if (!uid) return null;
+    return {
+      uid,
+      email: userProfile?.email || firebaseUser?.email || '',
+      displayName:
+        userProfile?.displayName ||
+        firebaseUser?.displayName ||
+        (firebaseUser?.email ? firebaseUser.email.split('@')[0] : '旅伴'),
+    };
+  }, [firebaseUser, userProfile]);
+
   // Domain Hooks
   const {
     tripDays,
@@ -102,7 +137,7 @@ function AuthenticatedApp() {
     confirmDeleteDay: confirmDeleteTripDay,
     handleUpdateDayDetails: handleUpdateTripDayDetails,
     handleSwapLogic: handleSwapTripDaysLogic
-  } = useTripData(currentTripId);
+  } = useTripData(currentTripId, currentTripMeta?.limits, showLimitNotice);
 
   const {
     members,
@@ -111,7 +146,7 @@ function AuthenticatedApp() {
     handleUpdateMember,
     handleDeleteMember,
     getMemberNames
-  } = useMembersData(currentTripId);
+  } = useMembersData(currentTripId, showLimitNotice);
 
   const {
     bookingFlights,
@@ -146,7 +181,7 @@ function AuthenticatedApp() {
     handleDeleteExpense,
     addCurrency,
     removeCurrency
-  } = useExpensesData(currentTripId);
+  } = useExpensesData(currentTripId, showLimitNotice);
 
   const {
     journals,
@@ -154,7 +189,7 @@ function AuthenticatedApp() {
     handleAddJournal,
     handleUpdateJournal,
     handleDeleteJournal
-  } = useJournalsData(currentTripId);
+  } = useJournalsData(currentTripId, showLimitNotice);
 
   const {
     planningLists,
@@ -166,7 +201,7 @@ function AuthenticatedApp() {
     handleAddDocument,
     handleUpdateDocument,
     handleDeleteDocument
-  } = usePlanningData(currentTripId, members);
+  } = usePlanningData(currentTripId, members, showLimitNotice);
 
   const {
     pocketItems,
@@ -219,6 +254,26 @@ function AuthenticatedApp() {
     handleEditClick,
     handleDeleteItemClick
   } = useModalState();
+
+  const readOnlyReason = useMemo(
+    () => getTripReadOnlyReason(currentTripMeta?.limits),
+    [currentTripMeta?.limits]
+  );
+  const isReadOnly = Boolean(readOnlyReason);
+  const remainingDaysInfo = useMemo(
+    () => getRemainingDaysInfo(currentTripMeta?.limits),
+    [currentTripMeta?.limits]
+  );
+  const dayLimitCheck = useMemo(
+    () => canAddTripDay(tripDays.length, currentTripMeta?.limits),
+    [tripDays.length, currentTripMeta?.limits]
+  );
+  const canManageTripAccess = Boolean(
+    isSuperAdmin || (currentTripMeta?.ownerUid && currentTripMeta.ownerUid === currentUserUid)
+  );
+  const accessMemberCount = currentTripMeta?.memberCount ?? currentTripMeta?.memberUids?.length ?? 1;
+  const accessMaxMembers = currentTripMeta?.limits?.maxMembers ?? 10;
+  const maxDaysLimit = currentTripMeta?.limits?.maxDays ?? 14;
 
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggeredAtRef = useRef<number>(0);
@@ -277,6 +332,10 @@ function AuthenticatedApp() {
   );
 
   const handleSaveDayTip = useCallback((date: string, tipTitle: string, tip: string, tipPhotos: string[]) => {
+    if (isReadOnly) {
+      showLimitNotice(readOnlyReason?.title || '目前為唯讀模式，無法修改內容');
+      return;
+    }
     setTripDays(prev => {
       const updated = prev.map(d => {
         if (d.date === date) {
@@ -292,22 +351,32 @@ function AuthenticatedApp() {
       if (currentTripId) {
         updateTripField(currentTripId, 'tripDays', updated).catch(err => {
           console.error('Failed to update tripDays tip:', err);
+          showLimitNotice(formatTripErrorMessage(err));
         });
       }
       return updated;
     });
-  }, [currentTripId, setTripDays]);
+  }, [currentTripId, setTripDays, isReadOnly, readOnlyReason?.title, showLimitNotice]);
 
   const handleUpdateTripTips = useCallback((newTips: TripTipItem[]) => {
+    if (isReadOnly) {
+      showLimitNotice(readOnlyReason?.title || '目前為唯讀模式，無法修改內容');
+      return;
+    }
     setTripTips(newTips);
     if (currentTripId) {
       updateTripField(currentTripId, 'tripTips', newTips).catch(err => {
         console.error('Failed to update tripTips:', err);
+        showLimitNotice(formatTripErrorMessage(err));
       });
     }
-  }, [currentTripId]);
+  }, [currentTripId, isReadOnly, readOnlyReason?.title, showLimitNotice]);
 
   const handleUploadCoverPhoto = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isReadOnly) {
+      showLimitNotice(readOnlyReason?.title || '目前為唯讀模式，無法修改封面照片');
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file || !currentTripId) return;
     setIsUploadingCoverPhoto(true);
@@ -326,13 +395,15 @@ function AuthenticatedApp() {
       ]);
     } catch (err) {
       console.error('Failed to upload cover photo:', err);
+      showLimitNotice(formatTripErrorMessage(err, '封面照片上傳失敗'));
     } finally {
       setIsUploadingCoverPhoto(false);
       if (coverPhotoInputRef.current) coverPhotoInputRef.current.value = '';
     }
-  }, [currentTripId]);
+  }, [currentTripId, isReadOnly, readOnlyReason?.title, showLimitNotice]);
 
   const handleChangeCoverPhotoOffsetY = useCallback((val: number) => {
+    if (isReadOnly) return;
     pendingCoverOffsetRef.current = val;
     setCoverPhotoOffsetY(val);
     if (!currentTripId) return;
@@ -342,10 +413,12 @@ function AuthenticatedApp() {
     }
     updateTripField(currentTripId, 'coverPhotoOffsetY', val).catch(err => {
       console.error('Failed to update coverPhotoOffsetY:', err);
+      showLimitNotice(formatTripErrorMessage(err));
     });
-  }, [currentTripId]);
+  }, [currentTripId, isReadOnly, showLimitNotice]);
 
   const handleRemoveCoverPhoto = useCallback(() => {
+    if (isReadOnly) return;
     pendingCoverOffsetRef.current = null;
     setCoverPhoto('');
     setIsEditingCoverOffset(false);
@@ -356,8 +429,9 @@ function AuthenticatedApp() {
     }
     updateTripField(currentTripId, 'coverPhoto', '').catch(err => {
       console.error('Failed to remove cover photo:', err);
+      showLimitNotice(formatTripErrorMessage(err));
     });
-  }, [currentTripId]);
+  }, [currentTripId, isReadOnly, showLimitNotice]);
 
   const handleToggleEditCoverOffset = useCallback((next?: boolean) => {
     setIsEditingCoverOffset((prev) => (typeof next === 'boolean' ? next : !prev));
@@ -416,13 +490,43 @@ function AuthenticatedApp() {
     }
     try {
       const params = new URLSearchParams(window.location.search);
+      const urlInviteCode = params.get('inviteCode');
       const urlTripCode = params.get('tripCode');
-      if (urlTripCode) handleJoinTrip(urlTripCode);
+      if (urlInviteCode) handleJoinTrip(urlInviteCode);
+      else if (urlTripCode) handleJoinTrip(urlTripCode);
       else setLoading(false);
     } catch (e) {
       setLoading(false);
     }
   }, []);
+
+  // Single-query cloud trip sync when user signs in (no onSnapshot)
+  useEffect(() => {
+    const uid = userProfile?.uid || firebaseUser?.uid;
+    if (!uid) return;
+    let active = true;
+    fetchUserTrips(uid).then((cloudTrips) => {
+      if (!active || cloudTrips.length === 0) return;
+      setSavedTrips((prev) => {
+        const mergedMap = new Map<string, SavedTrip>();
+        for (const t of cloudTrips) {
+          mergedMap.set(t.id, t);
+        }
+        for (const t of prev) {
+          const existing = mergedMap.get(t.id);
+          if (existing) {
+            mergedMap.set(t.id, { ...t, ...existing });
+          } else {
+            mergedMap.set(t.id, t);
+          }
+        }
+        return Array.from(mergedMap.values());
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser?.uid, userProfile?.uid]);
 
   const applyTripData = useCallback((data: any) => {
     if (!data) return;
@@ -465,6 +569,7 @@ function AuthenticatedApp() {
         setCoverPhotoOffsetY(data.coverPhotoOffsetY);
       }
     }
+    setCurrentTripMeta(extractTripMeta(data));
   }, [
     setTripDays,
     setSelectedDate,
@@ -501,6 +606,7 @@ function AuthenticatedApp() {
     setCoverPhotoOffsetY(50);
     setIsEditingCoverOffset(false);
     pendingCoverOffsetRef.current = null;
+    setCurrentTripMeta(null);
   }, [
     setTripDays,
     setSelectedDate,
@@ -539,6 +645,22 @@ function AuthenticatedApp() {
           applyTripData(data);
           // Persist to local cache for instant future loads
           setCachedTrip(currentTripId, data);
+          if (data && typeof data === 'object') {
+            const ownerUid = typeof data.ownerUid === 'string' && data.ownerUid.trim() ? data.ownerUid.trim() : undefined;
+            const legacy = isLegacyTrip(data);
+            setSavedTrips(prev => {
+              let changed = false;
+              const next = prev.map(t => {
+                if (t.id !== currentTripId) return t;
+                if (t.ownerUid !== ownerUid || t.isLegacy !== legacy) {
+                  changed = true;
+                  return { ...t, ownerUid, isLegacy: legacy };
+                }
+                return t;
+              });
+              return changed ? next : prev;
+            });
+          }
           setIsTripLoading(false);
           setLoading(false);
       });
@@ -550,6 +672,10 @@ function AuthenticatedApp() {
   }, [savedTrips]);
 
   const handleRenameTrip = useCallback(async (newName: string) => {
+      if (isReadOnly) {
+          showLimitNotice(readOnlyReason?.title || '目前為唯讀模式，無法重新命名行程');
+          return;
+      }
       const trimmed = newName.trim();
       if (!trimmed || !currentTripId) return;
       setCurrentTripName(trimmed);
@@ -558,36 +684,120 @@ function AuthenticatedApp() {
       if (cached) {
           setCachedTrip(currentTripId, { ...cached, name: trimmed });
       }
-      await updateTripField(currentTripId, 'name', trimmed);
-  }, [currentTripId, setCurrentTripName]);
+      try {
+          await updateTripField(currentTripId, 'name', trimmed);
+      } catch (e) {
+          showLimitNotice(formatTripErrorMessage(e, '更新行程名稱失敗'));
+      }
+  }, [currentTripId, setCurrentTripName, isReadOnly, readOnlyReason?.title, showLimitNotice]);
 
   const handleCreateTrip = async (customName: string) => {
+    const quotaCheck = canUserCreateTrip(userProfile);
+    if (!quotaCheck.allowed) {
+      setIsCreateModalOpen(false);
+      setSearchError(quotaCheck.reason || '已達建立行程上限');
+      return;
+    }
     setIsCreateModalOpen(false); setLoading(true);
     try {
-        const newId = await createTrip(customName);
+        const newId = await createTrip(customName, ownerContext || undefined);
+        incrementLocalTripsCreated();
         const today = new Date().toISOString().split('T')[0];
-        setSavedTrips(prev => [{ id: newId, name: customName, date: today }, ...prev.filter(t => t.id !== newId)]);
+        setSavedTrips(prev => [
+          { id: newId, name: customName, date: today, ownerUid: ownerContext?.uid, isLegacy: false },
+          ...prev.filter(t => t.id !== newId),
+        ]);
         openTrip(newId, customName);
     } catch (e) {
-        alert('建立失敗'); setLoading(false);
+        setLoading(false);
+        setSearchError(formatTripErrorMessage(e, '建立行程失敗，請稍後再試'));
     }
   };
 
   const handleJoinTrip = async (inputDetail: string) => {
-    if(!inputDetail) return; setIsSearching(true);
+    if (!inputDetail) return;
+    setIsSearching(true);
     const cleanId = inputDetail.trim().toUpperCase();
     try {
-        // If cached on this device, open immediately
-        const cached = getCachedTrip(cleanId);
-        if (cached) {
-          openTrip(cleanId, cached.name || '我的行程');
+        let targetTripId = cleanId;
+        let joinedNotice: string | null = null;
+        if (isEightCharInviteCode(cleanId)) {
+          if (!ownerContext) {
+            throw new Error('請先登入帳號後再使用邀請碼加入行程。');
+          }
+          const joined = await joinTripWithInviteCode(cleanId, ownerContext);
+          targetTripId = joined.tripId;
+          joinedNotice = joined.alreadyMember
+            ? `歡迎回到「${joined.tripName}」`
+            : `成功加入「${joined.tripName}」！`;
         }
-        const tripData = await joinTripByCode(cleanId);
-        setSavedTrips(prev => [{ id: cleanId, name: tripData.name, date: new Date().toISOString().split('T')[0] }, ...prev.filter(t => t.id !== cleanId)]);
-        setCachedTrip(cleanId, tripData);
-        openTrip(cleanId, tripData.name);
-    } catch (e) { setSearchError('找不到此行程碼'); } finally { setIsSearching(false); }
+        // If cached on this device, open immediately
+        const cached = getCachedTrip(targetTripId);
+        if (cached) {
+          openTrip(targetTripId, cached.name || '我的行程');
+        }
+        const tripData = await joinTripByCode(targetTripId);
+        setSavedTrips(prev => [
+          {
+            id: targetTripId,
+            name: tripData.name,
+            date: new Date().toISOString().split('T')[0],
+            ownerUid: typeof tripData.ownerUid === 'string' ? tripData.ownerUid : undefined,
+            isLegacy: isLegacyTrip(tripData),
+          },
+          ...prev.filter(t => t.id !== targetTripId),
+        ]);
+        setCachedTrip(targetTripId, tripData);
+        openTrip(targetTripId, tripData.name);
+        if (joinedNotice) {
+          showLimitNotice(joinedNotice, 'success');
+        }
+    } catch (e) {
+      setSearchError(formatTripErrorMessage(e, '找不到此行程碼或邀請碼'));
+    } finally {
+      setIsSearching(false);
+      setLoading(false);
+    }
   };
+
+  const handleLegacyTripClaimed = useCallback((result: ClaimLegacyTripResult) => {
+    const today = new Date().toISOString().split('T')[0];
+    setSavedTrips((prev) => {
+      const existing = prev.find((t) => t.id === result.tripId);
+      const updatedItem: SavedTrip = {
+        id: result.tripId,
+        name: result.tripName,
+        date: existing?.date || today,
+        ownerUid: result.ownerUid,
+        isLegacy: false,
+      };
+      return [updatedItem, ...prev.filter((t) => t.id !== result.tripId)];
+    });
+
+    const cached = getCachedTrip(result.tripId);
+    if (cached && typeof cached === 'object') {
+      setCachedTrip(result.tripId, {
+        ...cached,
+        ownerUid: result.ownerUid,
+        memberUids: result.memberUids,
+        memberCount: result.memberCount,
+        dayCount: result.dayCount,
+        limits: result.limits,
+        claimedFromLegacy: true,
+      });
+    }
+
+    if (currentTripId === result.tripId) {
+      setCurrentTripMeta({
+        ownerUid: result.ownerUid,
+        memberUids: result.memberUids,
+        memberCount: result.memberCount,
+        dayCount: result.dayCount,
+        limits: result.limits,
+        claimedFromLegacy: true,
+      });
+    }
+  }, [currentTripId]);
 
   const handleDeleteTrip = () => {
     if (!deleteModalTarget) return;
@@ -633,6 +843,48 @@ function AuthenticatedApp() {
     setIsShareTripModalOpen(true);
   };
 
+  const handleExportSingleTripJson = useCallback(() => {
+    if (!currentTripId) return;
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      version: '1.0',
+      trip: {
+        id: currentTripId,
+        name: currentTripName,
+        tripDays,
+        scheduleItems,
+        flights: bookingFlights,
+        accommodations: bookingAccommodations,
+        carRentals: bookingCarRentals,
+        tickets: bookingTickets,
+        expenses,
+        journals,
+        planning: planningLists,
+        currencies,
+        members,
+        pocketItems,
+        tripTips,
+        coverPhoto,
+        coverPhotoOffsetY,
+      },
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `trip-mochi-${currentTripId.toLowerCase()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showLimitNotice('已匯出此行程 JSON 備份檔', 'success');
+  }, [
+    currentTripId, currentTripName, tripDays, scheduleItems, bookingFlights,
+    bookingAccommodations, bookingCarRentals, bookingTickets, expenses,
+    journals, planningLists, currencies, members, pocketItems, tripTips,
+    coverPhoto, coverPhotoOffsetY, showLimitNotice
+  ]);
+
   const handleOpenBackupModal = () => {
       setBackupProgress(null);
       setBackupCreatedCode(null);
@@ -642,6 +894,11 @@ function AuthenticatedApp() {
 
   const executeBackupTrip = async () => {
     if (!currentTripId || isBackingUp) return;
+    const quotaCheck = canUserCreateTrip(userProfile);
+    if (!quotaCheck.allowed) {
+      setBackupError(quotaCheck.reason || '已達可建立行程上限');
+      return;
+    }
     setIsBackingUp(true);
     setBackupProgress(null);
     setBackupError(null);
@@ -673,35 +930,40 @@ function AuthenticatedApp() {
 
         const newId = await duplicateTrip(currentTripId, {
           snapshotData,
+          owner: ownerContext || undefined,
           onProgress: (completed, total) => {
             setBackupProgress({ completed, total });
           },
         });
+        incrementLocalTripsCreated();
         const newName = `${currentTripName} (副本)`;
         const today = new Date().toISOString().split('T')[0];
         if (snapshotData) {
-          setCachedTrip(newId, { ...snapshotData, id: newId, name: newName });
+          setCachedTrip(newId, { ...snapshotData, id: newId, name: newName, ownerUid: ownerContext?.uid });
         }
-        setSavedTrips(prev => [{ id: newId, name: newName, date: today }, ...prev]);
+        setSavedTrips(prev => [{ id: newId, name: newName, date: today, ownerUid: ownerContext?.uid, isLegacy: false }, ...prev]);
         setIsSettingsModalOpen(false);
         setBackupCreatedCode(newId);
     } catch(e) {
         console.error(e);
-        setBackupError("建立副本失敗，請檢查網路連線後重試。");
+        setBackupError(formatTripErrorMessage(e, "建立副本失敗，請檢查網路連線後重試。"));
     } finally {
         setIsBackingUp(false);
     }
   };
 
   const handleAddToScheduleFromPocket = (item: PocketItem, targetDate: string, time: string) => {
+    if (isReadOnly) return;
     handleAddPocketToSchedule(item, targetDate, time, selectedDate, members);
   };
 
   const handleSaveItem = (itemData: Omit<ScheduleItem, 'id'>) => {
+    if (isReadOnly) return;
     handleSaveTripItem(itemData, editingItem, () => setEditingItem(null));
   };
 
   const confirmDeleteItem = () => {
+    if (isReadOnly) return;
     confirmDeleteTripItem(itemToDelete, () => setItemToDelete(null));
   };
 
@@ -710,6 +972,7 @@ function AuthenticatedApp() {
   }, [scheduleItems, selectedDate]);
 
   const handleRequestMoveItem = (index: number, direction: 'up' | 'down') => {
+    if (isReadOnly) return;
     const currentItem = currentDayScheduleItems[index];
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
     const targetItem = currentDayScheduleItems[targetIndex];
@@ -723,7 +986,7 @@ function AuthenticatedApp() {
   };
 
   const handleConfirmMoveItem = () => {
-    if (!pendingMoveItem) return;
+    if (isReadOnly || !pendingMoveItem) return;
     handleMoveTripItem(
       pendingMoveItem.index, 
       pendingMoveItem.direction, 
@@ -744,11 +1007,12 @@ function AuthenticatedApp() {
   };
 
   const handleRequestCopyItem = (item: ScheduleItem) => {
+    if (isReadOnly) return;
     setPendingCopyItem(item);
   };
 
   const handleConfirmCopyItem = async (targetDate: string, includeCost: boolean) => {
-    if (!pendingCopyItem) return;
+    if (isReadOnly || !pendingCopyItem) return;
     const itemToCopy = pendingCopyItem;
     const copiedItemData = buildCopiedScheduleItem(itemToCopy, targetDate, includeCost);
     setPendingCopyItem(null);
@@ -769,6 +1033,7 @@ function AuthenticatedApp() {
       }, 2800);
     } catch (e) {
       console.error('複製行程失敗:', e);
+      showLimitNotice(formatTripErrorMessage(e, '複製行程失敗'));
     }
   };
 
@@ -779,6 +1044,7 @@ function AuthenticatedApp() {
   const openMap = (location: string) => window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`, '_blank');
 
   const confirmDeleteDay = () => {
+    if (isReadOnly) return;
     confirmDeleteTripDay(selectedDate, (newDate) => {
       setSelectedDate(newDate);
     });
@@ -786,6 +1052,7 @@ function AuthenticatedApp() {
   };
   
   const handleUpdateDayDetails = (newDate: string, newLoc: string, newFruit: string) => { 
+    if (isReadOnly) return;
     handleUpdateTripDayDetails(selectedDate, newDate, newLoc, newFruit, (updatedDate) => {
       setSelectedDate(updatedDate || newDate);
       setIsEditDayModalOpen(false);
@@ -794,12 +1061,14 @@ function AuthenticatedApp() {
 
   // --- Enhanced Reordering Logic: Long Press -> Released -> Click Target to Swap ---
   const handleSwapLogic = (idx1: number, idx2: number) => {
+    if (isReadOnly) return;
     handleSwapTripDaysLogic(idx1, idx2, (newDate) => {
       setSelectedDate(newDate);
     });
   };
 
   const handleDayTouchStart = (idx: number, e: React.TouchEvent | React.MouseEvent) => {
+    if (isReadOnly) return;
     if ('touches' in e && e.touches.length > 0) {
       touchStartPosRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     } else if ('clientX' in e) {
@@ -942,6 +1211,16 @@ function AuthenticatedApp() {
       <div className="mb-8 w-full flex justify-between items-end border-b-2 border-beige-dark pb-4 gap-3">
          <div className="text-left"><h1 className="text-2xl font-black text-cocoa tracking-tight">我的旅遊手帳</h1><p className="text-gray-400 font-bold text-xs mt-1">準備好出發了嗎？</p></div>
          <div className="flex items-center gap-2">
+           {isSuperAdmin && (
+             <button
+               type="button"
+               onClick={() => setIsAdminConsoleOpen(true)}
+               className="min-h-[44px] px-3 rounded-2xl bg-[#2D4A3A] text-white font-black text-xs flex items-center gap-1.5 shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+             >
+               <ShieldCheck size={15} strokeWidth={2.5} />
+               <span>管理後台</span>
+             </button>
+           )}
            <PWAInstallButton />
            <button
              type="button"
@@ -956,8 +1235,23 @@ function AuthenticatedApp() {
       <div className="w-full space-y-4 relative z-20 mb-8">
         <button onClick={() => setIsCreateModalOpen(true)} className="w-full bg-sage hover:bg-sage-dark text-white p-4 rounded-[2rem] shadow-hard-sage transition-all flex items-center justify-center gap-3 border-2 border-sage-dark group"><Plus size={24} strokeWidth={3} /><span className="font-bold text-lg tracking-widest">建立新行程</span></button>
         <div className="flex gap-2 relative">
-           <input type="text" placeholder="輸入行程碼 (TRIP88)..." className="flex-1 bg-white px-4 py-3 rounded-[1.5rem] text-cocoa font-bold outline-none border-2 border-beige-dark shadow-hard-sm uppercase" onKeyDown={(e) => e.key === 'Enter' && handleJoinTrip(e.currentTarget.value)} />
+           <input type="text" placeholder="輸入 8 碼邀請碼或 6 碼行程碼..." className="flex-1 bg-white px-4 py-3 rounded-[1.5rem] text-cocoa font-bold outline-none border-2 border-beige-dark shadow-hard-sm uppercase" onKeyDown={(e) => e.key === 'Enter' && handleJoinTrip(e.currentTarget.value)} />
            <button className="bg-cocoa text-white px-5 rounded-[1.5rem] shadow-hard-sm border-2 border-[#333] flex items-center justify-center" onClick={(e) => handleJoinTrip((e.currentTarget.previousElementSibling as HTMLInputElement).value)}><ArrowRight size={24} strokeWidth={3} /></button>
+        </div>
+        <div className="flex items-center justify-between px-1">
+          <span className="text-[11px] font-bold text-[#7A6B60]">
+            可用行程額度：{userProfile?.tripsCreated ?? 0} / {userProfile?.tripQuota ?? 0}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setClaimPrefillCode('');
+              setIsClaimLegacyModalOpen(true);
+            }}
+            className="text-xs font-black text-[#2D4A3A] hover:underline cursor-pointer"
+          >
+            認領舊版行程 →
+          </button>
         </div>
       </div>
       <div className="w-full flex-1 overflow-y-auto pb-10 no-scrollbar relative z-10">
@@ -988,7 +1282,26 @@ function AuthenticatedApp() {
       <AccountSettingsModal
         isOpen={isAccountModalOpen}
         onClose={() => setIsAccountModalOpen(false)}
+        onOpenAdminConsole={isSuperAdmin ? () => setIsAdminConsoleOpen(true) : undefined}
       />
+      <ClaimLegacyTripModal
+        isOpen={isClaimLegacyModalOpen}
+        onClose={() => setIsClaimLegacyModalOpen(false)}
+        owner={ownerContext}
+        initialTripCode={claimPrefillCode}
+        savedTrips={savedTrips}
+        onClaimed={handleLegacyTripClaimed}
+        onOpenClaimedTrip={(id, name) => openTrip(id, name)}
+      />
+      {isSuperAdmin && isAdminConsoleOpen && (
+        <React.Suspense fallback={null}>
+          <LazyAdminConsoleModal
+            isOpen={isAdminConsoleOpen}
+            onClose={() => setIsAdminConsoleOpen(false)}
+            currentUid={currentUserUid}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 
@@ -1026,6 +1339,43 @@ function AuthenticatedApp() {
             {currentTripName}
           </h1>
 
+          {/* Limit & Validity Badges Row */}
+          {!isTripLoading && currentTripMeta && (
+            <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+              <span
+                className={`inline-flex items-center px-2.5 py-1 rounded-xl border text-[11px] font-black leading-none ${
+                  remainingDaysInfo.tone === 'danger'
+                    ? 'bg-[#F6DEDE] text-[#8A2A2A] border-[#E7BABA]'
+                    : remainingDaysInfo.tone === 'warn'
+                    ? 'bg-[#FFF3D6] text-[#7A4E00] border-[#EAD098]'
+                    : remainingDaysInfo.tone === 'ok'
+                    ? 'bg-[#DCEFE2] text-[#1E5A38] border-[#BBDAC5]'
+                    : 'bg-white/90 text-[#5A4D41] border-beige-dark'
+                }`}
+              >
+                {remainingDaysInfo.label}
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsAccessModalOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-beige-dark bg-white/90 hover:bg-white text-[11px] font-black text-[#4A3B32] leading-none transition-colors cursor-pointer"
+                title="檢視帳號共編成員與邀請碼"
+              >
+                <Users size={11} strokeWidth={2.5} className="text-sage" />
+                <span>成員 {accessMemberCount}/{accessMaxMembers}</span>
+              </button>
+              <span
+                className={`inline-flex items-center px-2.5 py-1 rounded-xl border text-[11px] font-black leading-none ${
+                  dayLimitCheck.allowed
+                    ? 'bg-white/90 text-[#4A3B32] border-beige-dark'
+                    : 'bg-[#FFF3D6] text-[#7A4E00] border-[#EAD098]'
+                }`}
+              >
+                天數 {tripDays.length}/{maxDaysLimit}
+              </span>
+            </div>
+          )}
+
           {/* Action Row */}
           <div className="flex items-center gap-2 mt-2.5 flex-wrap">
             <button 
@@ -1035,6 +1385,15 @@ function AuthenticatedApp() {
               title="分享行程"
             >
               <Share2 size={13} strokeWidth={2.5} className="group-hover:rotate-12 transition-transform"/> 分享行程
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsAccessModalOpen(true)}
+              className="text-xs font-black text-[#2D4A3A] bg-white hover:bg-[#EDF5EF] px-3 py-1.5 rounded-xl border-2 border-beige-dark hover:border-[#2D4A3A]/50 flex items-center gap-1.5 shadow-hard-sm transition-all active:scale-95 cursor-pointer"
+              title="管理 8 碼邀請碼與帳號共編成員"
+            >
+              <KeyRound size={13} strokeWidth={2.5} />
+              <span>{canManageTripAccess ? '邀請碼與成員' : '共編成員'}</span>
             </button>
             <button 
               type="button"
@@ -1050,33 +1409,80 @@ function AuthenticatedApp() {
                 </span>
               )}
             </button>
-            <input
-              ref={coverPhotoInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleUploadCoverPhoto}
-              className="hidden"
-            />
-            <button
-              type="button"
-              disabled={isUploadingCoverPhoto}
-              onClick={() => coverPhotoInputRef.current?.click()}
-              className="text-xs font-black text-cocoa bg-white hover:bg-sage/10 px-3 py-1.5 rounded-xl border-2 border-beige-dark hover:border-sage flex items-center gap-1.5 shadow-hard-sm transition-all active:scale-95 cursor-pointer disabled:opacity-60"
-              title={coverPhoto ? '更換行程封面照片' : '上傳行程封面照片'}
-            >
-              {isUploadingCoverPhoto ? (
-                <Loader2 size={13} className="animate-spin text-sage" />
-              ) : (
-                <Camera size={13} strokeWidth={2.5} className="text-sage" />
-              )}
-              <span>{coverPhoto ? '更換封面' : '封面照片'}</span>
-            </button>
+            {!isReadOnly && (
+              <>
+                <input
+                  ref={coverPhotoInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleUploadCoverPhoto}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={isUploadingCoverPhoto}
+                  onClick={() => coverPhotoInputRef.current?.click()}
+                  className="text-xs font-black text-cocoa bg-white hover:bg-sage/10 px-3 py-1.5 rounded-xl border-2 border-beige-dark hover:border-sage flex items-center gap-1.5 shadow-hard-sm transition-all active:scale-95 cursor-pointer disabled:opacity-60"
+                  title={coverPhoto ? '更換行程封面照片' : '上傳行程封面照片'}
+                >
+                  {isUploadingCoverPhoto ? (
+                    <Loader2 size={13} className="animate-spin text-sage" />
+                  ) : (
+                    <Camera size={13} strokeWidth={2.5} className="text-sage" />
+                  )}
+                  <span>{coverPhoto ? '更換封面' : '封面照片'}</span>
+                </button>
+              </>
+            )}
             {isTripLoading && (
               <span className="text-[11px] font-bold text-sage bg-white/90 border border-sage/30 px-2.5 py-1 rounded-xl flex items-center gap-1.5 shadow-sm">
                 <Loader2 size={12} className="animate-spin text-sage" /> 同步手帳中...
               </span>
             )}
           </div>
+
+          {!isTripLoading && currentTripMeta && isLegacyTrip(currentTripMeta) && (
+            <div className="mt-3 bg-[#FFF8EA] border border-[#E7D4AF] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-[#6E5322] leading-snug">
+                此為舊版未綁定擁有者的行程，建議立即認領。
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setClaimPrefillCode(currentTripId);
+                  setIsClaimLegacyModalOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[#2D4A3A] text-white text-xs font-black flex-shrink-0 hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                認領行程
+              </button>
+            </div>
+          )}
+
+          {!isTripLoading && isReadOnly && readOnlyReason && (
+            <div className="mt-3 bg-[#FBF2F2] border-2 border-[#E5B8B8] rounded-2xl px-3.5 py-3 flex items-start justify-between gap-3 shadow-2xs">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-7 h-7 rounded-xl bg-[#8A2A2A] text-white flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <Lock size={14} strokeWidth={2.5} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-[#8A2A2A]">
+                    唯讀模式・{readOnlyReason.title}
+                  </p>
+                  <p className="text-[11px] font-bold text-[#6E4545] leading-snug mt-0.5">
+                    {readOnlyReason.description}（僅供瀏覽與匯出本行程 JSON）
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleExportSingleTripJson}
+                className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#FFF8F8] text-[#8A2A2A] border border-[#DFB0B0] text-xs font-black flex-shrink-0 shadow-2xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              >
+                匯出 JSON
+              </button>
+            </div>
+          )}
 
           {coverPhoto && (
             <TripCoverPhotoBanner
@@ -1088,6 +1494,7 @@ function AuthenticatedApp() {
               onCommitOffsetY={handleChangeCoverPhotoOffsetY}
               onRemoveCoverPhoto={handleRemoveCoverPhoto}
               onOpenLightbox={handleOpenCoverLightbox}
+              isReadOnly={isReadOnly}
             />
           )}
         </header>
@@ -1104,13 +1511,14 @@ function AuthenticatedApp() {
                     <div className="flex items-center gap-1.5 flex-shrink-0">
                       <button 
                         type="button"
-                        onClick={() => setIsEditDayModalOpen(true)} 
-                        className="text-xs sm:text-sm font-black text-cocoa flex items-center gap-1 hover:text-sage transition-colors whitespace-nowrap cursor-pointer flex-shrink-0"
-                        title="編輯行程日期與地點"
+                        disabled={isReadOnly}
+                        onClick={() => !isReadOnly && setIsEditDayModalOpen(true)} 
+                        className={`text-xs sm:text-sm font-black text-cocoa flex items-center gap-1 transition-colors whitespace-nowrap flex-shrink-0 ${isReadOnly ? 'cursor-default' : 'hover:text-sage cursor-pointer'}`}
+                        title={isReadOnly ? '唯讀模式' : '編輯行程日期與地點'}
                       >
                         <CalendarCheck size={14} className="text-sage flex-shrink-0" />
                         <span className="whitespace-nowrap">行程日期</span>
-                        <Edit3 size={10} className="text-gray-300 flex-shrink-0" />
+                        {!isReadOnly && <Edit3 size={10} className="text-gray-300 flex-shrink-0" />}
                       </button>
                       <button
                         type="button"
@@ -1120,7 +1528,7 @@ function AuthenticatedApp() {
                             ? 'bg-amber-100 border-amber-300 text-amber-900 hover:bg-amber-200/80'
                             : 'bg-amber-50 border-amber-200/90 text-amber-800 hover:bg-amber-100 hover:border-amber-300'
                         }`}
-                        title={hasCurrentDayTip ? `編輯 Day ${currentDayNumber} TIP` : `新增 Day ${currentDayNumber} TIP`}
+                        title={isReadOnly ? `檢視 Day ${currentDayNumber} TIP` : (hasCurrentDayTip ? `編輯 Day ${currentDayNumber} TIP` : `新增 Day ${currentDayNumber} TIP`)}
                       >
                         <Lightbulb
                           size={11}
@@ -1135,13 +1543,14 @@ function AuthenticatedApp() {
                     <div className="flex items-center gap-1.5 justify-end flex-shrink-0">
                       <button 
                         type="button"
-                        onClick={() => setIsEditDayModalOpen(true)} 
-                        className="text-[10px] sm:text-[11px] font-bold px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full border bg-white border-[#E0E5D5] text-cocoa flex items-center gap-1 shadow-2xs hover:border-sage transition-colors cursor-pointer whitespace-nowrap flex-shrink-0"
+                        disabled={isReadOnly}
+                        onClick={() => !isReadOnly && setIsEditDayModalOpen(true)} 
+                        className={`text-[10px] sm:text-[11px] font-bold px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full border bg-white border-[#E0E5D5] text-cocoa flex items-center gap-1 shadow-2xs transition-colors whitespace-nowrap flex-shrink-0 ${isReadOnly ? 'cursor-default' : 'hover:border-sage cursor-pointer'}`}
                         title={`${currentFruit} ${currentLocation || '行程地點'}`}
                       >
                         <span className="whitespace-nowrap">{currentFruit} {currentLocation || '行程地點'}</span>
                       </button>
-                      {tripDays.length > 1 && (
+                      {!isReadOnly && tripDays.length > 1 && (
                         <button 
                           type="button"
                           onClick={() => setIsDeleteDayModalOpen(true)} 
@@ -1200,13 +1609,31 @@ function AuthenticatedApp() {
                           </div>
                        );
                      })}
-                     <button onClick={handleAddDay} className="flex-shrink-0 flex flex-col items-center justify-center w-[3.75rem] min-w-[3.75rem] h-16 rounded-2xl border-2 border-dashed border-[#E0E5D5] text-gray-300 hover:text-sage bg-white/50 snap-center"><Plus size={24} strokeWidth={3} /></button>
+                     <button
+                       type="button"
+                       onClick={() => {
+                         if (isReadOnly) {
+                           showLimitNotice(readOnlyReason?.description || '目前為唯讀模式，無法新增天數');
+                           return;
+                         }
+                         handleAddDay();
+                       }}
+                       aria-disabled={isReadOnly || !dayLimitCheck.allowed}
+                       title={isReadOnly ? '唯讀模式無法新增天數' : (dayLimitCheck.allowed ? '新增一天' : dayLimitCheck.reason)}
+                       className={`flex-shrink-0 flex flex-col items-center justify-center w-[3.75rem] min-w-[3.75rem] h-16 rounded-2xl border-2 border-dashed snap-center transition-colors ${
+                         isReadOnly || !dayLimitCheck.allowed
+                           ? 'border-gray-200 text-gray-300 bg-gray-50/70 opacity-60 cursor-not-allowed'
+                           : 'border-[#E0E5D5] text-gray-300 hover:text-sage bg-white/50 cursor-pointer'
+                       }`}
+                     >
+                       <Plus size={24} strokeWidth={3} />
+                     </button>
                    </div>
                  )}
                  <div className="mt-2 flex flex-col sm:flex-row sm:justify-between sm:items-center px-1 gap-2">
                     <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-400">
                         <span className="w-1.5 h-1.5 rounded-full bg-sage/80 flex-shrink-0"></span>
-                        <span>{swappingFromIndex !== null ? '點擊其他日期來完成對調' : '長按日期方塊後釋放，再點擊目標可對調'}</span>
+                        <span>{isReadOnly ? '唯讀模式：僅供瀏覽與匯出' : (swappingFromIndex !== null ? '點擊其他日期來完成對調' : '長按日期方塊後釋放，再點擊目標可對調')}</span>
                     </div>
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                         <button 
@@ -1284,10 +1711,9 @@ function AuthenticatedApp() {
                           type="button"
                           onClick={() => setIsDayTipModalOpen(true)}
                           className="text-[11px] font-black text-amber-800 bg-white hover:bg-amber-100/80 border border-amber-200 px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer flex-shrink-0"
-                          title="編輯今日 TIP"
+                          title={isReadOnly ? '檢視今日 TIP' : '編輯今日 TIP'}
                         >
-                          <Edit3 size={11} />
-                          <span>編輯</span>
+                          {isReadOnly ? <><Eye size={11} /><span>檢視</span></> : <><Edit3 size={11} /><span>編輯</span></>}
                         </button>
                       </div>
 
@@ -1336,7 +1762,7 @@ function AuthenticatedApp() {
                     </div>
                   ) : (
                     <div className="relative border-l-2 border-[#E4DEC9] ml-2.5 sm:ml-3 space-y-4 py-1">
-                      {currentDayScheduleItems.length === 0 && (<div className="pl-6 text-gray-400 font-bold italic py-10">此日期尚無行程，點擊右下角新增！</div>)}
+                      {currentDayScheduleItems.length === 0 && (<div className="pl-6 text-gray-400 font-bold italic py-10">{isReadOnly ? '此日期尚無行程紀錄' : '此日期尚無行程，點擊右下角新增！'}</div>)}
                       {currentDayScheduleItems.map((item, index) => {
                       let icon = MapPin;
                       let catLabel = '行程';
@@ -1459,44 +1885,46 @@ function AuthenticatedApp() {
                                             </h3>
                                          </div>
                                     </div>
-                                    <div className="flex items-center gap-1 flex-shrink-0 self-start">
-                                      <button
-                                        type="button"
-                                        onClick={(e) => { e.stopPropagation(); handleRequestCopyItem(item); }}
-                                        title="複製此行程到其他日期"
-                                        className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#8A7D70] hover:bg-sage hover:text-white active:scale-90 hover:border-sage shadow-2xs transition-all"
-                                      >
-                                        <Copy size={12} strokeWidth={2.5} />
-                                      </button>
-                                      {index > 0 && (
-                                        <button 
+                                    {!isReadOnly && (
+                                      <div className="flex items-center gap-1 flex-shrink-0 self-start">
+                                        <button
                                           type="button"
-                                          onClick={(e) => { e.stopPropagation(); handleRequestMoveItem(index, 'up'); }} 
-                                          title="向上調換順序"
+                                          onClick={(e) => { e.stopPropagation(); handleRequestCopyItem(item); }}
+                                          title="複製此行程到其他日期"
                                           className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#8A7D70] hover:bg-sage hover:text-white active:scale-90 hover:border-sage shadow-2xs transition-all"
                                         >
-                                          <ChevronUp size={12} strokeWidth={2.5} />
+                                          <Copy size={12} strokeWidth={2.5} />
                                         </button>
-                                      )}
-                                      {index < currentDayScheduleItems.length - 1 && (
+                                        {index > 0 && (
+                                          <button 
+                                            type="button"
+                                            onClick={(e) => { e.stopPropagation(); handleRequestMoveItem(index, 'up'); }} 
+                                            title="向上調換順序"
+                                            className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#8A7D70] hover:bg-sage hover:text-white active:scale-90 hover:border-sage shadow-2xs transition-all"
+                                          >
+                                            <ChevronUp size={12} strokeWidth={2.5} />
+                                          </button>
+                                        )}
+                                        {index < currentDayScheduleItems.length - 1 && (
+                                          <button 
+                                            type="button"
+                                            onClick={(e) => { e.stopPropagation(); handleRequestMoveItem(index, 'down'); }} 
+                                            title="向下調換順序"
+                                            className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#8A7D70] hover:bg-sage hover:text-white active:scale-90 hover:border-sage shadow-2xs transition-all"
+                                          >
+                                            <ChevronDown size={12} strokeWidth={2.5} />
+                                          </button>
+                                        )}
                                         <button 
                                           type="button"
-                                          onClick={(e) => { e.stopPropagation(); handleRequestMoveItem(index, 'down'); }} 
-                                          title="向下調換順序"
-                                          className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#8A7D70] hover:bg-sage hover:text-white active:scale-90 hover:border-sage shadow-2xs transition-all"
+                                          onClick={(e) => { e.stopPropagation(); setItemToDelete(item.id); }} 
+                                          title="刪除此項目"
+                                          className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#B3A697] hover:text-red-500 hover:bg-red-50 hover:border-red-200 transition-all active:scale-90 shadow-2xs"
                                         >
-                                          <ChevronDown size={12} strokeWidth={2.5} />
+                                          <Trash2 size={12} strokeWidth={2.5} />
                                         </button>
-                                      )}
-                                      <button 
-                                        type="button"
-                                        onClick={(e) => { e.stopPropagation(); setItemToDelete(item.id); }} 
-                                        title="刪除此項目"
-                                        className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#B3A697] hover:text-red-500 hover:bg-red-50 hover:border-red-200 transition-all active:scale-90 shadow-2xs"
-                                      >
-                                        <Trash2 size={12} strokeWidth={2.5} />
-                                      </button>
-                                    </div>
+                                      </div>
+                                    )}
                                 </div>
                                 {!isUnassignedLocation && (
                                   <div className="pt-2.5 border-t border-[#F2ECE0] flex items-center justify-between gap-2 w-full">
@@ -1776,25 +2204,28 @@ function AuthenticatedApp() {
                   </div>
                   )}
                </div>
-               <button 
-                 onClick={() => { setEditingItem(null); setIsAddModalOpen(true); }} 
-                 className="fixed right-5 bg-cocoa text-white shadow-hard-sage hover:bg-cocoa/90 active:translate-y-1 active:shadow-none z-[45] flex items-center gap-2 px-4 py-3 rounded-[2rem] border-2 border-cocoa cursor-pointer transition-transform"
-                 style={{ bottom: 'calc(max(0.5rem, env(safe-area-inset-bottom, 0px)) + 4.75rem)' }}
-                 title="新增行程項目"
-               >
-                 <Plus size={20} strokeWidth={3} />
-                 <span className="font-bold tracking-widest text-base">新增</span>
-               </button>
+               {!isReadOnly && (
+                 <button 
+                   onClick={() => { setEditingItem(null); setIsAddModalOpen(true); }} 
+                   className="fixed right-5 bg-cocoa text-white shadow-hard-sage hover:bg-cocoa/90 active:translate-y-1 active:shadow-none z-[45] flex items-center gap-2 px-4 py-3 rounded-[2rem] border-2 border-cocoa cursor-pointer transition-transform"
+                   style={{ bottom: 'calc(max(0.5rem, env(safe-area-inset-bottom, 0px)) + 4.75rem)' }}
+                   title="新增行程項目"
+                 >
+                   <Plus size={20} strokeWidth={3} />
+                   <span className="font-bold tracking-widest text-base">新增</span>
+                 </button>
+               )}
             </div>
           )}
-          {activeTab === 'bookings' && (<BookingsView tripId={currentTripId} onOpenLightbox={(images, index) => setLightboxState({ images, index })} flights={bookingFlights} accommodations={bookingAccommodations} carRentals={bookingCarRentals} tickets={bookingTickets} currencies={currencies} members={members} onAddFlight={handleAddFlight} onUpdateFlight={handleUpdateFlight} onDeleteFlight={handleDeleteFlight} onAddAccommodation={(a) => addTripItem(currentTripId, 'accommodations', a)} onUpdateAccommodation={(a) => updateTripField(currentTripId, 'accommodations', bookingAccommodations.map(x => x.id === a.id ? a : x))} onDeleteAccommodation={(id) => updateTripField(currentTripId, 'accommodations', bookingAccommodations.filter(x => x.id !== id))} onAddCar={handleAddCar} onUpdateCar={handleUpdateCar} onDeleteCar={handleDeleteCar} onAddTicket={(t) => addTripItem(currentTripId, 'tickets', t)} onUpdateTicket={(t) => updateTripField(currentTripId, 'tickets', bookingTickets.map(x => x.id === t.id ? t : x))} onDeleteTicket={(id) => updateTripField(currentTripId, 'tickets', bookingTickets.filter(x => x.id !== id))} />)}
-          {activeTab === 'expense' && (<ExpensesView tripId={currentTripId} onOpenLightbox={(images, index) => setLightboxState({ images, index })} expenses={expenses} members={members} currencies={currencies} onAdd={handleAddExpense} onUpdate={handleUpdateExpense} onDelete={handleDeleteExpense} onShowToast={(m, t) => { if (t === 'error') alert(m); }} highlightId={highlightExpenseId} />)}
-          {activeTab === 'journal' && (<JournalView journals={journals} members={members} onAdd={handleAddJournal} onUpdate={handleUpdateJournal} onDelete={handleDeleteJournal} tripId={currentTripId} />)}
+          {activeTab === 'bookings' && (<BookingsView tripId={currentTripId} isReadOnly={isReadOnly} onOpenLightbox={(images, index) => setLightboxState({ images, index })} flights={bookingFlights} accommodations={bookingAccommodations} carRentals={bookingCarRentals} tickets={bookingTickets} currencies={currencies} members={members} onAddFlight={handleAddFlight} onUpdateFlight={handleUpdateFlight} onDeleteFlight={handleDeleteFlight} onAddAccommodation={(a) => addTripItem(currentTripId, 'accommodations', a)} onUpdateAccommodation={(a) => updateTripField(currentTripId, 'accommodations', bookingAccommodations.map(x => x.id === a.id ? a : x))} onDeleteAccommodation={(id) => updateTripField(currentTripId, 'accommodations', bookingAccommodations.filter(x => x.id !== id))} onAddCar={handleAddCar} onUpdateCar={handleUpdateCar} onDeleteCar={handleDeleteCar} onAddTicket={(t) => addTripItem(currentTripId, 'tickets', t)} onUpdateTicket={(t) => updateTripField(currentTripId, 'tickets', bookingTickets.map(x => x.id === t.id ? t : x))} onDeleteTicket={(id) => updateTripField(currentTripId, 'tickets', bookingTickets.filter(x => x.id !== id))} />)}
+          {activeTab === 'expense' && (<ExpensesView tripId={currentTripId} isReadOnly={isReadOnly} onOpenLightbox={(images, index) => setLightboxState({ images, index })} expenses={expenses} members={members} currencies={currencies} onAdd={handleAddExpense} onUpdate={handleUpdateExpense} onDelete={handleDeleteExpense} onShowToast={(m, t) => { if (t === 'error') showLimitNotice(m); }} highlightId={highlightExpenseId} />)}
+          {activeTab === 'journal' && (<JournalView journals={journals} members={members} onAdd={handleAddJournal} onUpdate={handleUpdateJournal} onDelete={handleDeleteJournal} tripId={currentTripId} isReadOnly={isReadOnly} />)}
           {activeTab === 'planning' && (
             <PlanningView 
               lists={planningLists} 
               members={members} 
               tripId={currentTripId}
+              isReadOnly={isReadOnly}
               onAdd={handleAddPlanning} 
               onToggle={handleTogglePlanning} 
               onUpdate={handleUpdatePlanning} 
@@ -1804,7 +2235,25 @@ function AuthenticatedApp() {
               onDeleteDocument={handleDeleteDocument}
             />
           )}
-          {activeTab === 'members' && (<MembersView members={members} scheduleItems={scheduleItems} expenses={expenses} currencies={currencies} onAdd={handleAddMember} onUpdate={handleUpdateMember} onDelete={handleDeleteMember} onJumpToSchedule={handleJumpToSchedule} onJumpToExpense={handleJumpToExpense} onOpenPotentialModal={() => setIsPotentialModalOpen(true)} />)}
+          {activeTab === 'members' && (
+            <MembersView
+              members={members}
+              scheduleItems={scheduleItems}
+              expenses={expenses}
+              currencies={currencies}
+              isReadOnly={isReadOnly}
+              onAdd={handleAddMember}
+              onUpdate={handleUpdateMember}
+              onDelete={handleDeleteMember}
+              onJumpToSchedule={handleJumpToSchedule}
+              onJumpToExpense={handleJumpToExpense}
+              onOpenPotentialModal={() => setIsPotentialModalOpen(true)}
+              onOpenAccessModal={() => setIsAccessModalOpen(true)}
+              accessMemberCount={accessMemberCount}
+              accessMaxMembers={accessMaxMembers}
+              canManageAccess={canManageTripAccess}
+            />
+          )}
         </main>
         
         {/* Global Trip Modals (Available across all tabs) */}
@@ -1823,8 +2272,10 @@ function AuthenticatedApp() {
           isOpen={!!viewingItem} 
           onClose={() => setViewingItem(null)} 
           item={viewingItem} 
-          onEdit={() => { if(viewingItem) { setViewingItem(null); handleEditClick(viewingItem); } }} 
+          isReadOnly={isReadOnly}
+          onEdit={() => { if(viewingItem && !isReadOnly) { setViewingItem(null); handleEditClick(viewingItem); } }} 
           onDelete={(item) => {
+            if (isReadOnly) return;
             setViewingItem(null);
             setItemToDelete(item.id);
           }}
@@ -1869,6 +2320,13 @@ function AuthenticatedApp() {
           currentUserUid={userProfile?.uid || firebaseUser?.uid}
           currentUserEmail={userProfile?.email || firebaseUser?.email || undefined}
           onSignOut={signOutUser}
+          isReadOnly={isReadOnly}
+          readOnlyReasonTitle={readOnlyReason?.title}
+          onOpenAccessModal={() => {
+            setIsSettingsModalOpen(false);
+            setIsAccessModalOpen(true);
+          }}
+          canManageAccess={canManageTripAccess}
         />
         <ShareTripModal
           isOpen={isShareTripModalOpen}
@@ -1941,6 +2399,7 @@ function AuthenticatedApp() {
           onUpdateItem={handleUpdatePocketItem}
           onDeleteItem={handleDeletePocketItem}
           onAddToSchedule={handleAddToScheduleFromPocket}
+          isReadOnly={isReadOnly}
         />
         <DayTipModal
           isOpen={isDayTipModalOpen}
@@ -1954,6 +2413,7 @@ function AuthenticatedApp() {
             setIsTipsCenterOpen(true);
           }}
           onOpenLightbox={(images, index) => setLightboxState({ images, index })}
+          isReadOnly={isReadOnly}
         />
         <TripTipsCenterModal
           isOpen={isTipsCenterOpen}
@@ -1964,12 +2424,13 @@ function AuthenticatedApp() {
           onUpdateDayTip={handleSaveDayTip}
           onOpenLightbox={(images, index) => setLightboxState({ images, index })}
           initialTab={tipsCenterInitialTab}
+          isReadOnly={isReadOnly}
         />
         <DeleteTipConfirmModal
           isOpen={!!dayTipToDeleteDate}
           onClose={() => setDayTipToDeleteDate(null)}
           onConfirm={() => {
-            if (dayTipToDeleteDate) {
+            if (!isReadOnly && dayTipToDeleteDate) {
               handleSaveDayTip(dayTipToDeleteDate, '', '', []);
               setDayTipToDeleteDate(null);
             }
@@ -1977,6 +2438,44 @@ function AuthenticatedApp() {
           title={`Day ${currentDayNumber} (${currentDayObj?.location || '當日'}) 旅遊 TIP`}
           subtitle="確定要清空今天的所有備忘筆記與相片嗎？"
           zIndex="z-[80]"
+        />
+        {limitNotice && (
+          <div
+            className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-[65] text-white text-xs font-black px-4 py-2.5 rounded-full shadow-lg border-2 border-white flex items-center gap-2 animate-fade-in whitespace-nowrap max-w-[90vw] truncate ${
+              limitNotice.tone === 'success' ? 'bg-[#2D4A3A]' : 'bg-[#8A2A2A]'
+            }`}
+          >
+            <AlertCircle size={14} strokeWidth={2.5} className="flex-shrink-0" />
+            <span className="truncate">{limitNotice.message}</span>
+          </div>
+        )}
+        <TripAccessModal
+          isOpen={isAccessModalOpen}
+          onClose={() => setIsAccessModalOpen(false)}
+          tripId={currentTripId}
+          tripName={currentTripName}
+          tripMeta={currentTripMeta}
+          currentUid={currentUserUid}
+          isSuperAdmin={isSuperAdmin}
+          isReadOnly={isReadOnly}
+          dayCount={tripDays.length}
+          onMembershipChanged={() => {
+            if (!currentTripId) return;
+            joinTripByCode(currentTripId)
+              .then((freshData) => {
+                applyTripData(freshData);
+                setCachedTrip(currentTripId, freshData);
+              })
+              .catch(() => {});
+          }}
+        />
+        <ClaimLegacyTripModal
+          isOpen={isClaimLegacyModalOpen}
+          onClose={() => setIsClaimLegacyModalOpen(false)}
+          owner={ownerContext}
+          initialTripCode={claimPrefillCode}
+          savedTrips={savedTrips}
+          onClaimed={handleLegacyTripClaimed}
         />
         <BottomNav activeTab={activeTab} setTab={setActiveTab} />
         <PWAUpdateBanner

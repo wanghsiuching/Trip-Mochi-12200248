@@ -101,6 +101,7 @@ interface PackingListProps {
   onToggle: (id: number) => void;
   onUpdate: (id: number, updates: Partial<TodoItem>) => void;
   onDelete: (id: number) => void;
+  isReadOnly?: boolean;
 }
 
 export const PackingList: React.FC<PackingListProps> = ({
@@ -110,6 +111,7 @@ export const PackingList: React.FC<PackingListProps> = ({
   onToggle,
   onUpdate,
   onDelete,
+  isReadOnly = false,
 }) => {
   // Selected member whose list is currently being viewed
   const defaultMemberName = members[0]?.name || 'Show';
@@ -183,6 +185,7 @@ export const PackingList: React.FC<PackingListProps> = ({
   // Handle Quick Add directly in category card
   const handleAddCategoryItem = (categoryKey: PackingCategoryKey, e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadOnly) return;
     const text = (categoryInputs[categoryKey] || '').trim();
     if (!text) return;
 
@@ -194,6 +197,7 @@ export const PackingList: React.FC<PackingListProps> = ({
   // Handle Global Add
   const handleGlobalAdd = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadOnly) return;
     if (!globalName.trim()) return;
 
     onAdd(globalName.trim(), selectedMember, globalCategory);
@@ -203,6 +207,7 @@ export const PackingList: React.FC<PackingListProps> = ({
 
   // Handle Presets Add
   const handleAddPresets = () => {
+    if (isReadOnly) return;
     if (selectedPresets.length === 0) return;
     
     selectedPresets.forEach((itemText) => {
@@ -220,12 +225,14 @@ export const PackingList: React.FC<PackingListProps> = ({
   };
 
   const startEdit = (item: TodoItem) => {
+    if (isReadOnly) return;
     setEditingId(item.id);
     setEditName(item.text);
     setEditCategory(getItemCategory(item));
   };
 
   const saveEdit = (id: number) => {
+    if (isReadOnly) return;
     if (!editName.trim()) return;
     onUpdate(id, {
       text: editName.trim(),
@@ -276,23 +283,24 @@ export const PackingList: React.FC<PackingListProps> = ({
       </div>
 
       {/* Top Quick Add Bar for Selected Member */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-[2rem] border-2 border-beige-dark shadow-hard-sm">
-        {!isAddingGlobal ? (
-          <button
-            onClick={() => setIsAddingGlobal(true)}
-            className="w-full py-2.5 px-4 bg-beige-light/80 hover:bg-beige-light text-cocoa/70 hover:text-cocoa rounded-2xl border-2 border-dashed border-beige-dark flex items-center justify-between text-xs font-bold transition-all active:scale-[0.99]"
-          >
-            <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-full bg-sage-light text-sage flex items-center justify-center border border-sage/30">
-                <Plus size={16} strokeWidth={3} />
+      {!isReadOnly && (
+        <div className="bg-white p-3.5 sm:p-4 rounded-[2rem] border-2 border-beige-dark shadow-hard-sm">
+          {!isAddingGlobal ? (
+            <button
+              onClick={() => setIsAddingGlobal(true)}
+              className="w-full py-2.5 px-4 bg-beige-light/80 hover:bg-beige-light text-cocoa/70 hover:text-cocoa rounded-2xl border-2 border-dashed border-beige-dark flex items-center justify-between text-xs font-bold transition-all active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-full bg-sage-light text-sage flex items-center justify-center border border-sage/30">
+                  <Plus size={16} strokeWidth={3} />
+                </div>
+                <span className="font-bold">新增 {selectedMember} 的行李物品...</span>
               </div>
-              <span className="font-bold">新增 {selectedMember} 的行李物品...</span>
-            </div>
-            <span className="text-[11px] font-black text-sage bg-white px-3 py-1 rounded-full border border-beige-dark shadow-xs">
-              + 新增物品
-            </span>
-          </button>
-        ) : (
+              <span className="text-[11px] font-black text-sage bg-white px-3 py-1 rounded-full border border-beige-dark shadow-xs">
+                + 新增物品
+              </span>
+            </button>
+          ) : (
           <form onSubmit={handleGlobalAdd} className="space-y-3 animate-scale-in">
             <div className="flex items-center justify-between pb-2 border-b border-beige-dark/50">
               <span className="text-xs font-black text-cocoa flex items-center gap-1.5">
@@ -366,7 +374,8 @@ export const PackingList: React.FC<PackingListProps> = ({
             </div>
           </form>
         )}
-      </div>
+        </div>
+      )}
 
       {/* Total Progress Summary Banner */}
       <div className="bg-white p-4 rounded-[2rem] border-2 border-beige-dark shadow-hard-sm flex items-center justify-between gap-3">
@@ -515,8 +524,9 @@ export const PackingList: React.FC<PackingListProps> = ({
                       {/* Checkbox and Item Title */}
                       <button
                         type="button"
-                        onClick={() => onToggle(item.id)}
-                        className="flex items-center gap-3 min-w-0 flex-1 text-left select-none"
+                        disabled={isReadOnly}
+                        onClick={() => !isReadOnly && onToggle(item.id)}
+                        className={`flex items-center gap-3 min-w-0 flex-1 text-left select-none ${isReadOnly ? 'cursor-default' : ''}`}
                       >
                         <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center transition-all flex-shrink-0 ${
                           item.done
@@ -535,54 +545,58 @@ export const PackingList: React.FC<PackingListProps> = ({
                       </button>
 
                       {/* Action buttons */}
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => startEdit(item)}
-                          className="p-1.5 text-gray-400 hover:text-sage transition-colors rounded-lg hover:bg-white"
-                          title="編輯"
-                        >
-                          <Edit2 size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDelete(item.id)}
-                          className="p-1.5 text-gray-400 hover:text-red-500 transition-colors rounded-lg hover:bg-white"
-                          title="刪除"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
+                      {!isReadOnly && (
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(item)}
+                            className="p-1.5 text-gray-400 hover:text-sage transition-colors rounded-lg hover:bg-white"
+                            title="編輯"
+                          >
+                            <Edit2 size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDelete(item.id)}
+                            className="p-1.5 text-gray-400 hover:text-red-500 transition-colors rounded-lg hover:bg-white"
+                            title="刪除"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
 
                 {/* In-Card Quick Add Input Form */}
-                <form
-                  onSubmit={(e) => handleAddCategoryItem(cat.key, e)}
-                  className="pt-2.5 flex items-center gap-2"
-                >
-                  <AutoWrapInput
-                    type="text"
-                    value={inputValue}
-                    onChange={(e) => setCategoryInputs(prev => ({ ...prev, [cat.key]: e.target.value }))}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                        e.currentTarget.form?.requestSubmit();
-                      }
-                    }}
-                    placeholder={`+ 新增${cat.label}（按 Enter 或點擊新增）...`}
-                    className="flex-1 bg-beige-light/80 focus:bg-white text-cocoa px-3.5 py-2 rounded-xl border border-beige-dark focus:border-sage font-bold text-xs outline-none transition-all shadow-inner placeholder:text-gray-400"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!inputValue.trim()}
-                    className="px-3.5 py-2 bg-sage hover:bg-sage-dark disabled:opacity-40 text-white font-black text-xs rounded-xl transition-all shadow-xs active:scale-95 flex-shrink-0 flex items-center gap-1"
+                {!isReadOnly && (
+                  <form
+                    onSubmit={(e) => handleAddCategoryItem(cat.key, e)}
+                    className="pt-2.5 flex items-center gap-2"
                   >
-                    <Plus size={14} strokeWidth={3} />
-                    <span>新增</span>
-                  </button>
-                </form>
+                    <AutoWrapInput
+                      type="text"
+                      value={inputValue}
+                      onChange={(e) => setCategoryInputs(prev => ({ ...prev, [cat.key]: e.target.value }))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                          e.currentTarget.form?.requestSubmit();
+                        }
+                      }}
+                      placeholder={`+ 新增${cat.label}（按 Enter 或點擊新增）...`}
+                      className="flex-1 bg-beige-light/80 focus:bg-white text-cocoa px-3.5 py-2 rounded-xl border border-beige-dark focus:border-sage font-bold text-xs outline-none transition-all shadow-inner placeholder:text-gray-400"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!inputValue.trim()}
+                      className="px-3.5 py-2 bg-sage hover:bg-sage-dark disabled:opacity-40 text-white font-black text-xs rounded-xl transition-all shadow-xs active:scale-95 flex-shrink-0 flex items-center gap-1"
+                    >
+                      <Plus size={14} strokeWidth={3} />
+                      <span>新增</span>
+                    </button>
+                  </form>
+                )}
               </div>
             </div>
           );

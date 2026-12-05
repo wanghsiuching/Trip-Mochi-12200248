@@ -24,6 +24,7 @@ interface PlanningViewProps {
   onUpdateDocument?: (id: string | number, updates: Partial<TravelDocument>) => void;
   onDeleteDocument?: (id: string | number) => void;
   tripId?: string;
+  isReadOnly?: boolean;
 }
 
 export const PlanningView: React.FC<PlanningViewProps> = ({ 
@@ -37,6 +38,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   onUpdateDocument,
   onDeleteDocument,
   tripId,
+  isReadOnly = false,
 }) => {
   const [currentList, setCurrentList] = useState<'todo' | 'packing' | 'wish' | 'documents'>('todo');
   const [newItem, setNewItem] = useState('');
@@ -97,6 +99,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   };
 
   const handleAdd = () => {
+    if (isReadOnly) return;
     if (!newItem.trim() || currentList === 'documents') return;
     
     let finalAssignee: string | string[];
@@ -118,12 +121,14 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   // --- CRUD Handlers ---
   const startEditing = (e: React.MouseEvent, item: TodoItem) => {
       e.preventDefault(); e.stopPropagation();
+      if (isReadOnly) return;
       setDeletingId(null);
       setEditingId(item.id);
       setEditingForm({ text: item.text, note: item.note || '', url: item.url || '' });
   };
 
   const saveEditing = () => {
+      if (isReadOnly) return;
       if (editingId && editingForm.text.trim() && currentList !== 'documents') {
           onUpdate(currentList, editingId, { 
               text: editingForm.text,
@@ -141,12 +146,14 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
 
   const promptDelete = (e: React.MouseEvent, id: number) => {
       e.preventDefault(); e.stopPropagation();
+      if (isReadOnly) return;
       setDeletingId(id);
       setEditingId(null);
   };
 
   const confirmDelete = (e: React.MouseEvent, id: number) => {
       e.preventDefault(); e.stopPropagation();
+      if (isReadOnly) return;
       if (currentList !== 'documents') {
         onDelete(currentList, id);
       }
@@ -164,7 +171,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
 
   const submitInlineComment = (e: React.MouseEvent | React.KeyboardEvent, item: TodoItem) => {
       e.stopPropagation();
-      if (currentList === 'documents') return;
+      if (isReadOnly || currentList === 'documents') return;
       const text = commentDrafts[item.id];
       if (!text || !text.trim()) return;
 
@@ -184,6 +191,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
 
   // --- Comment Actions ---
   const startEditComment = (itemId: number, comment: Comment) => {
+      if (isReadOnly) return;
       setDeletingComment(null);
       setEditingComment({ itemId, commentId: comment.id, text: comment.text });
   };
@@ -193,7 +201,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   };
 
   const saveEditComment = (item: TodoItem) => {
-      if (!editingComment || currentList === 'documents') return;
+      if (isReadOnly || !editingComment || currentList === 'documents') return;
       const updatedComments = item.comments?.map(c => 
           c.id === editingComment.commentId ? { ...c, text: editingComment.text } : c
       );
@@ -202,12 +210,13 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   };
 
   const promptDeleteComment = (itemId: number, commentId: string) => {
+      if (isReadOnly) return;
       setEditingComment(null);
       setDeletingComment({ itemId, commentId });
   };
 
   const confirmDeleteComment = (item: TodoItem) => {
-      if (!deletingComment || currentList === 'documents') return;
+      if (isReadOnly || !deletingComment || currentList === 'documents') return;
       const updatedComments = item.comments?.filter(c => c.id !== deletingComment.commentId);
       onUpdate(currentList, item.id, { comments: updatedComments });
       setDeletingComment(null);
@@ -266,6 +275,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
               documents={lists.documents || []}
               members={members}
               tripId={tripId}
+              isReadOnly={isReadOnly}
               onAddDocument={onAddDocument || (() => {})}
               onUpdateDocument={onUpdateDocument || (() => {})}
               onDeleteDocument={onDeleteDocument || (() => {})}
@@ -276,6 +286,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
             <PackingList
               items={lists.packing || []}
               members={members}
+              isReadOnly={isReadOnly}
               onAdd={(text, assignee, category) => onAdd('packing', text, assignee, undefined, undefined, undefined, category)}
               onToggle={(id) => onToggle('packing', id)}
               onUpdate={(id, updates) => onUpdate('packing', id, updates)}
@@ -311,51 +322,53 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                 </div>
             </div>
 
-            <div className="mb-6 bg-white p-4 rounded-[2rem] shadow-hard-sm border-2 border-beige-dark space-y-3 flex-shrink-0">
-                <div className="flex gap-2 items-start">
-                    <div className="flex-1 min-w-0 space-y-2">
-                        <AutoWrapInput
-                            allowNewlines
-                            value={newItem} 
-                            onChange={e => setNewItem(e.target.value)} 
-                            placeholder={getPlaceholderText()} 
-                            className="w-full bg-beige/50 text-cocoa rounded-xl px-4 py-3.5 text-base outline-none focus:border-sage border-2 border-beige-dark font-bold placeholder-gray-300 transition-colors min-h-[54px] leading-tight"
-                        />
-                        {showExtraInput && (
-                            <div className="space-y-2 animate-scale-in">
-                                <AutoWrapInput 
-                                    type="text" 
-                                    value={newNote} 
-                                    onChange={e => setNewNote(e.target.value)} 
-                                    placeholder="備註 (選填)" 
-                                    className="w-full bg-white text-cocoa rounded-xl px-4 py-2.5 text-sm outline-none border-2 border-beige-dark font-bold placeholder-gray-300" 
-                                />
-                                <div className="relative">
-                                    <Link size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"/>
-                                    <AutoWrapInput 
-                                        type="text" 
-                                        value={newUrl} 
-                                        onChange={e => setNewUrl(e.target.value)} 
-                                        placeholder="相關連結 URL (選填)" 
-                                        className="w-full bg-white text-cocoa rounded-xl pl-10 pr-4 py-2.5 text-sm outline-none border-2 border-beige-dark font-bold placeholder-gray-300" 
-                                    />
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                    <div className="flex flex-col gap-2">
-                        <button 
-                            onClick={() => setShowExtraInput(!showExtraInput)}
-                            className={`w-14 h-[54px] flex-shrink-0 flex items-center justify-center rounded-xl border-2 shadow-sm active:scale-95 transition-all ${showExtraInput ? 'bg-cocoa text-white border-cocoa' : 'bg-white text-gray-400 border-beige-dark'}`}
-                        >
-                            <Edit3 size={20} />
-                        </button>
-                        <button onClick={handleAdd} className="w-14 h-[54px] flex-shrink-0 text-white bg-sage rounded-xl border-2 border-sage-dark shadow-hard-sage active:shadow-none active:translate-y-[3px] transition-all text-xl flex items-center justify-center">
-                            <Plus size={24} strokeWidth={3} />
-                        </button>
-                    </div>
-                </div>
-            </div>
+            {!isReadOnly && (
+              <div className="mb-6 bg-white p-4 rounded-[2rem] shadow-hard-sm border-2 border-beige-dark space-y-3 flex-shrink-0">
+                  <div className="flex gap-2 items-start">
+                      <div className="flex-1 min-w-0 space-y-2">
+                          <AutoWrapInput
+                              allowNewlines
+                              value={newItem} 
+                              onChange={e => setNewItem(e.target.value)} 
+                              placeholder={getPlaceholderText()} 
+                              className="w-full bg-beige/50 text-cocoa rounded-xl px-4 py-3.5 text-base outline-none focus:border-sage border-2 border-beige-dark font-bold placeholder-gray-300 transition-colors min-h-[54px] leading-tight"
+                          />
+                          {showExtraInput && (
+                              <div className="space-y-2 animate-scale-in">
+                                  <AutoWrapInput 
+                                      type="text" 
+                                      value={newNote} 
+                                      onChange={e => setNewNote(e.target.value)} 
+                                      placeholder="備註 (選填)" 
+                                      className="w-full bg-white text-cocoa rounded-xl px-4 py-2.5 text-sm outline-none border-2 border-beige-dark font-bold placeholder-gray-300" 
+                                  />
+                                  <div className="relative">
+                                      <Link size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"/>
+                                      <AutoWrapInput 
+                                          type="text" 
+                                          value={newUrl} 
+                                          onChange={e => setNewUrl(e.target.value)} 
+                                          placeholder="相關連結 URL (選填)" 
+                                          className="w-full bg-white text-cocoa rounded-xl pl-10 pr-4 py-2.5 text-sm outline-none border-2 border-beige-dark font-bold placeholder-gray-300" 
+                                      />
+                                  </div>
+                              </div>
+                          )}
+                      </div>
+                      <div className="flex flex-col gap-2">
+                          <button 
+                              onClick={() => setShowExtraInput(!showExtraInput)}
+                              className={`w-14 h-[54px] flex-shrink-0 flex items-center justify-center rounded-xl border-2 shadow-sm active:scale-95 transition-all ${showExtraInput ? 'bg-cocoa text-white border-cocoa' : 'bg-white text-gray-400 border-beige-dark'}`}
+                          >
+                              <Edit3 size={20} />
+                          </button>
+                          <button onClick={handleAdd} className="w-14 h-[54px] flex-shrink-0 text-white bg-sage rounded-xl border-2 border-sage-dark shadow-hard-sage active:shadow-none active:translate-y-[3px] transition-all text-xl flex items-center justify-center">
+                              <Plus size={24} strokeWidth={3} />
+                          </button>
+                      </div>
+                  </div>
+              </div>
+            )}
 
             <div className="space-y-3 pb-20 lg:pb-0">
                 {activeListItems.length === 0 && (
@@ -398,8 +411,8 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                             )}
 
                             <div className="flex items-start gap-3 mb-2">
-                                <div className={`flex-shrink-0 pt-0.5 ${!isViewAllMode ? 'cursor-pointer' : 'cursor-default'}`} onMouseDown={(e) => {
-                                    if (isViewAllMode && !isGroupTask) return;
+                                <div className={`flex-shrink-0 pt-0.5 ${!isReadOnly && !isViewAllMode ? 'cursor-pointer' : 'cursor-default'}`} onMouseDown={(e) => {
+                                    if (isReadOnly || (isViewAllMode && !isGroupTask)) return;
                                     if (!isGroupTask) {
                                         e.stopPropagation();
                                         onToggle(currentList, item.id); 
@@ -468,8 +481,12 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                                 return (
                                                     <button 
                                                         key={m.id}
-                                                        onMouseDown={(e) => { e.stopPropagation(); onToggle(currentList, item.id, m.name); }}
-                                                        className={`text-[10px] pl-1.5 pr-2.5 py-1 rounded-full font-bold transition-colors border-2 flex items-center gap-1.5 ${isDone ? 'bg-sage text-white border-sage' : 'bg-white text-gray-500 border-beige-dark hover:bg-gray-50'}`}
+                                                        disabled={isReadOnly}
+                                                        onMouseDown={(e) => {
+                                                          e.stopPropagation();
+                                                          if (!isReadOnly) onToggle(currentList, item.id, m.name);
+                                                        }}
+                                                        className={`text-[10px] pl-1.5 pr-2.5 py-1 rounded-full font-bold transition-colors border-2 flex items-center gap-1.5 ${isDone ? 'bg-sage text-white border-sage' : 'bg-white text-gray-500 border-beige-dark hover:bg-gray-50'} disabled:cursor-default disabled:hover:bg-white`}
                                                     >
                                                         <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
                                                           <Avatar id={m.avatar} seed={m.name} size={24} />
@@ -483,7 +500,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                     )}
                                 </div>
 
-                                {editingId !== item.id && (
+                                {!isReadOnly && editingId !== item.id && (
                                     <div className="flex gap-1 ml-2 relative z-10 flex-col sm:flex-row">
                                         {deletingId === item.id ? (
                                             <div className="flex items-center gap-1 animate-scale-in">
@@ -537,19 +554,21 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                                                         {author?.name} • {new Date(c.createdAt).toLocaleDateString([], {month:'numeric', day:'numeric'})}
                                                                     </div>
                                                                     
-                                                                    <div className="flex items-center gap-1.5">
-                                                                        {isDeleting ? (
-                                                                            <div className="flex items-center gap-1 animate-scale-in">
-                                                                                <button onClick={() => confirmDeleteComment(item)} className="bg-red-500 text-white text-[9px] px-2 py-0.5 rounded-full font-bold hover:bg-red-600 shadow-sm">確定?</button>
-                                                                                <button onClick={() => setDeletingComment(null)} className="text-gray-300 hover:text-gray-500"><X size={12}/></button>
-                                                                            </div>
-                                                                        ) : (
-                                                                            <div className="flex gap-1.5 opacity-100 lg:opacity-0 lg:group-hover/comment:opacity-100 transition-opacity">
-                                                                                <button onClick={() => startEditComment(item.id, c)} className="text-gray-300 hover:text-sage transition-colors"><PenTool size={10}/></button>
-                                                                                <button onClick={() => promptDeleteComment(item.id, c.id)} className="text-gray-300 hover:text-red-400 transition-colors"><Trash2 size={10}/></button>
-                                                                            </div>
-                                                                        )}
-                                                                    </div>
+                                                                    {!isReadOnly && (
+                                                                      <div className="flex items-center gap-1.5">
+                                                                          {isDeleting ? (
+                                                                              <div className="flex items-center gap-1 animate-scale-in">
+                                                                                  <button onClick={() => confirmDeleteComment(item)} className="bg-red-500 text-white text-[9px] px-2 py-0.5 rounded-full font-bold hover:bg-red-600 shadow-sm">確定?</button>
+                                                                                  <button onClick={() => setDeletingComment(null)} className="text-gray-300 hover:text-gray-500"><X size={12}/></button>
+                                                                              </div>
+                                                                          ) : (
+                                                                              <div className="flex gap-1.5 opacity-100 lg:opacity-0 lg:group-hover/comment:opacity-100 transition-opacity">
+                                                                                  <button onClick={() => startEditComment(item.id, c)} className="text-gray-300 hover:text-sage transition-colors"><PenTool size={10}/></button>
+                                                                                  <button onClick={() => promptDeleteComment(item.id, c.id)} className="text-gray-300 hover:text-red-400 transition-colors"><Trash2 size={10}/></button>
+                                                                              </div>
+                                                                          )}
+                                                                      </div>
+                                                                    )}
                                                                 </div>
                                                             </>
                                                         )}
@@ -560,48 +579,52 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                     </div>
                                 )}
 
-                                {/* Member Selector (Scrollable) */}
-                                <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 mb-2 items-center" onMouseDown={e => e.stopPropagation()}>
-                                    {members.map(m => {
-                                        const isSelected = (commentAuthors[item.id] || members[0]?.id) === m.id;
-                                        return (
-                                            <button
-                                                key={m.id}
-                                                onClick={(e) => { e.stopPropagation(); selectCommentAuthor(item.id, m.id); }}
-                                                className={`flex-shrink-0 flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full border-2 transition-all ${isSelected ? 'bg-sage text-white border-sage shadow-sm' : 'bg-white text-gray-500 border-beige-dark hover:bg-gray-50'}`}
-                                            >
-                                                <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
-                                                  <Avatar id={m.avatar} seed={m.name} size={24} />
-                                                </span>
-                                                <span className="text-xs font-bold">{m.name}</span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
+                                {!isReadOnly && (
+                                  <>
+                                    {/* Member Selector (Scrollable) */}
+                                    <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2 mb-2 items-center" onMouseDown={e => e.stopPropagation()}>
+                                        {members.map(m => {
+                                            const isSelected = (commentAuthors[item.id] || members[0]?.id) === m.id;
+                                            return (
+                                                <button
+                                                    key={m.id}
+                                                    onClick={(e) => { e.stopPropagation(); selectCommentAuthor(item.id, m.id); }}
+                                                    className={`flex-shrink-0 flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full border-2 transition-all ${isSelected ? 'bg-sage text-white border-sage shadow-sm' : 'bg-white text-gray-500 border-beige-dark hover:bg-gray-50'}`}
+                                                >
+                                                    <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
+                                                      <Avatar id={m.avatar} seed={m.name} size={24} />
+                                                    </span>
+                                                    <span className="text-xs font-bold">{m.name}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
 
-                                {/* Input Field */}
-                                <div className="relative">
-                                    <AutoWrapInput 
-                                        value={currentDraft}
-                                        onChange={e => handleInlineCommentChange(item.id, e.target.value)}
-                                        onKeyDown={e => {
-                                            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                                                submitInlineComment(e as any, item);
-                                            }
-                                        }}
-                                        placeholder={`用 ${currentAuthor?.name} 的身份留言...`}
-                                        className="w-full bg-gray-50 text-cocoa rounded-xl px-3 py-2 outline-none border border-beige-dark/50 font-bold text-xs placeholder-gray-300 focus:border-sage focus:bg-white transition-colors pr-9"
-                                        onClick={e => e.stopPropagation()}
-                                    />
-                                    {currentDraft.trim() && (
-                                        <button 
-                                            onClick={(e) => submitInlineComment(e, item)} 
-                                            className="absolute right-1.5 top-1/2 -translate-y-1/2 text-sage hover:text-sage-dark p-1"
-                                        >
-                                            <Send size={14}/>
-                                        </button>
-                                    )}
-                                </div>
+                                    {/* Input Field */}
+                                    <div className="relative">
+                                        <AutoWrapInput 
+                                            value={currentDraft}
+                                            onChange={e => handleInlineCommentChange(item.id, e.target.value)}
+                                            onKeyDown={e => {
+                                                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                                    submitInlineComment(e as any, item);
+                                                }
+                                            }}
+                                            placeholder={`用 ${currentAuthor?.name} 的身份留言...`}
+                                            className="w-full bg-gray-50 text-cocoa rounded-xl px-3 py-2 outline-none border border-beige-dark/50 font-bold text-xs placeholder-gray-300 focus:border-sage focus:bg-white transition-colors pr-9"
+                                            onClick={e => e.stopPropagation()}
+                                        />
+                                        {currentDraft.trim() && (
+                                            <button 
+                                                onClick={(e) => submitInlineComment(e, item)} 
+                                                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-sage hover:text-sage-dark p-1"
+                                            >
+                                                <Send size={14}/>
+                                            </button>
+                                        )}
+                                    </div>
+                                  </>
+                                )}
                             </div>
                         </div>
                     );

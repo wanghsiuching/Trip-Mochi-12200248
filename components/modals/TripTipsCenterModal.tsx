@@ -19,6 +19,7 @@ interface TripTipsCenterModalProps {
   onUpdateDayTip: (date: string, title: string, tip: string, photos: string[]) => void;
   onOpenLightbox?: (images: string[], index: number) => void;
   initialTab?: 'daily' | 'general' | 'photos';
+  isReadOnly?: boolean;
 }
 
 const CATEGORIES = [
@@ -38,7 +39,8 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
   onUpdateTripTips,
   onUpdateDayTip,
   onOpenLightbox,
-  initialTab = 'daily'
+  initialTab = 'daily',
+  isReadOnly = false
 }) => {
   const [activeTab, setActiveTab] = useState<'daily' | 'general' | 'photos'>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
@@ -157,6 +159,7 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
 
   // Open Editor for General Tip
   const openNewGeneralTip = () => {
+    if (isReadOnly) return;
     setEditingTipId(null);
     setTipTitle('');
     setTipContent('');
@@ -167,6 +170,7 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
 
   // Open Editor for existing General Tip
   const openEditGeneralTip = (tip: TripTipItem) => {
+    if (isReadOnly) return;
     setEditingTipId(tip.id);
     setTipTitle(tip.title || '');
     setTipContent(tip.content || '');
@@ -176,6 +180,7 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
   };
 
   const handleSaveEditor = () => {
+    if (isReadOnly) return;
     if (!tipTitle.trim() && !tipContent.trim() && tipPhotos.length === 0) {
       alert('請至少填寫標題、說明或上傳一張相片');
       return;
@@ -206,6 +211,7 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
 
   const handleDeleteGeneralTip = (tip: TripTipItem, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (isReadOnly) return;
     setTipToDelete(tip);
   };
 
@@ -271,14 +277,16 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-shrink-0">
-            <button
-              type="button"
-              onClick={openNewGeneralTip}
-              className="hidden sm:inline-flex px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-black text-xs items-center gap-1.5 shadow-hard-sm border-2 border-amber-600 active:translate-y-0.5 active:shadow-none transition-all cursor-pointer"
-            >
-              <Plus size={14} strokeWidth={3} />
-              <span>新增須知</span>
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={openNewGeneralTip}
+                className="hidden sm:inline-flex px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-black text-xs items-center gap-1.5 shadow-hard-sm border-2 border-amber-600 active:translate-y-0.5 active:shadow-none transition-all cursor-pointer"
+              >
+                <Plus size={14} strokeWidth={3} />
+                <span>新增須知</span>
+              </button>
+            )}
             <button 
               type="button"
               onClick={onClose} 
@@ -419,7 +427,7 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
                           </div>
                         )}
                         <span className="text-[11px] font-black text-amber-800 bg-amber-100/90 group-hover:bg-amber-200/90 px-2.5 py-0.5 rounded-lg border border-amber-300 flex items-center gap-1 flex-shrink-0 transition-colors">
-                          <Edit3 size={11} /> 編輯
+                          {isReadOnly ? <><Eye size={11} /> 檢視</> : <><Edit3 size={11} /> 編輯</>}
                         </span>
                       </div>
 
@@ -450,6 +458,10 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
                         </div>
                       )}
                     </div>
+                  ) : isReadOnly ? (
+                    <div className="bg-[#FAF8F2] border border-dashed border-beige-dark rounded-xl p-3 text-[11px] sm:text-xs font-bold text-gray-400">
+                      尚未新增當日提醒
+                    </div>
                   ) : (
                     <div 
                       onClick={() => openEditDayTip(d.date)}
@@ -475,13 +487,15 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
                 <span className="text-xs font-bold text-gray-500">
                   不限特定日期的全旅程重要提醒（退稅、電壓、通票規則等）
                 </span>
-                <button
-                  type="button"
-                  onClick={openNewGeneralTip}
-                  className="sm:hidden px-2.5 py-1 bg-amber-500 text-white rounded-lg text-[11px] font-black flex items-center gap-1"
-                >
-                  <Plus size={12} /> 新增
-                </button>
+                {!isReadOnly && (
+                  <button
+                    type="button"
+                    onClick={openNewGeneralTip}
+                    className="sm:hidden px-2.5 py-1 bg-amber-500 text-white rounded-lg text-[11px] font-black flex items-center gap-1"
+                  >
+                    <Plus size={12} /> 新增
+                  </button>
+                )}
               </div>
 
               {filteredGeneralTips.length > 0 ? (
@@ -502,24 +516,26 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
                             {tip.title}
                           </h4>
                         </div>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openEditGeneralTip(tip)}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-amber-700 hover:bg-amber-50"
-                            title="編輯"
-                          >
-                            <Edit3 size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => handleDeleteGeneralTip(tip, e)}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors cursor-pointer"
-                            title="刪除此須知"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
+                        {!isReadOnly && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditGeneralTip(tip)}
+                              className="p-1.5 rounded-lg text-gray-400 hover:text-amber-700 hover:bg-amber-50"
+                              title="編輯"
+                            >
+                              <Edit3 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleDeleteGeneralTip(tip, e)}
+                              className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors cursor-pointer"
+                              title="刪除此須知"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       {tip.content && (
@@ -555,15 +571,21 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
                   </div>
                   <div>
                     <p className="font-black text-sm text-cocoa">尚無全旅程通用須知</p>
-                    <p className="text-xs text-gray-400 mt-0.5">點擊下方按鈕新增瑞士插頭規格、退稅門檻或緊急連絡資訊</p>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      {isReadOnly
+                        ? '目前處於唯讀模式，僅供瀏覽既有提醒內容'
+                        : '點擊下方按鈕新增瑞士插頭規格、退稅門檻或緊急連絡資訊'}
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={openNewGeneralTip}
-                    className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-black text-xs inline-flex items-center gap-1.5 shadow-hard-sm"
-                  >
-                    <Plus size={14} /> 新增第一則通用須知
-                  </button>
+                  {!isReadOnly && (
+                    <button
+                      type="button"
+                      onClick={openNewGeneralTip}
+                      className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-black text-xs inline-flex items-center gap-1.5 shadow-hard-sm"
+                    >
+                      <Plus size={14} /> 新增第一則通用須知
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -646,6 +668,7 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
           setActiveTab('daily');
         }}
         onOpenLightbox={onOpenLightbox}
+        isReadOnly={isReadOnly}
         zIndex="z-[85]"
       />
 

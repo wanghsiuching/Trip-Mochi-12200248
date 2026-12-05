@@ -14,6 +14,7 @@ import { bookingFlightToTransport } from './transport/adapters';
 import { Lightbox } from './Lightbox';
 import { AutoWrapInput } from './AutoWrapInput';
 import { Avatar } from '../src/avatar/Avatar';
+import { formatTripErrorMessage } from '../src/utils/tripLimits';
 
 interface BookingsViewProps {
   tripId?: string;
@@ -36,6 +37,7 @@ interface BookingsViewProps {
   onAddTicket: (ticket: BookingTicket) => Promise<void> | void;
   onUpdateTicket: (ticket: BookingTicket) => Promise<void> | void;
   onDeleteTicket: (id: number) => Promise<void> | void;
+  isReadOnly?: boolean;
 }
 
 export const BookingsView: React.FC<BookingsViewProps> = ({ 
@@ -43,7 +45,8 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
     flights, accommodations, carRentals, tickets, currencies, members,
     onAddFlight, onUpdateFlight, onDeleteFlight, 
     onUpdateAccommodation, onDeleteAccommodation, onAddAccommodation, 
-    onAddCar, onUpdateCar, onDeleteCar, onAddTicket, onUpdateTicket, onDeleteTicket 
+    onAddCar, onUpdateCar, onDeleteCar, onAddTicket, onUpdateTicket, onDeleteTicket,
+    isReadOnly = false,
 }) => {
   const [subTab, setSubTab] = useState<'flight' | 'hotel' | 'car'>('flight');
 
@@ -164,6 +167,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   };
 
   const openFlightEdit = (flight?: BookingFlight) => {
+      if (isReadOnly) return;
       setIsUploadingPhoto(false);
       setIsSaving(false);
       setSaveError(null);
@@ -258,7 +262,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
           setShowFlightModal(false);
       } catch (err: any) {
           console.error('保存航班失敗:', err);
-          setSaveError(err?.message || '儲存失敗，若相片過多或檔案過大請嘗試減少張數後再試。');
+          setSaveError(formatTripErrorMessage(err, '儲存失敗，若相片過多或檔案過大請嘗試減少張數後再試。'));
       } finally {
           setIsSaving(false);
       }
@@ -274,7 +278,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
               setShowFlightModal(false);
           } catch (err: any) {
               console.error('刪除航班失敗:', err);
-              setSaveError(err?.message || '刪除失敗，請稍後再試。');
+              setSaveError(formatTripErrorMessage(err, '刪除失敗，請稍後再試。'));
           } finally {
               setIsSaving(false);
           }
@@ -306,6 +310,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   };
 
   const openAccEdit = (acc?: BookingAccommodation) => {
+      if (isReadOnly) return;
       setIsUploadingPhoto(false);
       setIsSaving(false);
       setSaveError(null);
@@ -379,7 +384,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
           setShowAccModal(false);
       } catch (err: any) {
           console.error('保存住宿失敗:', err);
-          setSaveError(err?.message || '儲存失敗，若相片過多或檔案過大請嘗試減少張數後再試。');
+          setSaveError(formatTripErrorMessage(err, '儲存失敗，若相片過多或檔案過大請嘗試減少張數後再試。'));
       } finally {
           setIsSaving(false);
       }
@@ -432,6 +437,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
 
   // --- Car Logic ---
   const openCarEdit = (car?: BookingCarRental) => {
+      if (isReadOnly) return;
       setIsUploadingPhoto(false);
       setIsSaving(false);
       setSaveError(null);
@@ -474,7 +480,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
           setShowCarModal(false);
       } catch (err: any) {
           console.error('保存租車失敗:', err);
-          setSaveError(err?.message || '儲存失敗，若相片過多或檔案過大請嘗試減少張數後再試。');
+          setSaveError(formatTripErrorMessage(err, '儲存失敗，若相片過多或檔案過大請嘗試減少張數後再試。'));
       } finally {
           setIsSaving(false);
       }
@@ -490,7 +496,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
               setShowCarModal(false);
           } catch (err: any) {
               console.error('刪除租車失敗:', err);
-              setSaveError(err?.message || '刪除失敗，請稍後再試。');
+              setSaveError(formatTripErrorMessage(err, '刪除失敗，請稍後再試。'));
           } finally {
               setIsSaving(false);
           }
@@ -536,15 +542,17 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
         <div className="px-4 pb-20 lg:p-0 lg:pb-0 min-h-[50vh]">
             {subTab === 'flight' && (
                 <div className="space-y-4 animate-scale-in">
-                    <div className="mb-4">
-                        <button 
-                            type="button"
-                            onClick={() => openFlightEdit()} 
-                            className="w-full py-3 rounded-2xl border-2 border-dashed border-gray-300 text-gray-400 font-black hover:bg-white hover:border-sage transition-all flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                            <Plus size={16}/> 新增機票
-                        </button>
-                    </div>
+                    {!isReadOnly && (
+                      <div className="mb-4">
+                          <button 
+                              type="button"
+                              onClick={() => openFlightEdit()} 
+                              className="w-full py-3 rounded-2xl border-2 border-dashed border-gray-300 text-gray-400 font-black hover:bg-white hover:border-sage transition-all flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                              <Plus size={16}/> 新增機票
+                          </button>
+                      </div>
+                    )}
 
                     {flights.length > 0 && (
                         <div className="space-y-4">
@@ -557,8 +565,8 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                                 key={item.id}
                                                 item={item}
                                                 defaultExpanded={false}
-                                                onEdit={() => openFlightEdit(flight)}
-                                                onDelete={() => onDeleteFlight(Number(flight.id))}
+                                                onEdit={isReadOnly ? undefined : () => openFlightEdit(flight)}
+                                                onDelete={isReadOnly ? undefined : () => onDeleteFlight(Number(flight.id))}
                                                 onOpenLightbox={openLightbox}
                                             />
                                         ))}
@@ -574,7 +582,9 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                 <Plane size={32} />
                             </div>
                             <p className="text-cocoa font-black text-lg">尚未新增機票</p>
-                            <p className="text-xs text-gray-400 mt-1">點擊上方按鈕新增第一筆機票資料</p>
+                            {!isReadOnly && (
+                              <p className="text-xs text-gray-400 mt-1">點擊上方按鈕新增第一筆機票資料</p>
+                            )}
                         </div>
                     )}
                 </div>
@@ -583,11 +593,13 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
             {/* Accommodation Tab */}
             {subTab === 'hotel' && (
                 <div className="animate-scale-in">
-                    <div className="mb-4">
-                        <button onClick={() => openAccEdit()} className="w-full py-3 rounded-2xl border-2 border-dashed border-gray-300 text-gray-400 font-black hover:bg-white hover:border-sage transition-all flex items-center justify-center gap-2 cursor-pointer">
-                            <Plus size={16}/> 新增住宿
-                        </button>
-                    </div>
+                    {!isReadOnly && (
+                      <div className="mb-4">
+                          <button onClick={() => openAccEdit()} className="w-full py-3 rounded-2xl border-2 border-dashed border-gray-300 text-gray-400 font-black hover:bg-white hover:border-sage transition-all flex items-center justify-center gap-2 cursor-pointer">
+                              <Plus size={16}/> 新增住宿
+                          </button>
+                      </div>
+                    )}
 
                     {accommodations.length === 0 ? (
                         <div className="text-center py-16 bg-white rounded-[2.5rem] border-2 border-dashed border-gray-300">
@@ -612,8 +624,8 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                         return (
                         <div 
                             key={acc.id} 
-                            onClick={() => openAccEdit(acc)} 
-                            className="bg-white rounded-[2rem] shadow-sm hover:shadow-md border-2 border-beige-dark flex flex-col transition-all cursor-pointer group active:scale-[0.995] relative overflow-hidden"
+                            onClick={isReadOnly ? undefined : () => openAccEdit(acc)} 
+                            className={`bg-white rounded-[2rem] shadow-sm border-2 border-beige-dark flex flex-col transition-all relative overflow-hidden ${isReadOnly ? '' : 'hover:shadow-md cursor-pointer group active:scale-[0.995]'}`}
                         >
                             {/* 頂部封面橫幅 */}
                             {accPlacement === 'top' && renderBookingPhotoBanner(accImages, acc.name || '住宿相片', accOffsetY, 'top')}
@@ -706,7 +718,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                         <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-gray-50/80 border border-gray-200 text-xs font-bold text-gray-400">
                                             <div className="flex items-center gap-2 flex-1 min-w-0">
                                                 <MapPin size={14} className="text-gray-400 flex-shrink-0"/>
-                                                <span className="break-words italic">尚未設定地址 (點擊卡片編輯)</span>
+                                                <span className="break-words italic">{isReadOnly ? '尚未設定地址' : '尚未設定地址 (點擊卡片編輯)'}</span>
                                             </div>
                                         </div>
                                     )}
@@ -759,14 +771,16 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
             {/* Car Rental Tab */}
             {subTab === 'car' && (
                <div className="animate-scale-in">
-                   <div className="mb-4">
-                        <button 
-                            onClick={() => openCarEdit()}
-                            className="w-full py-3 rounded-2xl border-2 border-dashed border-gray-300 text-gray-400 font-black hover:bg-white hover:border-sage transition-all flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                            <Plus size={16}/> 新增租車
-                        </button>
-                   </div>
+                   {!isReadOnly && (
+                     <div className="mb-4">
+                          <button 
+                              onClick={() => openCarEdit()}
+                              className="w-full py-3 rounded-2xl border-2 border-dashed border-gray-300 text-gray-400 font-black hover:bg-white hover:border-sage transition-all flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                              <Plus size={16}/> 新增租車
+                          </button>
+                     </div>
+                   )}
 
                    {carRentals.length === 0 && (
                        <div className="text-center py-24 bg-gray-50 rounded-3xl border-2 border-dashed border-gray-300 flex flex-col items-center justify-center">
@@ -797,9 +811,11 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                         <span className="bg-white text-blue-500 px-3 py-1 rounded-full text-xs font-black shadow-sm border border-blue-100">{car.platform || '租車'}</span>
                                         <div className="text-[10px] font-bold text-gray-400 mt-1 uppercase tracking-wider">{car.carModel}</div>
                                     </div>
-                                    <button onClick={() => openCarEdit(car)} className="w-8 h-8 rounded-full bg-white border-2 border-beige-dark text-gray-400 flex items-center justify-center hover:bg-blue-500 hover:border-blue-500 hover:text-white transition-all shadow-sm flex-shrink-0 cursor-pointer" title="編輯租車">
-                                        <PenTool size={14}/>
-                                    </button>
+                                    {!isReadOnly && (
+                                      <button onClick={() => openCarEdit(car)} className="w-8 h-8 rounded-full bg-white border-2 border-beige-dark text-gray-400 flex items-center justify-center hover:bg-blue-500 hover:border-blue-500 hover:text-white transition-all shadow-sm flex-shrink-0 cursor-pointer" title="編輯租車">
+                                          <PenTool size={14}/>
+                                      </button>
+                                    )}
                                 </div>
                             </div>
 

@@ -1,4 +1,4 @@
-import type { Journal, PocketItem, ScheduleItem } from '../../types';
+import type { Journal, PocketItem, ScheduleItem, TripLimits } from '../../types';
 
 export interface DuplicateTripSubcollections {
   scheduleItems: Array<{ docId?: string; data: ScheduleItem }>;
@@ -180,6 +180,11 @@ export function mergeBookingCollectionsForDuplicate(
   return Array.from(map.values());
 }
 
+export interface DuplicateTripOwnership {
+  ownerUid?: string;
+  limits?: TripLimits;
+}
+
 /**
  * 建構行程副本的主文件與所有子集合寫入項目（合併舊版根陣列 + 子集合，避免副本遺失試算與明細）
  */
@@ -194,7 +199,8 @@ export function buildDuplicateTripPayload(
     flights: [],
     accommodations: [],
     carRentals: [],
-  }
+  },
+  ownership?: DuplicateTripOwnership
 ): {
   rootDoc: Record<string, any>;
   writes: SubcollectionWriteOp[];
@@ -258,11 +264,23 @@ export function buildDuplicateTripPayload(
   ];
 
   const baseRoot = cloneDeepPlain(originalData);
+  delete baseRoot.ownerUid;
+  delete baseRoot.memberUids;
+  delete baseRoot.memberCount;
+  delete baseRoot.limits;
+  delete baseRoot.claimedAt;
+  delete baseRoot.claimedFromLegacy;
+
+  const dayCount = Array.isArray(baseRoot.tripDays) && baseRoot.tripDays.length > 0
+    ? baseRoot.tripDays.length
+    : 1;
+
   const rootDoc: Record<string, any> = {
     ...baseRoot,
     id: newCode,
     name: `${originalData.name || '未命名行程'} (副本)`,
     createdAt,
+    dayCount,
     scheduleItems: [],
     pocketItems: [],
     journals: [],
@@ -270,6 +288,15 @@ export function buildDuplicateTripPayload(
     accommodations: [],
     carRentals: [],
   };
+
+  if (ownership?.ownerUid) {
+    rootDoc.ownerUid = ownership.ownerUid;
+    rootDoc.memberUids = [ownership.ownerUid];
+    rootDoc.memberCount = 1;
+  }
+  if (ownership?.limits) {
+    rootDoc.limits = ownership.limits;
+  }
 
   return { rootDoc, writes };
 }
