@@ -609,3 +609,27 @@ export const ROUTE_TRANSPORT_CONFIG: Record<RouteTransportType, TransportTypeMet
   OTHER: { type: 'OTHER', label: '其他', emoji: '📍', googleMode: 'walking' },
 };
 
+export type UserStatus = 'pending' | 'active' | 'disabled';
+export type AuthProviderType = 'google' | 'password';
+
+export interface UserProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  status: UserStatus;
+  tripQuota: number;
+  tripsCreated: number;
+  provider: AuthProviderType;
+  note?: string;
+  createdAt?: unknown;
+}
+
+export interface AppConfig {
+  defaultMaxDays: number;
+  defaultMaxMembers: number;
+  defaultValidDays: number;
+  defaultTripQuota: number;
+  allowSignup: boolean;
+}
+
+

@@ -14,6 +14,7 @@ import { ToggleSwitch, DeleteItemConfirmModal } from './modals';
 import { DatePickerField, TimePickerField, DateTimePickerField } from './TimePickerComponents';
 import { AutoWrapInput } from './AutoWrapInput';
 import { Avatar } from '../src/avatar/Avatar';
+import { computeExpenseSplit, formatExpenseAmount, formatFeeAmount } from '../src/utils/expenseSplit';
 import { ExpenseDistributionChart, detectExpenseCategory, ExpenseCategoryKey } from './ExpenseDistributionChart';
 import { uploadOrCompressImage, calculateImageBudget, balanceImagesForDocument } from '../utils/imageService';
 import { Lightbox } from './Lightbox';
@@ -133,16 +134,26 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   // Helpers
   /* Explicitly cast result to number to avoid TS errors in arithmetic operations */
   const calculateTotalWithFee = (amount: number, hasFee: boolean, feePct: number): number => {
-      if (!hasFee) return amount;
-      return amount + (amount * (feePct / 100));
+      return computeExpenseSplit({
+        amount,
+        currency: 'TWD',
+        exchangeRate: 1,
+        hasServiceFee: hasFee,
+        serviceFeePercentage: feePct,
+        participantCount: 1,
+      }).totalWithFee;
   };
 
   /* Ensure return type is strictly number */
   const calculateTWD = (amount: number, currency: string, hasFee: boolean = false, feePct: number = 0): number => {
-      const totalAmount = calculateTotalWithFee(amount, hasFee, feePct);
-      if (currency === 'TWD') return totalAmount;
-      const rate = getExchangeRate(currency);
-      return Math.round(totalAmount * rate);
+      return computeExpenseSplit({
+        amount,
+        currency,
+        exchangeRate: getExchangeRate(currency),
+        hasServiceFee: hasFee,
+        serviceFeePercentage: feePct,
+        participantCount: 1,
+      }).totalTWD;
   };
 
   // Filter Expenses by Category
@@ -483,6 +494,97 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       );
   };
 
+  const renderFormSplitSummaryCard = (
+    rawAmount: number | string,
+    currency: string,
+    hasServiceFee: boolean,
+    rawFeePct: number | string,
+    participantCount: number
+  ) => {
+    const amountNum = Number(rawAmount) || 0;
+    const hasAmountInput = String(rawAmount ?? '').trim() !== '' && amountNum > 0;
+    const split = computeExpenseSplit({
+      amount: amountNum,
+      currency: currency || 'TWD',
+      exchangeRate: getExchangeRate(currency || 'TWD'),
+      hasServiceFee,
+      serviceFeePercentage: Number(rawFeePct) || 0,
+      participantCount,
+    });
+
+    return (
+      <div
+        aria-live="polite"
+        className="bg-[#2D5037] text-white p-4 rounded-2xl shadow-sm space-y-2 border border-[#23402B]"
+      >
+        <div className="flex justify-between items-center text-xs font-bold text-white/85">
+          <span>總價</span>
+          <span className="font-sans tabular-nums font-black text-white">
+            {hasAmountInput ? `${currency} ${formatExpenseAmount(split.baseAmount, 6)}` : '—'}
+          </span>
+        </div>
+
+        {split.feeEnabled && (
+          <div className="flex justify-between items-center text-xs font-bold text-white/85">
+            <span>＋ 手續費 {split.feePercentage}%</span>
+            <span className="font-sans tabular-nums font-black text-white">
+              {hasAmountInput ? `${currency} ${formatFeeAmount(split.feeAmount)}` : '—'}
+            </span>
+          </div>
+        )}
+
+        <div className="flex justify-between items-center text-xs font-bold text-white/85">
+          <span>{split.feeEnabled ? '合計 (含手續費)' : '合計'}</span>
+          <span className="font-sans tabular-nums font-black text-white">
+            {hasAmountInput ? (
+              <>
+                {currency} {formatExpenseAmount(split.totalWithFee)}
+                {currency !== 'TWD' && (
+                  <span className="text-emerald-100/80 font-bold ml-1.5">
+                    (≈ NT$ {Math.round(split.totalTWD).toLocaleString('en-US')})
+                  </span>
+                )}
+              </>
+            ) : (
+              '—'
+            )}
+          </span>
+        </div>
+
+        <div className="flex justify-between items-center text-xs font-bold text-white/85">
+          <span>÷ 人數</span>
+          <span className="font-sans tabular-nums font-black text-white">
+            {split.participantCount} 人
+          </span>
+        </div>
+
+        <div className="pt-2.5 mt-1 border-t border-white/20">
+          <div className="flex justify-between items-baseline gap-2">
+            <span className="text-sm font-black text-white">每人應付</span>
+            <span className="text-2xl font-black text-white font-sans tabular-nums tracking-tight">
+              {hasAmountInput && split.perPersonOrig !== null
+                ? currency === 'TWD'
+                  ? `NT$ ${(split.perPersonTWD ?? 0).toLocaleString('en-US')}`
+                  : `${currency} ${formatExpenseAmount(split.perPersonOrig)}`
+                : '—'}
+            </span>
+          </div>
+          <p className="text-[11px] font-bold text-emerald-100/90 mt-1 text-right font-sans tabular-nums">
+            {hasAmountInput && split.perPersonOrig !== null
+              ? currency !== 'TWD'
+                ? `≈ NT$ ${(split.perPersonTWD ?? 0).toLocaleString('en-US')} · ${split.feeEnabled ? '已含手續費' : '未加計手續費'}`
+                : split.feeEnabled
+                  ? '已含手續費'
+                  : '未加計手續費'
+              : split.participantCount === 0 && hasAmountInput
+                ? '請至少選 1 人'
+                : '輸入金額後自動計算'}
+          </p>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="w-full mx-auto lg:p-0 pb-48 lg:pb-0" ref={listContainerRef}>
        {/* Mode Switcher */}
@@ -583,10 +685,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                             <AutoWrapInput value={form.title} onChange={e => setForm({...form, title: e.target.value})} className="w-full bg-transparent text-cocoa outline-none font-bold" placeholder="例如：藥妝店購物"/>
                         </div>
 
-                        <div className="bg-gray-50 p-3 rounded-xl border border-dashed border-beige-dark flex justify-between items-center">
-                            <span className="text-xs font-bold text-gray-400">概算總額 (含手續費)</span>
-                            <span className="text-sm font-black text-sage">TWD {calculateTWD(Number(form.amount)||0, form.currency, form.hasServiceFee, Number(form.serviceFeePercentage)||0).toLocaleString()}</span>
-                        </div>
+                        {renderFormSplitSummaryCard(
+                            form.amount,
+                            form.currency,
+                            form.hasServiceFee,
+                            form.serviceFeePercentage,
+                            form.involvedMembers.length
+                        )}
 
                         <div>
                             <label className="text-[10px] text-gray-400 block mb-2 font-bold ml-1 flex items-center gap-1"><User size={12}/> 付款人 (誰墊付?)</label>
@@ -696,7 +801,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 <div className="bg-sage text-white p-6 rounded-[2rem] shadow-hard-sm relative overflow-hidden border-2 border-sage-dark mb-6">
                     <div className="absolute -right-6 -top-6 w-32 h-32 bg-white rounded-full opacity-10 blur-2xl"></div>
                     <p className="opacity-80 text-xs mb-1 font-bold">{filter === 'all' ? '分帳總支出' : filter + ' 的分帳相關'} (TWD)</p>
-                    <h2 className="text-4xl font-black tracking-tight truncate font-mono">NT$ {totalGeneralTWD.toLocaleString()}</h2>
+                    <h2 className="text-4xl font-black tracking-tight truncate font-mono">NT$ {Math.round(totalGeneralTWD).toLocaleString()}</h2>
                 </div>
 
                 <div className="space-y-6">
@@ -708,8 +813,14 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                             <div className="space-y-4">
                                 {groupedGeneralExpenses[date].map(exp => {
                                     const isPayer = filter !== 'all' && exp.payer === filter;
-                                    const finalAmountTWD = calculateTWD(exp.amount, exp.currency, exp.hasServiceFee || false, exp.serviceFeePercentage || 0);
-                                    const splitAmountTWD = finalAmountTWD / (exp.involvedMembers?.length || 1);
+                                    const split = computeExpenseSplit({
+                                        amount: Number(exp.amount) || 0,
+                                        currency: exp.currency || 'TWD',
+                                        exchangeRate: getExchangeRate(exp.currency || 'TWD'),
+                                        hasServiceFee: Boolean(exp.hasServiceFee),
+                                        serviceFeePercentage: Number(exp.serviceFeePercentage) || 0,
+                                        participantCount: exp.involvedMembers?.length || 1,
+                                    });
                                     const payerMember = members.find(m => m.name === exp.payer);
                                     const categoryKey = detectExpenseCategory(exp);
                                     const categoryOpt = CATEGORY_OPTIONS.find(c => c.key === categoryKey) || CATEGORY_OPTIONS[4];
@@ -731,7 +842,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                 <Edit3 size={16} />
                                             </button>
 
-                                            <div className="flex items-center gap-4 mb-4">
+                                            <div className="flex items-center gap-3.5 mb-3.5 pr-10">
                                                 <div aria-hidden="true" className="w-12 h-12 rounded-full bg-beige border-2 border-beige-dark flex-shrink-0 flex items-center justify-center relative overflow-hidden shadow-inner">
                                                     <Avatar
                                                       id={payerMember?.avatar}
@@ -753,22 +864,78 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                         <span className="flex items-center gap-1"><Clock size={12}/>{exp.time}</span>
                                                     </div>
                                                 </div>
-                                                <div className="text-right flex-shrink-0 pr-8 lg:pr-0">
-                                                    <div className="font-black text-cocoa font-mono text-xl">{exp.currency} {exp.amount.toLocaleString()}</div>
-                                                    <div className="text-[10px] font-bold text-gray-400">≈ NT$ {finalAmountTWD.toLocaleString()}</div>
+                                            </div>
+
+                                            {/* 住宿卡片風格：總價 / 手續費 / 合計 / 每人應付大字 */}
+                                            <div className="bg-[#F6F3EB]/85 rounded-2xl border border-[#E8E0D1] p-3.5 mb-4 space-y-1.5">
+                                                <div className="flex justify-between items-center text-xs font-bold text-gray-500">
+                                                    <span>總價</span>
+                                                    <span className="font-sans tabular-nums font-black text-cocoa">
+                                                        {exp.currency} {formatExpenseAmount(split.baseAmount)}
+                                                        {!split.feeEnabled && exp.currency !== 'TWD' && (
+                                                            <span className="text-[11px] font-bold text-gray-400 ml-1.5">
+                                                                (≈ NT$ {Math.round(split.totalTWD).toLocaleString('en-US')})
+                                                            </span>
+                                                        )}
+                                                    </span>
+                                                </div>
+
+                                                {split.feeEnabled && (
+                                                    <>
+                                                        <div className="flex justify-between items-center text-xs font-bold text-gray-500">
+                                                            <span>＋ 手續費 {split.feePercentage}%</span>
+                                                            <span className="font-sans tabular-nums font-black text-cocoa">
+                                                                {exp.currency} {formatFeeAmount(split.feeAmount)}
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex justify-between items-center text-xs font-bold text-gray-500">
+                                                            <span>合計 (含手續費)</span>
+                                                            <span className="font-sans tabular-nums font-black text-cocoa">
+                                                                {exp.currency} {formatExpenseAmount(split.totalWithFee)}
+                                                                {exp.currency !== 'TWD' && (
+                                                                    <span className="text-[11px] font-bold text-gray-400 ml-1.5">
+                                                                        (≈ NT$ {Math.round(split.totalTWD).toLocaleString('en-US')})
+                                                                    </span>
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                    </>
+                                                )}
+
+                                                <div className="flex justify-between items-end gap-3 pt-2 border-t border-[#E8E0D1]">
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <span className="text-xs sm:text-sm font-black text-cocoa">每人應付</span>
+                                                        <span className="text-[11px] font-bold text-gray-400 font-sans tabular-nums">
+                                                            ({split.participantCount} 人分攤)
+                                                        </span>
+                                                        {split.feeEnabled && (
+                                                            <span className="text-[10px] font-black text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded-md">
+                                                                含手續費
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="text-right flex-shrink-0">
+                                                        <span className="text-2xl font-black text-[#2D5037] font-sans tabular-nums tracking-tight leading-none block">
+                                                            {exp.currency === 'TWD'
+                                                                ? `NT$ ${(split.perPersonTWD ?? 0).toLocaleString('en-US')}`
+                                                                : `${exp.currency} ${formatExpenseAmount(split.perPersonOrig ?? 0)}`}
+                                                        </span>
+                                                        {exp.currency !== 'TWD' && (
+                                                            <span className="text-[11px] font-bold text-sage font-sans tabular-nums mt-1 block">
+                                                                ≈ NT$ {(split.perPersonTWD ?? 0).toLocaleString('en-US')}
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 </div>
                                             </div>
 
-                                            <div className="pt-4 border-t-2 border-dashed border-gray-100">
+                                            <div className="pt-3 border-t-2 border-dashed border-gray-100">
                                                 <div className="flex justify-between items-center mb-3 gap-2 flex-wrap">
-                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                        <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">分攤成員及繳費狀態</span>
-                                                        <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-cocoa bg-beige/70 pl-1.5 pr-2.5 py-0.5 rounded-lg border border-beige-dark">
-                                                            <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={payerMember?.avatar} seed={exp.payer} size={24} /></span>
-                                                            <span>付款人：{exp.payer}</span>
-                                                        </span>
-                                                    </div>
-                                                    <span className="text-sm sm:text-base font-black text-sage-dark bg-sage-light px-3 py-1 rounded-xl border border-sage/20 font-sans tabular-nums tracking-tight">每人 NT$ {Math.round(splitAmountTWD).toLocaleString()}</span>
+                                                    <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">分攤成員及繳費狀態</span>
+                                                    <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-cocoa bg-beige/70 pl-1.5 pr-2.5 py-0.5 rounded-lg border border-beige-dark">
+                                                        <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={payerMember?.avatar} seed={exp.payer} size={24} /></span>
+                                                        <span>付款人：{exp.payer}</span>
+                                                    </span>
                                                 </div>
                                                 <div className="flex flex-wrap gap-2 items-center">
                                                     {exp.involvedMembers?.map(mName => {
@@ -1014,7 +1181,11 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                <div className="flex items-center justify-between mt-2 mb-1 px-1">
                                    <ToggleSwitch 
                                        checked={editForm.hasServiceFee || false} 
-                                       onChange={(checked) => setEditForm({...editForm, hasServiceFee: checked})} 
+                                       onChange={(checked) => setEditForm({
+                                           ...editForm,
+                                           hasServiceFee: checked,
+                                           serviceFeePercentage: checked && !editForm.serviceFeePercentage ? '1.5' : editForm.serviceFeePercentage
+                                       })} 
                                        label="額外手續費/稅金" 
                                        colorClass="bg-blue-400" 
                                    />
@@ -1067,12 +1238,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                    />
                                </div>
 
-                               <div className="bg-gray-50 p-3 rounded-xl border border-dashed border-beige-dark flex justify-between items-center">
-                                   <span className="text-xs font-bold text-gray-400">概算總額 (含手續費)</span>
-                                   <span className="text-sm font-black text-sage">
-                                       TWD {calculateTWD(Number(editForm.amount)||0, editForm.currency, editForm.hasServiceFee || false, Number(editForm.serviceFeePercentage)||0).toLocaleString()}
-                                   </span>
-                               </div>
+                               {renderFormSplitSummaryCard(
+                                   editForm.amount,
+                                   editForm.currency,
+                                   Boolean(editForm.hasServiceFee),
+                                   editForm.serviceFeePercentage,
+                                   (editForm.involvedMembers || []).length
+                               )}
 
                                <div>
                                    <label className="text-[10px] text-gray-400 block mb-2 font-bold ml-1 flex items-center gap-1"><User size={12}/> 付款人 (誰墊付?)</label>

@@ -47,8 +47,20 @@ import {
 } from './hooks';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { useAuth } from './src/contexts/AuthContext';
+import { getInitials } from './src/services/userService';
+import {
+  AccountSettingsModal,
+  AuthErrorScreen,
+  AuthLoadingScreen,
+  DisabledOrClosedScreen,
+  LoginRegisterScreen,
+  PendingApprovalScreen,
+} from './src/components/auth/AuthScreens';
 
-export default function App() {
+function AuthenticatedApp() {
+  const { firebaseUser, userProfile, signOutUser } = useAuth();
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const pwaUpdate = usePWAUpdate();
   const [view, setView] = useState<ViewState>('landing');
   const [activeTab, setActiveTab] = useState<Tab>('schedule');
@@ -929,7 +941,17 @@ export default function App() {
     >
       <div className="mb-8 w-full flex justify-between items-end border-b-2 border-beige-dark pb-4 gap-3">
          <div className="text-left"><h1 className="text-2xl font-black text-cocoa tracking-tight">我的旅遊手帳</h1><p className="text-gray-400 font-bold text-xs mt-1">準備好出發了嗎？</p></div>
-         <PWAInstallButton />
+         <div className="flex items-center gap-2">
+           <PWAInstallButton />
+           <button
+             type="button"
+             onClick={() => setIsAccountModalOpen(true)}
+             aria-label="開啟帳號設定與我的 UID"
+             className="w-11 h-11 rounded-full bg-[#2D4A3A] text-white font-bold text-sm border-2 border-white shadow-sm flex items-center justify-center flex-shrink-0 hover:opacity-90 active:scale-95 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#2D4A3A] focus-visible:outline-offset-2"
+           >
+             {getInitials(userProfile?.displayName || firebaseUser?.displayName, userProfile?.email || firebaseUser?.email)}
+           </button>
+         </div>
       </div>
       <div className="w-full space-y-4 relative z-20 mb-8">
         <button onClick={() => setIsCreateModalOpen(true)} className="w-full bg-sage hover:bg-sage-dark text-white p-4 rounded-[2rem] shadow-hard-sage transition-all flex items-center justify-center gap-3 border-2 border-sage-dark group"><Plus size={24} strokeWidth={3} /><span className="font-bold text-lg tracking-widest">建立新行程</span></button>
@@ -962,6 +984,10 @@ export default function App() {
         isUpdating={pwaUpdate.isUpdating}
         onUpdate={pwaUpdate.applyUpdate}
         onDismiss={pwaUpdate.dismissUpdate}
+      />
+      <AccountSettingsModal
+        isOpen={isAccountModalOpen}
+        onClose={() => setIsAccountModalOpen(false)}
       />
     </div>
   );
@@ -1840,6 +1866,9 @@ export default function App() {
           onCheckAppUpdate={() => pwaUpdate.checkForUpdates(true)}
           hasAppUpdate={pwaUpdate.hasUpdate}
           onApplyAppUpdate={pwaUpdate.applyUpdate}
+          currentUserUid={userProfile?.uid || firebaseUser?.uid}
+          currentUserEmail={userProfile?.email || firebaseUser?.email || undefined}
+          onSignOut={signOutUser}
         />
         <ShareTripModal
           isOpen={isShareTripModalOpen}
@@ -1967,3 +1996,29 @@ export default function App() {
     </div>
   );
 }
+
+export default function App() {
+  const { authGateState } = useAuth();
+
+  if (authGateState === 'loading') {
+    return <AuthLoadingScreen />;
+  }
+  if (authGateState === 'unauthenticated') {
+    return <LoginRegisterScreen />;
+  }
+  if (authGateState === 'pending') {
+    return <PendingApprovalScreen />;
+  }
+  if (authGateState === 'disabled') {
+    return <DisabledOrClosedScreen variant="disabled" />;
+  }
+  if (authGateState === 'signup-closed') {
+    return <DisabledOrClosedScreen variant="signup-closed" />;
+  }
+  if (authGateState === 'error') {
+    return <AuthErrorScreen />;
+  }
+
+  return <AuthenticatedApp />;
+}
+

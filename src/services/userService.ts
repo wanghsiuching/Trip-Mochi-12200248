@@ -1,0 +1,195 @@
+import { User } from 'firebase/auth';
+import { doc, getDoc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { db } from '../../firebase';
+import { AuthProviderType, UserProfile } from '../../types';
+
+const USER_PROFILE_CACHE_PREFIX = 'trip_mochi_user_profile_v1_';
+
+const DEFAULT_SIGNUP_CONFIG = {
+  allowSignup: true,
+  defaultTripQuota: 0,
+};
+
+export function getCachedUserProfile(uid: string): UserProfile | null {
+  if (typeof window === 'undefined' || !uid) return null;
+  try {
+    const raw = window.localStorage.getItem(`${USER_PROFILE_CACHE_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserProfile;
+    if (!parsed || parsed.uid !== uid || !parsed.status) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedUserProfile(profile: UserProfile): void {
+  if (typeof window === 'undefined' || !profile?.uid) return;
+  try {
+    const serializable: UserProfile = {
+      uid: profile.uid,
+      email: profile.email,
+      displayName: profile.displayName,
+      status: profile.status,
+      tripQuota: profile.tripQuota,
+      tripsCreated: profile.tripsCreated,
+      provider: profile.provider,
+      ...(profile.note ? { note: profile.note } : {}),
+    };
+    window.localStorage.setItem(
+      `${USER_PROFILE_CACHE_PREFIX}${profile.uid}`,
+      JSON.stringify(serializable)
+    );
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function clearCachedUserProfile(uid?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (uid) {
+      window.localStorage.removeItem(`${USER_PROFILE_CACHE_PREFIX}${uid}`);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+export function inferAuthProvider(user: Pick<User, 'providerData'>): AuthProviderType {
+  const isGoogle = user.providerData?.some((p) => p?.providerId === 'google.com');
+  return isGoogle ? 'google' : 'password';
+}
+
+export function getInitials(displayName?: string | null, email?: string | null): string {
+  const source = (displayName || email || 'TM').trim();
+  if (!source) return 'TM';
+  const clean = source.split('@')[0].trim();
+  if (!clean) return 'TM';
+  return clean.slice(0, 2).toUpperCase();
+}
+
+export async function fetchAppSignupConfig(): Promise<{ allowSignup: boolean; defaultTripQuota: number }> {
+  try {
+    const configSnap = await getDoc(doc(db, 'config', 'app'));
+    if (!configSnap.exists()) {
+      return DEFAULT_SIGNUP_CONFIG;
+    }
+    const data = configSnap.data();
+    return {
+      allowSignup: data.allowSignup !== false,
+      defaultTripQuota:
+        typeof data.defaultTripQuota === 'number' && data.defaultTripQuota >= 0
+          ? data.defaultTripQuota
+          : 0,
+    };
+  } catch {
+    return DEFAULT_SIGNUP_CONFIG;
+  }
+}
+
+export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
+  const userRef = doc(db, 'users', uid);
+  const snap = await getDoc(userRef);
+  if (!snap.exists()) return null;
+
+  const data = snap.data();
+  const profile: UserProfile = {
+    uid,
+    email: typeof data.email === 'string' ? data.email : '',
+    displayName: typeof data.displayName === 'string' && data.displayName.trim()
+      ? data.displayName
+      : (typeof data.email === 'string' && data.email ? data.email.split('@')[0] : '旅伴'),
+    status: data.status === 'active' || data.status === 'disabled' ? data.status : 'pending',
+    tripQuota: typeof data.tripQuota === 'number' && data.tripQuota >= 0 ? data.tripQuota : 0,
+    tripsCreated: typeof data.tripsCreated === 'number' && data.tripsCreated >= 0 ? data.tripsCreated : 0,
+    provider: data.provider === 'google' ? 'google' : 'password',
+    ...(typeof data.note === 'string' ? { note: data.note } : {}),
+    createdAt: data.createdAt,
+  };
+  setCachedUserProfile(profile);
+  return profile;
+}
+
+export type EnsureProfileResult =
+  | { kind: 'profile'; profile: UserProfile }
+  | { kind: 'signup-closed' };
+
+export async function ensureUserProfileOnLogin(user: User): Promise<EnsureProfileResult> {
+  const existing = await fetchUserProfile(user.uid);
+  if (existing) {
+    return { kind: 'profile', profile: existing };
+  }
+
+  const signupConfig = await fetchAppSignupConfig();
+  if (!signupConfig.allowSignup) {
+    return { kind: 'signup-closed' };
+  }
+
+  const provider = inferAuthProvider(user);
+  const email = user.email || '';
+  const displayName =
+    (user.displayName && user.displayName.trim()) ||
+    (email ? email.split('@')[0] : '旅伴');
+
+  const newDocPayload = {
+    uid: user.uid,
+    email,
+    displayName,
+    status: 'pending' as const,
+    tripQuota: signupConfig.defaultTripQuota,
+    tripsCreated: 0,
+    provider,
+    createdAt: serverTimestamp(),
+  };
+
+  await setDoc(doc(db, 'users', user.uid), newDocPayload);
+
+  const createdProfile: UserProfile = {
+    uid: user.uid,
+    email,
+    displayName,
+    status: 'pending',
+    tripQuota: signupConfig.defaultTripQuota,
+    tripsCreated: 0,
+    provider,
+    createdAt: Timestamp.now(),
+  };
+  setCachedUserProfile(createdProfile);
+  return { kind: 'profile', profile: createdProfile };
+}
+
+export function mapFirebaseAuthError(errorOrCode: unknown): string | null {
+  let code = '';
+  if (typeof errorOrCode === 'string') {
+    code = errorOrCode;
+  } else if (errorOrCode && typeof errorOrCode === 'object' && 'code' in errorOrCode) {
+    code = String((errorOrCode as { code?: unknown }).code || '');
+  }
+
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return null;
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Email 或密碼不正確';
+    case 'auth/email-already-in-use':
+      return '這個 Email 已經註冊過';
+    case 'auth/weak-password':
+      return '密碼至少需要 6 個字元';
+    case 'auth/too-many-requests':
+      return '嘗試次數過多，請稍後再試';
+    case 'auth/account-exists-with-different-credential':
+      return '這個 Email 已用其他登入方式註冊，請改用原本的方式登入';
+    case 'auth/invalid-email':
+      return '請輸入正確的 Email 格式';
+    case 'auth/network-request-failed':
+      return '網路連線異常，請確認網路後再試';
+    case 'auth/unauthorized-domain':
+      return '此網域尚未加入 Firebase Authentication 已授權網域';
+    default:
+      return '登入失敗，請稍後再試';
+  }
+}

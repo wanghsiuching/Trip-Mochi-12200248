@@ -33,7 +33,10 @@ export const TripSettingsModal = ({
     planningLists,
     onCheckAppUpdate,
     hasAppUpdate = false,
-    onApplyAppUpdate
+    onApplyAppUpdate,
+    currentUserUid,
+    currentUserEmail,
+    onSignOut
 }: { 
     isOpen: boolean;
     onClose: () => void;
@@ -63,10 +66,14 @@ export const TripSettingsModal = ({
     onCheckAppUpdate?: () => Promise<'update-available' | 'up-to-date' | 'error'>;
     hasAppUpdate?: boolean;
     onApplyAppUpdate?: () => void;
+    currentUserUid?: string;
+    currentUserEmail?: string;
+    onSignOut?: () => Promise<void> | void;
 }) => {
     const [newCurrencyCode, setNewCurrencyCode] = useState('');
     const [newCurrencyRate, setNewCurrencyRate] = useState('');
     const [copiedCode, setCopiedCode] = useState(false);
+    const [copiedUid, setCopiedUid] = useState(false);
     const [isExportPdfOpen, setIsExportPdfOpen] = useState(false);
     const [isConvertingPdf, setIsConvertingPdf] = useState(false);
     const [pdfSuccess, setPdfSuccess] = useState(false);
@@ -105,6 +112,14 @@ export const TripSettingsModal = ({
         navigator.clipboard.writeText(tripId).then(() => {
             setCopiedCode(true);
             setTimeout(() => setCopiedCode(false), 2000);
+        });
+    };
+
+    const handleCopyUid = () => {
+        if (!currentUserUid) return;
+        navigator.clipboard.writeText(currentUserUid).then(() => {
+            setCopiedUid(true);
+            setTimeout(() => setCopiedUid(false), 2000);
         });
     };
 
@@ -349,6 +364,46 @@ export const TripSettingsModal = ({
                             </span>
                           </button>
                         )}
+                      </div>
+                    )}
+
+                    {/* Account & My UID Section */}
+                    {currentUserUid && (
+                      <div className="border-t border-dashed border-gray-200 pt-6 space-y-3">
+                        <h4 className="text-sm font-bold text-gray-400">帳號與我的 UID</h4>
+                        <div className="bg-white border-2 border-beige-dark p-4 rounded-2xl shadow-sm space-y-2.5">
+                          {currentUserEmail && (
+                            <p className="text-xs font-bold text-gray-500 truncate">{currentUserEmail}</p>
+                          )}
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-cocoa">我的 UID</span>
+                            <button
+                              type="button"
+                              onClick={handleCopyUid}
+                              className="min-h-[36px] px-3 py-1.5 bg-sage/10 hover:bg-sage/20 text-sage font-black text-xs rounded-xl border border-sage/30 flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+                            >
+                              {copiedUid ? <><Check size={14} className="text-sage"/> 已複製</> : <><Copy size={14}/> 複製 UID</>}
+                            </button>
+                          </div>
+                          <div className="bg-[#FAF8F2] border border-beige-dark rounded-xl px-3 py-2 font-mono text-xs font-bold text-cocoa break-all select-all">
+                            {currentUserUid}
+                          </div>
+                          <p className="text-[11px] text-gray-400 leading-relaxed">
+                            UID 不是祕密，可提供給管理員或貼到 Security Rules 的 ADMIN_UID_HERE。
+                          </p>
+                          {onSignOut && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClose();
+                                onSignOut();
+                              }}
+                              className="w-full min-h-[44px] py-2.5 rounded-xl bg-white border-2 border-[#8A2A2A] text-[#8A2A2A] font-black text-xs hover:bg-[#F6DEDE]/40 transition-colors cursor-pointer"
+                            >
+                              登出帳號
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
                 </div>

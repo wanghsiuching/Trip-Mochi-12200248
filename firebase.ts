@@ -5,6 +5,12 @@ import {
   memoryLocalCache,
   getFirestore
 } from 'firebase/firestore';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  setPersistence,
+  browserLocalPersistence
+} from 'firebase/auth';
 import { getStorage } from 'firebase/storage';
 
 // Clean up any legacy or corrupt IndexedDB Firestore databases from previous sessions
@@ -61,8 +67,14 @@ try {
   db = getFirestore(app);
 }
 
+const auth = getAuth(app);
+setPersistence(auth, browserLocalPersistence).catch((err) => {
+  console.warn('Auth local persistence fallback:', err);
+});
+
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
 const storage = getStorage(app);
 
-export { db, storage };
-
-
+export { auth, googleProvider, db, storage };
