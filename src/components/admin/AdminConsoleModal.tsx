@@ -27,12 +27,14 @@ import {
   fetchAdminInvitesPage,
   fetchAdminTripById,
   fetchAdminTripsPage,
+  fetchAdminUserContactsByUids,
   fetchAdminUsersPage,
   saveAdminAppConfig,
   toggleAdminInviteActive,
   updateAdminTripLimits,
   updateAdminUser,
   type AdminInviteFilter,
+  type AdminUserContact,
   type AdminUserFilter,
 } from '../../services/adminService';
 import {
@@ -82,6 +84,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersLoaded, setUsersLoaded] = useState(false);
   const [quotaDrafts, setQuotaDrafts] = useState<Record<string, string>>({});
+  const [tripsCreatedDrafts, setTripsCreatedDrafts] = useState<Record<string, string>>({});
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [savingUserUid, setSavingUserUid] = useState<string | null>(null);
 
@@ -92,6 +95,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [tripsHasMore, setTripsHasMore] = useState(false);
   const [tripsLoading, setTripsLoading] = useState(false);
   const [tripsLoaded, setTripsLoaded] = useState(false);
+  const [ownerContacts, setOwnerContacts] = useState<Record<string, AdminUserContact>>({});
+  const [ownerContactsLoading, setOwnerContactsLoading] = useState(false);
   const [tripSearchCode, setTripSearchCode] = useState('');
   const [isTripSearchMode, setIsTripSearchMode] = useState(false);
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
@@ -136,6 +141,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const tripsReqIdRef = useRef(0);
   const invitesReqIdRef = useRef(0);
   const configReqIdRef = useRef(0);
+  const resolvedOwnerContactsRef = useRef<Record<string, AdminUserContact>>({});
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -143,6 +149,59 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       isMountedRef.current = false;
     };
   }, []);
+
+  // Seed owner contacts cache from loaded users (0 extra Firestore reads)
+  useEffect(() => {
+    if (users.length === 0) return;
+    let changed = false;
+    for (const u of users) {
+      const existing = resolvedOwnerContactsRef.current[u.uid];
+      if (!existing || existing.email !== u.email || existing.displayName !== u.displayName) {
+        resolvedOwnerContactsRef.current[u.uid] = {
+          uid: u.uid,
+          email: u.email,
+          displayName: u.displayName,
+        };
+        changed = true;
+      }
+    }
+    if (changed) {
+      setOwnerContacts({ ...resolvedOwnerContactsRef.current });
+    }
+  }, [users]);
+
+  // Resolve missing owner emails for visible trips (1 read per unique unknown owner UID)
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'trips' || trips.length === 0) return;
+    const missingUids = Array.from(
+      new Set<string>(
+        trips
+          .map((t) => t.ownerUid)
+          .filter((uid): uid is string => Boolean(uid && !resolvedOwnerContactsRef.current[uid]))
+      )
+    );
+    if (missingUids.length === 0) return;
+
+    let cancelled = false;
+    setOwnerContactsLoading(true);
+    fetchAdminUserContactsByUids(missingUids)
+      .then((fetched) => {
+        if (cancelled || !isMountedRef.current) return;
+        for (const [uid, contact] of Object.entries(fetched)) {
+          resolvedOwnerContactsRef.current[uid] = contact;
+        }
+        setOwnerContacts({ ...resolvedOwnerContactsRef.current });
+      })
+      .finally(() => {
+        if (!cancelled && isMountedRef.current) {
+          setOwnerContactsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeTab, trips]);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -175,6 +234,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         setQuotaDrafts((prev) => {
           const next = append ? { ...prev } : {};
           for (const u of res.items) next[u.uid] = String(u.tripQuota);
+          return next;
+        });
+        setTripsCreatedDrafts((prev) => {
+          const next = append ? { ...prev } : {};
+          for (const u of res.items) next[u.uid] = String(u.tripsCreated);
           return next;
         });
         setNoteDrafts((prev) => {
@@ -362,19 +426,59 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       setErrorMsg('請輸入有效的建立行程額度（至少為 0）');
       return;
     }
+
+    const rawCreatedDraft = tripsCreatedDrafts[user.uid];
+    if (rawCreatedDraft !== undefined && rawCreatedDraft.trim() === '') {
+      setErrorMsg('請輸入有效的已建行程數（至少為 0）');
+      return;
+    }
+    const parsedCreated = rawCreatedDraft !== undefined ? parseInt(rawCreatedDraft, 10) : user.tripsCreated;
+    if (!Number.isFinite(parsedCreated) || parsedCreated < 0) {
+      setErrorMsg('請輸入有效的已建行程數（至少為 0）');
+      return;
+    }
+
     const nextQuota = Math.floor(parsedQuota);
+    const nextCreated = Math.floor(parsedCreated);
     const nextNote = (noteDrafts[user.uid] ?? '').trim();
     setSavingUserUid(user.uid);
     setErrorMsg(null);
     try {
-      await updateAdminUser(user.uid, { tripQuota: nextQuota, note: nextNote });
+      await updateAdminUser(user.uid, {
+        tripQuota: nextQuota,
+        tripsCreated: nextCreated,
+        note: nextNote,
+      });
       setQuotaDrafts((prev) => ({ ...prev, [user.uid]: String(nextQuota) }));
+      setTripsCreatedDrafts((prev) => ({ ...prev, [user.uid]: String(nextCreated) }));
       setUsers((prev) =>
-        prev.map((u) => (u.uid === user.uid ? { ...u, tripQuota: nextQuota, note: nextNote } : u))
+        prev.map((u) =>
+          u.uid === user.uid
+            ? { ...u, tripQuota: nextQuota, tripsCreated: nextCreated, note: nextNote }
+            : u
+        )
       );
-      showToast(`已更新 ${user.displayName} 的額度與備註`);
+      showToast(`已更新 ${user.displayName} 設定（已建 ${nextCreated} / 額度 ${nextQuota}）`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '儲存額度失敗');
+    } finally {
+      setSavingUserUid(null);
+    }
+  };
+
+  const handleResetTripsCreated = async (user: UserProfile) => {
+    if (savingUserUid) return;
+    setSavingUserUid(user.uid);
+    setErrorMsg(null);
+    try {
+      await updateAdminUser(user.uid, { tripsCreated: 0 });
+      setTripsCreatedDrafts((prev) => ({ ...prev, [user.uid]: '0' }));
+      setUsers((prev) =>
+        prev.map((u) => (u.uid === user.uid ? { ...u, tripsCreated: 0 } : u))
+      );
+      showToast(`已將 ${user.displayName} 的已建行程數重設為 0`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '重設已建額度失敗');
     } finally {
       setSavingUserUid(null);
     }
@@ -752,6 +856,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     const busy = savingUserUid === u.uid;
                     const draftQuotaStr = quotaDrafts[u.uid] ?? String(u.tripQuota);
                     const draftQuotaNum = Math.max(0, parseInt(draftQuotaStr || '0', 10) || 0);
+                    const draftCreatedStr = tripsCreatedDrafts[u.uid] ?? String(u.tripsCreated);
+                    const draftCreatedNum = Math.max(0, parseInt(draftCreatedStr || '0', 10) || 0);
                     const draftNote = noteDrafts[u.uid] ?? '';
                     return (
                       <div
@@ -828,65 +934,117 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           </button>
                         </div>
 
-                        {/* Quota & Note Row */}
-                        <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-bold text-[#5E554C] whitespace-nowrap">額度</span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setQuotaDrafts((prev) => ({
-                                  ...prev,
-                                  [u.uid]: String(Math.max(0, draftQuotaNum - 1)),
-                                }))
-                              }
-                              className="w-9 h-9 rounded-lg bg-[#FAF5EA] border border-[#E2D8C4] font-black text-sm cursor-pointer"
-                            >
-                              -
-                            </button>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              value={draftQuotaStr}
-                              placeholder="0"
-                              onChange={(e) => {
-                                const cleaned = e.target.value.replace(/[^\d]/g, '');
-                                setQuotaDrafts((prev) => ({ ...prev, [u.uid]: cleaned }));
-                              }}
-                              className="w-16 h-9 text-center rounded-lg border border-[#E2D8C4] font-mono font-black text-sm"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setQuotaDrafts((prev) => ({
-                                  ...prev,
-                                  [u.uid]: String(draftQuotaNum + 1),
-                                }))
-                              }
-                              className="w-9 h-9 rounded-lg bg-[#FAF5EA] border border-[#E2D8C4] font-black text-sm cursor-pointer"
-                            >
-                              +
-                            </button>
+                        {/* Quota, TripsCreated Reset & Note Rows */}
+                        <div className="space-y-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold text-[#5E554C] whitespace-nowrap">已建</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setTripsCreatedDrafts((prev) => ({
+                                    ...prev,
+                                    [u.uid]: String(Math.max(0, draftCreatedNum - 1)),
+                                  }))
+                                }
+                                className="w-8 h-9 rounded-lg bg-[#FAF5EA] border border-[#E2D8C4] font-black text-sm cursor-pointer"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={draftCreatedStr}
+                                placeholder="0"
+                                onChange={(e) => {
+                                  const cleaned = e.target.value.replace(/[^\d]/g, '');
+                                  setTripsCreatedDrafts((prev) => ({ ...prev, [u.uid]: cleaned }));
+                                }}
+                                className="w-14 h-9 text-center rounded-lg border border-[#E2D8C4] font-mono font-black text-sm"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setTripsCreatedDrafts((prev) => ({
+                                    ...prev,
+                                    [u.uid]: String(draftCreatedNum + 1),
+                                  }))
+                                }
+                                className="w-8 h-9 rounded-lg bg-[#FAF5EA] border border-[#E2D8C4] font-black text-sm cursor-pointer"
+                              >
+                                +
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy || (u.tripsCreated === 0 && draftCreatedNum === 0)}
+                                onClick={() => handleResetTripsCreated(u)}
+                                title="若從資料庫直接刪除行程，可一鍵將已建數量重設為 0"
+                                className="h-9 px-2.5 rounded-lg bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] text-[11px] font-black hover:bg-[#FFF0C7] disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                              >
+                                重設為 0
+                              </button>
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold text-[#5E554C] whitespace-nowrap">額度</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setQuotaDrafts((prev) => ({
+                                    ...prev,
+                                    [u.uid]: String(Math.max(0, draftQuotaNum - 1)),
+                                  }))
+                                }
+                                className="w-8 h-9 rounded-lg bg-[#FAF5EA] border border-[#E2D8C4] font-black text-sm cursor-pointer"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={draftQuotaStr}
+                                placeholder="0"
+                                onChange={(e) => {
+                                  const cleaned = e.target.value.replace(/[^\d]/g, '');
+                                  setQuotaDrafts((prev) => ({ ...prev, [u.uid]: cleaned }));
+                                }}
+                                className="w-14 h-9 text-center rounded-lg border border-[#E2D8C4] font-mono font-black text-sm"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setQuotaDrafts((prev) => ({
+                                    ...prev,
+                                    [u.uid]: String(draftQuotaNum + 1),
+                                  }))
+                                }
+                                className="w-8 h-9 rounded-lg bg-[#FAF5EA] border border-[#E2D8C4] font-black text-sm cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
                           </div>
 
-                          <input
-                            type="text"
-                            value={draftNote}
-                            onChange={(e) =>
-                              setNoteDrafts((prev) => ({ ...prev, [u.uid]: e.target.value }))
-                            }
-                            placeholder="管理員備註（選填）"
-                            className="flex-1 min-w-0 h-9 px-3 rounded-lg border border-[#E2D8C4] text-xs font-medium"
-                          />
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="text"
+                              value={draftNote}
+                              onChange={(e) =>
+                                setNoteDrafts((prev) => ({ ...prev, [u.uid]: e.target.value }))
+                              }
+                              placeholder="管理員備註（選填）"
+                              className="flex-1 min-w-0 h-9 px-3 rounded-lg border border-[#E2D8C4] text-xs font-medium"
+                            />
 
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleSaveQuotaAndNote(u)}
-                            className="h-9 px-3.5 rounded-lg bg-[#2D4A3A] text-white text-xs font-black disabled:opacity-50 cursor-pointer flex-shrink-0"
-                          >
-                            {busy ? '儲存中...' : '儲存額度'}
-                          </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleSaveQuotaAndNote(u)}
+                              className="h-9 px-3.5 rounded-lg bg-[#2D4A3A] text-white text-xs font-black disabled:opacity-50 cursor-pointer flex-shrink-0"
+                            >
+                              {busy ? '儲存中...' : '儲存額度'}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -1024,18 +1182,40 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               )}
                             </div>
 
-                            <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#5E554C] font-bold">
-                              <span>
-                                擁有者：{trip.ownerUid ? <code className="font-mono">{trip.ownerUid}</code> : '尚未綁定'}
-                              </span>
-                              <span>
-                                天數：{trip.dayCount} / {trip.limits.maxDays}
-                              </span>
-                              <span>
-                                人數：{trip.memberCount} / {trip.limits.maxMembers}
-                              </span>
-                              <span>到期：{expLabel}</span>
-                            </div>
+                            {(() => {
+                              const ownerContact = trip.ownerUid ? ownerContacts[trip.ownerUid] : undefined;
+                              return (
+                                <div className="mt-1.5 space-y-1 text-[11px] text-[#5E554C] font-bold">
+                                  <div>
+                                    <span>
+                                      擁有者：{trip.ownerUid ? <code className="font-mono break-all">{trip.ownerUid}</code> : '尚未綁定'}
+                                    </span>
+                                    {trip.ownerUid && (
+                                      <div className="text-[11px] font-bold text-[#2D4A3A] mt-0.5 break-all">
+                                        帳號 Email：
+                                        {ownerContact?.email
+                                          ? ownerContact.displayName &&
+                                            ownerContact.displayName !== ownerContact.email.split('@')[0]
+                                            ? `${ownerContact.email}（${ownerContact.displayName}）`
+                                            : ownerContact.email
+                                          : ownerContactsLoading
+                                          ? '讀取中...'
+                                          : '查無帳號資料'}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                                    <span>
+                                      天數：{trip.dayCount} / {trip.limits.maxDays}
+                                    </span>
+                                    <span>
+                                      人數：{trip.memberCount} / {trip.limits.maxMembers}
+                                    </span>
+                                    <span>到期：{expLabel}</span>
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </div>
 
                           <button

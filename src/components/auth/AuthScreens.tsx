@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import { CONTACT_TEXT } from '../../constants/contact';
+import { CONTACT_TEXT, SUPPORT_EMAIL } from '../../constants/contact';
 import { isSuperAdminUid } from '../../constants/admin';
 import { getInitials } from '../../services/userService';
 import { MochiLogo } from '../MochiLogo';
@@ -88,6 +88,52 @@ const CloseSvgIcon: React.FC = () => (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M18 6 6 18" />
     <path d="m6 6 12 12" />
+  </svg>
+);
+
+const MochiSupportMailIcon: React.FC = () => (
+  <svg
+    viewBox="0 0 40 34"
+    width="28"
+    height="24"
+    aria-hidden="true"
+    focusable="false"
+    className="flex-shrink-0"
+  >
+    {/* 頭頂小葉片 */}
+    <path
+      d="M17.5 8.5 C16.8 3.2 21.5 1.2 25.5 3 C25.2 6.5 22.2 8.8 17.5 8.5 Z"
+      fill="#8EC8A5"
+      stroke="#5B3A29"
+      strokeWidth="2"
+      strokeLinejoin="round"
+    />
+    {/* 麻糬信封本體 */}
+    <rect
+      x="3"
+      y="8"
+      width="34"
+      height="23"
+      rx="9"
+      fill="#FFFFFF"
+      stroke="#5B3A29"
+      strokeWidth="2.2"
+      strokeLinejoin="round"
+    />
+    {/* 信封折線 */}
+    <path
+      d="M7 13 L20 22 L33 13"
+      fill="none"
+      stroke="#5B3A29"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    {/* 麻糬腮紅小圓點 */}
+    <ellipse cx="9.5" cy="24.5" rx="2.6" ry="1.7" fill="#F5A3A3" opacity="0.85" />
+    <ellipse cx="30.5" cy="24.5" rx="2.6" ry="1.7" fill="#F5A3A3" opacity="0.85" />
+    {/* 粉色信封小封蠟 */}
+    <circle cx="20" cy="22" r="2.3" fill="#F5A3A3" stroke="#5B3A29" strokeWidth="1.4" />
   </svg>
 );
 
@@ -596,9 +642,19 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-[#E2D8C4] pb-3">
-          <h2 id="account-settings-title" className="text-[20px] font-bold text-[#2D4A3A]">
-            帳號設定
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <h2 id="account-settings-title" className="text-[20px] font-bold text-[#2D4A3A]">
+              帳號設定
+            </h2>
+            <a
+              href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Trip Mochi 客服聯絡')}`}
+              title={`聯絡客服：${SUPPORT_EMAIL}`}
+              aria-label={`聯絡客服 Email：${SUPPORT_EMAIL}`}
+              className={`h-[36px] px-2 rounded-[12px] bg-[#FAF5EA] border border-[#E2D8C4] hover:border-[#5B3A29]/45 hover:bg-[#EFE7D6] active:scale-95 flex items-center justify-center transition-all ${FOCUS_RING}`}
+            >
+              <MochiSupportMailIcon />
+            </a>
+          </div>
           <button
             type="button"
             onClick={onClose}

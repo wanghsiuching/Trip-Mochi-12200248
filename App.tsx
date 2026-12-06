@@ -61,6 +61,7 @@ import {
 import { TripAccessModal } from './src/components/trip/TripAccessModal';
 import { joinTripWithInviteCode } from './src/services/inviteService';
 import { isSuperAdminUid } from './src/constants/admin';
+import { MochiLogo } from './src/components/MochiLogo';
 
 const LazyAdminConsoleModal = React.lazy(() => import('./src/components/admin/AdminConsoleModal'));
 
@@ -1126,7 +1127,9 @@ function AuthenticatedApp() {
     return (
       <div className="min-h-screen bg-beige flex flex-col items-center justify-center relative overflow-hidden">
         <div className="relative z-10 animate-float-fly flex flex-col items-center">
-            <div className="bg-white p-8 rounded-[2.5rem] shadow-hard border-4 border-beige-dark mb-6"><Plane size={80} className="text-sage" strokeWidth={2.5} /></div>
+            <div className="bg-[#FAF5EA] p-6 rounded-[2.5rem] shadow-hard border-4 border-beige-dark mb-6">
+              <MochiLogo mood="happy" size={88} />
+            </div>
             <h1 className="text-4xl font-black text-cocoa tracking-tight mb-3">Trip Mochi</h1>
             <div className="bg-sage text-white px-6 py-2 rounded-full text-xl font-bold animate-pulse">載入中...</div>
         </div>

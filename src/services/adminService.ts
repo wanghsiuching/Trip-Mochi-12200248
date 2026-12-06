@@ -108,9 +108,49 @@ export async function fetchAdminUsersPage(
   }
 }
 
+export interface AdminUserContact {
+  uid: string;
+  email: string;
+  displayName: string;
+}
+
+export async function fetchAdminUserContactsByUids(
+  uids: string[]
+): Promise<Record<string, AdminUserContact>> {
+  const uniqueUids = Array.from(
+    new Set(uids.map((u) => u.trim()).filter((u) => u.length > 0))
+  ).slice(0, 50);
+
+  if (uniqueUids.length === 0) return {};
+
+  const entries = await Promise.all(
+    uniqueUids.map(async (uid): Promise<[string, AdminUserContact]> => {
+      try {
+        const snap = await getDoc(doc(db, 'users', uid));
+        if (!snap.exists()) {
+          return [uid, { uid, email: '', displayName: '' }];
+        }
+        const data = snap.data() as Record<string, unknown>;
+        const email = typeof data.email === 'string' ? data.email : '';
+        const displayName =
+          typeof data.displayName === 'string' && data.displayName.trim()
+            ? data.displayName.trim()
+            : email
+            ? email.split('@')[0]
+            : '';
+        return [uid, { uid, email, displayName }];
+      } catch {
+        return [uid, { uid, email: '', displayName: '' }];
+      }
+    })
+  );
+
+  return Object.fromEntries(entries);
+}
+
 export async function updateAdminUser(
   uid: string,
-  patch: { status?: UserStatus; tripQuota?: number; note?: string }
+  patch: { status?: UserStatus; tripQuota?: number; tripsCreated?: number; note?: string }
 ): Promise<void> {
   try {
     const payload: UpdateData<DocumentData> = {};
@@ -119,6 +159,9 @@ export async function updateAdminUser(
     }
     if (typeof patch.tripQuota === 'number' && Number.isFinite(patch.tripQuota)) {
       payload.tripQuota = Math.max(0, Math.floor(patch.tripQuota));
+    }
+    if (typeof patch.tripsCreated === 'number' && Number.isFinite(patch.tripsCreated)) {
+      payload.tripsCreated = Math.max(0, Math.floor(patch.tripsCreated));
     }
     if (typeof patch.note === 'string') {
       payload.note = patch.note.trim();

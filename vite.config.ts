@@ -118,7 +118,8 @@ export default defineConfig(({ mode }) => {
             ]
           },
           devOptions: {
-            enabled: true,
+            // Disabled in dev because HMR WebSocket is disabled in preview and registerDevSW calls import.meta.hot.send before connect
+            enabled: false,
             type: 'module',
           },
         })
