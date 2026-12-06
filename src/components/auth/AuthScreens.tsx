@@ -83,18 +83,6 @@ const RefreshIcon: React.FC<{ spinning?: boolean }> = ({ spinning }) => (
   </svg>
 );
 
-const CopySvgIcon: React.FC = () => (
-  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-  </svg>
-);
-
-const CheckSvgIcon: React.FC = () => (
-  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <polyline points="20 6 9 17 4 12" />
-  </svg>
-);
 
 const CloseSvgIcon: React.FC = () => (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -580,7 +568,6 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
   onOpenAdminConsole,
 }) => {
   const { firebaseUser, userProfile, signOutUser } = useAuth();
-  const [copiedUid, setCopiedUid] = useState(false);
 
   if (!isOpen) return null;
 
@@ -589,14 +576,6 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
   const email = userProfile?.email || firebaseUser?.email || '';
   const displayName = userProfile?.displayName || firebaseUser?.displayName || email || '旅伴';
   const initials = getInitials(displayName, email);
-
-  const handleCopyUid = () => {
-    if (!uid) return;
-    navigator.clipboard.writeText(uid).then(() => {
-      setCopiedUid(true);
-      setTimeout(() => setCopiedUid(false), 2000);
-    });
-  };
 
   const handleSignOut = async () => {
     onClose();
@@ -647,35 +626,6 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
           </span>
         </div>
 
-        {/* My UID Box */}
-        <div className="bg-[#FAF5EA] border border-[#E2D8C4] rounded-[16px] p-4 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[14px] font-bold text-[#2B2420]">我的 UID</span>
-            <button
-              type="button"
-              onClick={handleCopyUid}
-              className={`min-h-[44px] px-3.5 rounded-[12px] bg-white border-[1.5px] border-[#2D4A3A] text-[#2D4A3A] text-[14px] font-bold flex items-center gap-1.5 hover:bg-[#E3EEE6]/50 cursor-pointer ${FOCUS_RING}`}
-            >
-              {copiedUid ? (
-                <>
-                  <CheckSvgIcon />
-                  <span>已複製</span>
-                </>
-              ) : (
-                <>
-                  <CopySvgIcon />
-                  <span>複製</span>
-                </>
-              )}
-            </button>
-          </div>
-          <div className="bg-white border border-[#E2D8C4] rounded-[10px] px-3 py-2.5 font-mono text-[13px] font-bold text-[#2B2420] break-all select-all">
-            {uid || '—'}
-          </div>
-          <p className="text-[13px] text-[#5E554C] leading-relaxed">
-            UID 不是祕密；超級管理員請將此 UID 填入 <code className="font-mono">src/constants/admin.ts</code> 與 <code className="font-mono">firestore.rules</code>。
-          </p>
-        </div>
 
         {isSuperAdmin && onOpenAdminConsole && (
           <button

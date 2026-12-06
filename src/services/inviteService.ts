@@ -69,7 +69,9 @@ export async function fetchTripInvites(
 export async function fetchTripAccessMembers(tripId: string): Promise<TripMemberRecord[]> {
   if (!tripId) return [];
   try {
-    const snap = await getDocs(collection(db, 'trips', tripId, 'tripMembers'));
+    const snap = await getDocs(
+      query(collection(db, 'trips', tripId, 'tripMembers'), limit(100))
+    );
     const list: TripMemberRecord[] = snap.docs.map((d) => {
       const data = d.data() as Record<string, unknown>;
       const email = typeof data.email === 'string' ? data.email : '';

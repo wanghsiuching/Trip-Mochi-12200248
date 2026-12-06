@@ -28,7 +28,7 @@ import { ExpensesView } from './components/ExpensesView';
 import { JournalView } from './components/JournalView';
 import { PlanningView } from './components/PlanningView';
 import { MembersView } from './components/MembersView';
-import { createTrip, joinTripByCode, subscribeToTrip, addTripItem, updateTripField, duplicateTrip, sortScheduleItems, fetchUserTrips, type ClaimLegacyTripResult, type TripOwnerContext } from './services/tripService';
+import { createTrip, fetchTripSummaryByCode, subscribeToTrip, addTripItem, updateTripField, duplicateTrip, sortScheduleItems, fetchUserTrips, type TripOwnerContext } from './services/tripService';
 import { getCachedTrip, getCachedTripAsync, setCachedTrip, clearCachedTrip } from './utils/tripCache';
 import { getExchangeRate } from './utils/currency';
 import { uploadOrCompressImage } from './utils/imageService';
@@ -58,7 +58,6 @@ import {
   LoginRegisterScreen,
   PendingApprovalScreen,
 } from './src/components/auth/AuthScreens';
-import { ClaimLegacyTripModal } from './src/components/auth/ClaimLegacyTripModal';
 import { TripAccessModal } from './src/components/trip/TripAccessModal';
 import { joinTripWithInviteCode } from './src/services/inviteService';
 import { isSuperAdminUid } from './src/constants/admin';
@@ -69,11 +68,9 @@ function AuthenticatedApp() {
   const { firebaseUser, userProfile, signOutUser, incrementLocalTripsCreated } = useAuth();
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState(false);
-  const [isClaimLegacyModalOpen, setIsClaimLegacyModalOpen] = useState(false);
   const [isAccessModalOpen, setIsAccessModalOpen] = useState(false);
   const currentUserUid = userProfile?.uid || firebaseUser?.uid || '';
   const isSuperAdmin = isSuperAdminUid(currentUserUid);
-  const [claimPrefillCode, setClaimPrefillCode] = useState('');
   const [limitNotice, setLimitNotice] = useState<{ message: string; tone: 'error' | 'success' } | null>(null);
   const [currentTripMeta, setCurrentTripMeta] = useState<TripMeta | null>(null);
   const pwaUpdate = usePWAUpdate();
@@ -500,13 +497,15 @@ function AuthenticatedApp() {
     }
   }, []);
 
-  // Single-query cloud trip sync when user signs in (no onSnapshot)
+  // Single-query cloud trip sync once per signed-in session (no onSnapshot)
+  const lastFetchedTripsUidRef = useRef<string>('');
   useEffect(() => {
-    const uid = userProfile?.uid || firebaseUser?.uid;
-    if (!uid) return;
+    if (!currentUserUid || lastFetchedTripsUidRef.current === currentUserUid) return;
     let active = true;
-    fetchUserTrips(uid).then((cloudTrips) => {
-      if (!active || cloudTrips.length === 0) return;
+    fetchUserTrips(currentUserUid).then((cloudTrips) => {
+      if (!active) return;
+      lastFetchedTripsUidRef.current = currentUserUid;
+      if (cloudTrips.length === 0) return;
       setSavedTrips((prev) => {
         const mergedMap = new Map<string, SavedTrip>();
         for (const t of cloudTrips) {
@@ -526,7 +525,7 @@ function AuthenticatedApp() {
     return () => {
       active = false;
     };
-  }, [firebaseUser?.uid, userProfile?.uid]);
+  }, [currentUserUid]);
 
   const applyTripData = useCallback((data: any) => {
     if (!data) return;
@@ -734,25 +733,33 @@ function AuthenticatedApp() {
         if (cached) {
           openTrip(targetTripId, cached.name || '我的行程');
         }
-        const tripData = await joinTripByCode(targetTripId);
+        // Verify trip existence with 1 root doc read; openTrip's subscribeToTrip handles full subcollection hydration once
+        const tripSummary = await fetchTripSummaryByCode(targetTripId);
+        const resolvedName =
+          typeof tripSummary.name === 'string' && tripSummary.name.trim()
+            ? tripSummary.name.trim()
+            : '我的行程';
+        const firstDate =
+          Array.isArray(tripSummary.tripDays) && tripSummary.tripDays[0]?.date
+            ? String(tripSummary.tripDays[0].date)
+            : new Date().toISOString().split('T')[0];
+
         setSavedTrips(prev => [
           {
             id: targetTripId,
-            name: tripData.name,
-            date: new Date().toISOString().split('T')[0],
-            ownerUid: typeof tripData.ownerUid === 'string' ? tripData.ownerUid : undefined,
-            isLegacy: isLegacyTrip(tripData),
+            name: resolvedName,
+            date: firstDate,
+            ownerUid: typeof tripSummary.ownerUid === 'string' ? tripSummary.ownerUid : undefined,
+            isLegacy: isLegacyTrip(tripSummary),
           },
           ...prev.filter(t => t.id !== targetTripId),
         ]);
-        setCachedTrip(targetTripId, tripData);
-        openTrip(targetTripId, tripData.name);
+        openTrip(targetTripId, resolvedName);
         if (joinedViaInvite) {
-          const tripLabel = tripData.name || '此行程';
           showLimitNotice(
             joinedViaInvite.alreadyMember
-              ? `歡迎回到「${tripLabel}」`
-              : `成功加入「${tripLabel}」！`,
+              ? `歡迎回到「${resolvedName}」`
+              : `成功加入「${resolvedName}」！`,
             'success'
           );
         }
@@ -764,44 +771,6 @@ function AuthenticatedApp() {
     }
   };
 
-  const handleLegacyTripClaimed = useCallback((result: ClaimLegacyTripResult) => {
-    const today = new Date().toISOString().split('T')[0];
-    setSavedTrips((prev) => {
-      const existing = prev.find((t) => t.id === result.tripId);
-      const updatedItem: SavedTrip = {
-        id: result.tripId,
-        name: result.tripName,
-        date: existing?.date || today,
-        ownerUid: result.ownerUid,
-        isLegacy: false,
-      };
-      return [updatedItem, ...prev.filter((t) => t.id !== result.tripId)];
-    });
-
-    const cached = getCachedTrip(result.tripId);
-    if (cached && typeof cached === 'object') {
-      setCachedTrip(result.tripId, {
-        ...cached,
-        ownerUid: result.ownerUid,
-        memberUids: result.memberUids,
-        memberCount: result.memberCount,
-        dayCount: result.dayCount,
-        limits: result.limits,
-        claimedFromLegacy: true,
-      });
-    }
-
-    if (currentTripId === result.tripId) {
-      setCurrentTripMeta({
-        ownerUid: result.ownerUid,
-        memberUids: result.memberUids,
-        memberCount: result.memberCount,
-        dayCount: result.dayCount,
-        limits: result.limits,
-        claimedFromLegacy: true,
-      });
-    }
-  }, [currentTripId]);
 
   const handleDeleteTrip = () => {
     if (!deleteModalTarget) return;
@@ -846,48 +815,6 @@ function AuthenticatedApp() {
   const handleShare = () => {
     setIsShareTripModalOpen(true);
   };
-
-  const handleExportSingleTripJson = useCallback(() => {
-    if (!currentTripId) return;
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      version: '1.0',
-      trip: {
-        id: currentTripId,
-        name: currentTripName,
-        tripDays,
-        scheduleItems,
-        flights: bookingFlights,
-        accommodations: bookingAccommodations,
-        carRentals: bookingCarRentals,
-        tickets: bookingTickets,
-        expenses,
-        journals,
-        planning: planningLists,
-        currencies,
-        members,
-        pocketItems,
-        tripTips,
-        coverPhoto,
-        coverPhotoOffsetY,
-      },
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `trip-mochi-${currentTripId.toLowerCase()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showLimitNotice('已匯出此行程 JSON 備份檔', 'success');
-  }, [
-    currentTripId, currentTripName, tripDays, scheduleItems, bookingFlights,
-    bookingAccommodations, bookingCarRentals, bookingTickets, expenses,
-    journals, planningLists, currencies, members, pocketItems, tripTips,
-    coverPhoto, coverPhotoOffsetY, showLimitNotice
-  ]);
 
   const handleOpenBackupModal = () => {
       setBackupProgress(null);
@@ -1229,7 +1156,7 @@ function AuthenticatedApp() {
            <button
              type="button"
              onClick={() => setIsAccountModalOpen(true)}
-             aria-label="開啟帳號設定與我的 UID"
+             aria-label="開啟帳號設定"
              className="w-11 h-11 rounded-full bg-[#2D4A3A] text-white font-bold text-sm border-2 border-white shadow-sm flex items-center justify-center flex-shrink-0 hover:opacity-90 active:scale-95 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-[#2D4A3A] focus-visible:outline-offset-2"
            >
              {getInitials(userProfile?.displayName || firebaseUser?.displayName, userProfile?.email || firebaseUser?.email)}
@@ -1246,16 +1173,6 @@ function AuthenticatedApp() {
           <span className="text-[11px] font-bold text-[#7A6B60]">
             可用行程額度：{userProfile?.tripsCreated ?? 0} / {userProfile?.tripQuota ?? 0}
           </span>
-          <button
-            type="button"
-            onClick={() => {
-              setClaimPrefillCode('');
-              setIsClaimLegacyModalOpen(true);
-            }}
-            className="text-xs font-black text-[#2D4A3A] hover:underline cursor-pointer"
-          >
-            認領舊版行程 →
-          </button>
         </div>
       </div>
       <div className="w-full flex-1 overflow-y-auto pb-10 no-scrollbar relative z-10">
@@ -1288,15 +1205,7 @@ function AuthenticatedApp() {
         onClose={() => setIsAccountModalOpen(false)}
         onOpenAdminConsole={isSuperAdmin ? () => setIsAdminConsoleOpen(true) : undefined}
       />
-      <ClaimLegacyTripModal
-        isOpen={isClaimLegacyModalOpen}
-        onClose={() => setIsClaimLegacyModalOpen(false)}
-        owner={ownerContext}
-        initialTripCode={claimPrefillCode}
-        savedTrips={savedTrips}
-        onClaimed={handleLegacyTripClaimed}
-        onOpenClaimedTrip={(id, name) => openTrip(id, name)}
-      />
+
       {isSuperAdmin && isAdminConsoleOpen && (
         <React.Suspense fallback={null}>
           <LazyAdminConsoleModal
@@ -1445,46 +1354,20 @@ function AuthenticatedApp() {
             )}
           </div>
 
-          {!isTripLoading && currentTripMeta && isLegacyTrip(currentTripMeta) && (
-            <div className="mt-3 bg-[#FFF8EA] border border-[#E7D4AF] rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-[#6E5322] leading-snug">
-                此為舊版未綁定擁有者的行程，建議立即認領。
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setClaimPrefillCode(currentTripId);
-                  setIsClaimLegacyModalOpen(true);
-                }}
-                className="px-3 py-1.5 rounded-xl bg-[#2D4A3A] text-white text-xs font-black flex-shrink-0 hover:opacity-90 transition-opacity cursor-pointer"
-              >
-                認領行程
-              </button>
-            </div>
-          )}
 
           {!isTripLoading && isReadOnly && readOnlyReason && (
-            <div className="mt-3 bg-[#FBF2F2] border-2 border-[#E5B8B8] rounded-2xl px-3.5 py-3 flex items-start justify-between gap-3 shadow-2xs">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <div className="w-7 h-7 rounded-xl bg-[#8A2A2A] text-white flex items-center justify-center flex-shrink-0 mt-0.5">
-                  <Lock size={14} strokeWidth={2.5} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-black text-[#8A2A2A]">
-                    唯讀模式・{readOnlyReason.title}
-                  </p>
-                  <p className="text-[11px] font-bold text-[#6E4545] leading-snug mt-0.5">
-                    {readOnlyReason.description}（僅供瀏覽與匯出本行程 JSON）
-                  </p>
-                </div>
+            <div className="mt-3 bg-[#FBF2F2] border-2 border-[#E5B8B8] rounded-2xl px-3.5 py-3 flex items-start gap-2.5 shadow-2xs">
+              <div className="w-7 h-7 rounded-xl bg-[#8A2A2A] text-white flex items-center justify-center flex-shrink-0 mt-0.5">
+                <Lock size={14} strokeWidth={2.5} />
               </div>
-              <button
-                type="button"
-                onClick={handleExportSingleTripJson}
-                className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#FFF8F8] text-[#8A2A2A] border border-[#DFB0B0] text-xs font-black flex-shrink-0 shadow-2xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-              >
-                匯出 JSON
-              </button>
+              <div className="min-w-0">
+                <p className="text-xs font-black text-[#8A2A2A]">
+                  唯讀模式・{readOnlyReason.title}
+                </p>
+                <p className="text-[11px] font-bold text-[#6E4545] leading-snug mt-0.5">
+                  {readOnlyReason.description}
+                </p>
+              </div>
             </div>
           )}
 
@@ -1637,7 +1520,7 @@ function AuthenticatedApp() {
                  <div className="mt-2 flex flex-col sm:flex-row sm:justify-between sm:items-center px-1 gap-2">
                     <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-400">
                         <span className="w-1.5 h-1.5 rounded-full bg-sage/80 flex-shrink-0"></span>
-                        <span>{isReadOnly ? '唯讀模式：僅供瀏覽與匯出' : (swappingFromIndex !== null ? '點擊其他日期來完成對調' : '長按日期方塊後釋放，再點擊目標可對調')}</span>
+                        <span>{isReadOnly ? '唯讀模式：僅供瀏覽與匯出 PDF' : (swappingFromIndex !== null ? '點擊其他日期來完成對調' : '長按日期方塊後釋放，再點擊目標可對調')}</span>
                     </div>
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                         <button 
@@ -2465,22 +2348,14 @@ function AuthenticatedApp() {
           dayCount={tripDays.length}
           onMembershipChanged={() => {
             if (!currentTripId) return;
-            joinTripByCode(currentTripId)
-              .then((freshData) => {
-                applyTripData(freshData);
-                setCachedTrip(currentTripId, freshData);
+            fetchTripSummaryByCode(currentTripId)
+              .then((freshSummary) => {
+                setCurrentTripMeta(extractTripMeta(freshSummary));
               })
               .catch(() => {});
           }}
         />
-        <ClaimLegacyTripModal
-          isOpen={isClaimLegacyModalOpen}
-          onClose={() => setIsClaimLegacyModalOpen(false)}
-          owner={ownerContext}
-          initialTripCode={claimPrefillCode}
-          savedTrips={savedTrips}
-          onClaimed={handleLegacyTripClaimed}
-        />
+
         <BottomNav activeTab={activeTab} setTab={setActiveTab} />
         <PWAUpdateBanner
           visible={pwaUpdate.showBanner}

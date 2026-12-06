@@ -353,8 +353,16 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const handleSaveQuotaAndNote = async (user: UserProfile) => {
     if (savingUserUid) return;
     const rawDraft = quotaDrafts[user.uid];
+    if (rawDraft !== undefined && rawDraft.trim() === '') {
+      setErrorMsg('請輸入有效的建立行程額度（至少為 0）');
+      return;
+    }
     const parsedQuota = rawDraft !== undefined ? parseInt(rawDraft, 10) : user.tripQuota;
-    const nextQuota = Math.max(0, Number.isFinite(parsedQuota) ? parsedQuota : user.tripQuota);
+    if (!Number.isFinite(parsedQuota) || parsedQuota < 0) {
+      setErrorMsg('請輸入有效的建立行程額度（至少為 0）');
+      return;
+    }
+    const nextQuota = Math.floor(parsedQuota);
     const nextNote = (noteDrafts[user.uid] ?? '').trim();
     setSavingUserUid(user.uid);
     setErrorMsg(null);
@@ -434,8 +442,19 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   const handleSaveTripLimits = async (tripId: string) => {
     if (savingTripId) return;
-    const parsedMaxDays = Math.max(1, parseInt(limitMaxDaysInput || '1', 10) || 1);
-    const parsedMaxMembers = Math.max(1, parseInt(limitMaxMembersInput || '1', 10) || 1);
+    const parsedMaxDays = parseInt(limitMaxDaysInput, 10);
+    const parsedMaxMembers = parseInt(limitMaxMembersInput, 10);
+    if (
+      !limitMaxDaysInput.trim() ||
+      !limitMaxMembersInput.trim() ||
+      !Number.isFinite(parsedMaxDays) ||
+      parsedMaxDays < 1 ||
+      !Number.isFinite(parsedMaxMembers) ||
+      parsedMaxMembers < 1
+    ) {
+      setErrorMsg('請輸入有效的最大天數與人數上限（至少為 1）');
+      return;
+    }
     setLimitMaxDaysInput(String(parsedMaxDays));
     setLimitMaxMembersInput(String(parsedMaxMembers));
     setSavingTripId(tripId);
@@ -535,12 +554,33 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingConfig) return;
+    const quota = parseInt(configInputs.defaultTripQuota, 10);
+    const maxDays = parseInt(configInputs.defaultMaxDays, 10);
+    const maxMembers = parseInt(configInputs.defaultMaxMembers, 10);
+    const validDays = parseInt(configInputs.defaultValidDays, 10);
+    if (
+      !configInputs.defaultTripQuota.trim() ||
+      !configInputs.defaultMaxDays.trim() ||
+      !configInputs.defaultMaxMembers.trim() ||
+      !configInputs.defaultValidDays.trim() ||
+      !Number.isFinite(quota) ||
+      quota < 0 ||
+      !Number.isFinite(maxDays) ||
+      maxDays < 1 ||
+      !Number.isFinite(maxMembers) ||
+      maxMembers < 1 ||
+      !Number.isFinite(validDays) ||
+      validDays < 0
+    ) {
+      setErrorMsg('請完整填寫所有預設數值（最大天數與人數上限至少為 1）');
+      return;
+    }
     const nextConfig: AppConfig = {
       allowSignup: appConfig.allowSignup,
-      defaultTripQuota: Math.max(0, parseInt(configInputs.defaultTripQuota || '0', 10) || 0),
-      defaultMaxDays: Math.max(1, parseInt(configInputs.defaultMaxDays || '1', 10) || 1),
-      defaultMaxMembers: Math.max(1, parseInt(configInputs.defaultMaxMembers || '1', 10) || 1),
-      defaultValidDays: Math.max(0, parseInt(configInputs.defaultValidDays || '0', 10) || 0),
+      defaultTripQuota: quota,
+      defaultMaxDays: maxDays,
+      defaultMaxMembers: maxMembers,
+      defaultValidDays: validDays,
     };
     setAppConfig(nextConfig);
     setConfigInputs({
@@ -808,14 +848,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               type="text"
                               inputMode="numeric"
                               value={draftQuotaStr}
+                              placeholder="0"
                               onChange={(e) => {
                                 const cleaned = e.target.value.replace(/[^\d]/g, '');
                                 setQuotaDrafts((prev) => ({ ...prev, [u.uid]: cleaned }));
-                              }}
-                              onBlur={() => {
-                                if (draftQuotaStr.trim() === '') {
-                                  setQuotaDrafts((prev) => ({ ...prev, [u.uid]: '0' }));
-                                }
                               }}
                               className="w-16 h-9 text-center rounded-lg border border-[#E2D8C4] font-mono font-black text-sm"
                             />
@@ -1026,13 +1062,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                     type="text"
                                     inputMode="numeric"
                                     value={limitMaxDaysInput}
+                                    placeholder="14"
                                     onChange={(e) => setLimitMaxDaysInput(e.target.value.replace(/[^\d]/g, ''))}
-                                    onBlur={() => {
-                                      const parsed = parseInt(limitMaxDaysInput, 10);
-                                      if (!Number.isFinite(parsed) || parsed < 1) {
-                                        setLimitMaxDaysInput('1');
-                                      }
-                                    }}
                                     className="w-full h-10 px-2.5 rounded-lg bg-white border border-[#E2D8C4] font-mono font-bold text-sm"
                                   />
                                 </div>
@@ -1044,13 +1075,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                     type="text"
                                     inputMode="numeric"
                                     value={limitMaxMembersInput}
+                                    placeholder="10"
                                     onChange={(e) => setLimitMaxMembersInput(e.target.value.replace(/[^\d]/g, ''))}
-                                    onBlur={() => {
-                                      const parsed = parseInt(limitMaxMembersInput, 10);
-                                      if (!Number.isFinite(parsed) || parsed < 1) {
-                                        setLimitMaxMembersInput('1');
-                                      }
-                                    }}
                                     className="w-full h-10 px-2.5 rounded-lg bg-white border border-[#E2D8C4] font-mono font-bold text-sm"
                                   />
                                 </div>
@@ -1359,14 +1385,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       type="text"
                       inputMode="numeric"
                       value={configInputs.defaultTripQuota}
+                      placeholder="1"
                       onChange={(e) => {
                         const cleaned = e.target.value.replace(/[^\d]/g, '');
                         setConfigInputs((prev) => ({ ...prev, defaultTripQuota: cleaned }));
-                      }}
-                      onBlur={() => {
-                        if (configInputs.defaultTripQuota.trim() === '') {
-                          setConfigInputs((prev) => ({ ...prev, defaultTripQuota: '0' }));
-                        }
                       }}
                       className="w-full h-11 px-3 rounded-xl border border-[#E2D8C4] font-mono font-bold text-sm"
                     />
@@ -1380,15 +1402,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       type="text"
                       inputMode="numeric"
                       value={configInputs.defaultMaxDays}
+                      placeholder="14"
                       onChange={(e) => {
                         const cleaned = e.target.value.replace(/[^\d]/g, '');
                         setConfigInputs((prev) => ({ ...prev, defaultMaxDays: cleaned }));
-                      }}
-                      onBlur={() => {
-                        const parsed = parseInt(configInputs.defaultMaxDays, 10);
-                        if (!Number.isFinite(parsed) || parsed < 1) {
-                          setConfigInputs((prev) => ({ ...prev, defaultMaxDays: '1' }));
-                        }
                       }}
                       className="w-full h-11 px-3 rounded-xl border border-[#E2D8C4] font-mono font-bold text-sm"
                     />
@@ -1402,15 +1419,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       type="text"
                       inputMode="numeric"
                       value={configInputs.defaultMaxMembers}
+                      placeholder="10"
                       onChange={(e) => {
                         const cleaned = e.target.value.replace(/[^\d]/g, '');
                         setConfigInputs((prev) => ({ ...prev, defaultMaxMembers: cleaned }));
-                      }}
-                      onBlur={() => {
-                        const parsed = parseInt(configInputs.defaultMaxMembers, 10);
-                        if (!Number.isFinite(parsed) || parsed < 1) {
-                          setConfigInputs((prev) => ({ ...prev, defaultMaxMembers: '1' }));
-                        }
                       }}
                       className="w-full h-11 px-3 rounded-xl border border-[#E2D8C4] font-mono font-bold text-sm"
                     />
@@ -1424,14 +1436,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       type="text"
                       inputMode="numeric"
                       value={configInputs.defaultValidDays}
+                      placeholder="90"
                       onChange={(e) => {
                         const cleaned = e.target.value.replace(/[^\d]/g, '');
                         setConfigInputs((prev) => ({ ...prev, defaultValidDays: cleaned }));
-                      }}
-                      onBlur={() => {
-                        if (configInputs.defaultValidDays.trim() === '') {
-                          setConfigInputs((prev) => ({ ...prev, defaultValidDays: '0' }));
-                        }
                       }}
                       className="w-full h-11 px-3 rounded-xl border border-[#E2D8C4] font-mono font-bold text-sm"
                     />

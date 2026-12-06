@@ -8,6 +8,7 @@ const USER_PROFILE_CACHE_PREFIX = 'trip_mochi_user_profile_v1_';
 const APP_CONFIG_TTL_MS = 60_000;
 let cachedAppConfig: AppConfig | null = null;
 let cachedAppConfigAt = 0;
+let pendingAppConfigPromise: Promise<AppConfig> | null = null;
 
 export function getCachedUserProfile(uid: string): UserProfile | null {
   if (typeof window === 'undefined' || !uid) return null;
@@ -73,36 +74,37 @@ export async function fetchAppConfig(forceRefresh = false): Promise<AppConfig> {
   if (!forceRefresh && cachedAppConfig && now - cachedAppConfigAt < APP_CONFIG_TTL_MS) {
     return cachedAppConfig;
   }
-  try {
-    const configSnap = await getDoc(doc(db, 'config', 'app'));
-    const normalized = configSnap.exists()
-      ? normalizeAppConfig(configSnap.data() as Record<string, unknown>)
-      : { ...DEFAULT_APP_CONFIG };
-    cachedAppConfig = normalized;
-    cachedAppConfigAt = now;
-    return normalized;
-  } catch {
-    return cachedAppConfig || { ...DEFAULT_APP_CONFIG };
+  if (!forceRefresh && pendingAppConfigPromise) {
+    return pendingAppConfigPromise;
   }
+  const requestPromise = (async () => {
+    try {
+      const configSnap = await getDoc(doc(db, 'config', 'app'));
+      const normalized = configSnap.exists()
+        ? normalizeAppConfig(configSnap.data() as Record<string, unknown>)
+        : { ...DEFAULT_APP_CONFIG };
+      cachedAppConfig = normalized;
+      cachedAppConfigAt = Date.now();
+      return normalized;
+    } catch {
+      return cachedAppConfig || { ...DEFAULT_APP_CONFIG };
+    } finally {
+      pendingAppConfigPromise = null;
+    }
+  })();
+  pendingAppConfigPromise = requestPromise;
+  return requestPromise;
 }
 
 export async function fetchAppSignupConfig(): Promise<{ allowSignup: boolean; defaultTripQuota: number }> {
-  try {
-    const configSnap = await getDoc(doc(db, 'config', 'app'));
-    if (!configSnap.exists()) {
-      return { allowSignup: true, defaultTripQuota: 0 };
-    }
-    const data = configSnap.data();
-    return {
-      allowSignup: data.allowSignup !== false,
-      defaultTripQuota:
-        typeof data.defaultTripQuota === 'number' && data.defaultTripQuota >= 0
-          ? data.defaultTripQuota
-          : 0,
-    };
-  } catch {
-    return { allowSignup: true, defaultTripQuota: 0 };
-  }
+  const config = await fetchAppConfig();
+  return {
+    allowSignup: config.allowSignup !== false,
+    defaultTripQuota:
+      typeof config.defaultTripQuota === 'number' && config.defaultTripQuota >= 0
+        ? config.defaultTripQuota
+        : 0,
+  };
 }
 
 export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {

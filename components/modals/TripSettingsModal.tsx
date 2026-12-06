@@ -81,11 +81,9 @@ export const TripSettingsModal = ({
     const [newCurrencyCode, setNewCurrencyCode] = useState('');
     const [newCurrencyRate, setNewCurrencyRate] = useState('');
     const [copiedCode, setCopiedCode] = useState(false);
-    const [copiedUid, setCopiedUid] = useState(false);
     const [isExportPdfOpen, setIsExportPdfOpen] = useState(false);
     const [isConvertingPdf, setIsConvertingPdf] = useState(false);
     const [pdfSuccess, setPdfSuccess] = useState(false);
-    const [jsonExportSuccess, setJsonExportSuccess] = useState(false);
     const [updateCheckStatus, setUpdateCheckStatus] = useState<'idle' | 'checking' | 'latest' | 'found' | 'error'>('idle');
     const [editedTripName, setEditedTripName] = useState(tripName || '');
     const [isSavingName, setIsSavingName] = useState(false);
@@ -124,14 +122,6 @@ export const TripSettingsModal = ({
         });
     };
 
-    const handleCopyUid = () => {
-        if (!currentUserUid) return;
-        navigator.clipboard.writeText(currentUserUid).then(() => {
-            setCopiedUid(true);
-            setTimeout(() => setCopiedUid(false), 2000);
-        });
-    };
-
     const handleAddCurrency = () => {
         if (newCurrencyCode && newCurrencyRate) {
             onAddCurrency({ code: newCurrencyCode.toUpperCase(), rate: Number(newCurrencyRate) });
@@ -164,29 +154,6 @@ export const TripSettingsModal = ({
         }
     };
 
-    const handleExportTripJson = () => {
-        try {
-            const payload = {
-                exportedAt: new Date().toISOString(),
-                version: 'trip-mochi-v1',
-                ...exportData,
-            };
-            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `trip-mochi-${(tripId || 'trip').toLowerCase()}.json`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-            setJsonExportSuccess(true);
-            setTimeout(() => setJsonExportSuccess(false), 2500);
-        } catch (err) {
-            console.error('匯出行程 JSON 失敗:', err);
-        }
-    };
-
     return (
       <>
         <div 
@@ -206,7 +173,7 @@ export const TripSettingsModal = ({
                 <div className="overflow-y-auto custom-scroll flex-1 min-h-0 py-4 pr-1 space-y-6">
                     {isReadOnly && (
                         <div className="bg-[#F6DEDE] border border-[#E5B8B8] rounded-2xl px-4 py-3 text-xs font-bold text-[#8A2A2A] leading-relaxed">
-                            {readOnlyReasonTitle || '此行程目前為唯讀模式'}，無法更改標題或匯率設定，仍可匯出 JSON 與 PDF 保存紀錄。
+                            {readOnlyReasonTitle || '此行程目前為唯讀模式'}，無法更改標題或匯率設定，仍可匯出 PDF 保存紀錄。
                         </div>
                     )}
 
@@ -335,23 +302,6 @@ export const TripSettingsModal = ({
                                 )}
                             </button>
                         </div>
-                        <button
-                            type="button"
-                            onClick={handleExportTripJson}
-                            className="mt-2.5 w-full min-h-[44px] py-2.5 px-3 bg-white text-[#2D4A3A] font-black rounded-xl text-xs border-2 border-[#D8E2D6] hover:border-[#5D7A64] flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
-                        >
-                            {jsonExportSuccess ? (
-                                <>
-                                    <Check size={15} className="text-sage" />
-                                    <span>已匯出此行程 JSON！</span>
-                                </>
-                            ) : (
-                                <>
-                                    <Download size={15} className="text-sage" />
-                                    <span>匯出此行程 JSON</span>
-                                </>
-                            )}
-                        </button>
                     </div>
 
                     {/* Currency Section */}
@@ -442,30 +392,14 @@ export const TripSettingsModal = ({
                       </div>
                     )}
 
-                    {/* Account & My UID Section */}
-                    {currentUserUid && (
+                    {/* Account Section */}
+                    {(currentUserEmail || onSignOut) && (
                       <div className="border-t border-dashed border-gray-200 pt-6 space-y-3">
-                        <h4 className="text-sm font-bold text-gray-400">帳號與我的 UID</h4>
-                        <div className="bg-white border-2 border-beige-dark p-4 rounded-2xl shadow-sm space-y-2.5">
+                        <h4 className="text-sm font-bold text-gray-400">帳號設定</h4>
+                        <div className="bg-white border-2 border-beige-dark p-4 rounded-2xl shadow-sm space-y-3">
                           {currentUserEmail && (
                             <p className="text-xs font-bold text-gray-500 truncate">{currentUserEmail}</p>
                           )}
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-black text-cocoa">我的 UID</span>
-                            <button
-                              type="button"
-                              onClick={handleCopyUid}
-                              className="min-h-[36px] px-3 py-1.5 bg-sage/10 hover:bg-sage/20 text-sage font-black text-xs rounded-xl border border-sage/30 flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                            >
-                              {copiedUid ? <><Check size={14} className="text-sage"/> 已複製</> : <><Copy size={14}/> 複製 UID</>}
-                            </button>
-                          </div>
-                          <div className="bg-[#FAF8F2] border border-beige-dark rounded-xl px-3 py-2 font-mono text-xs font-bold text-cocoa break-all select-all">
-                            {currentUserUid}
-                          </div>
-                          <p className="text-[11px] text-gray-400 leading-relaxed">
-                            UID 不是祕密，可提供給管理員或貼到 Security Rules 的 ADMIN_UID_HERE。
-                          </p>
                           {onSignOut && (
                             <button
                               type="button"

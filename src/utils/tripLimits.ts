@@ -252,14 +252,14 @@ export function getTripReadOnlyReason(
     return {
       reason: 'locked',
       title: '此行程已鎖定為唯讀模式',
-      description: '管理員已鎖定此行程，無法進行新增、修改或刪除；您仍可完整瀏覽與匯出 JSON／PDF。',
+      description: '管理員已鎖定此行程，無法進行新增、修改或刪除；您仍可完整瀏覽與匯出 PDF。',
     };
   }
   if (isTripExpired(limits, nowMs)) {
     return {
       reason: 'expired',
       title: '此行程已到期（唯讀模式）',
-      description: '行程授權期間已結束，已自動轉為唯讀狀態；您仍可完整瀏覽與匯出 JSON／PDF。',
+      description: '行程授權期間已結束，已自動轉為唯讀狀態；您仍可完整瀏覽與匯出 PDF。',
     };
   }
   return null;

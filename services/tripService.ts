@@ -16,6 +16,7 @@ import {
   increment,
   query,
   where,
+  limit,
   serverTimestamp
 } from 'firebase/firestore';
 import { PocketItem, Journal, ScheduleItem, SavedTrip, TripDay, TripLimits } from '../types';
@@ -516,6 +517,29 @@ export const duplicateTrip = async (
 };
 
 /**
+ * Lightweight single-doc trip lookup (1 Firestore read) used before opening subscribeToTrip,
+ * avoiding 6 redundant subcollection reads before real-time listeners mount.
+ */
+export const fetchTripSummaryByCode = async (code: string): Promise<Record<string, any>> => {
+  try {
+    const cleanCode = code.trim().toUpperCase();
+    if (!cleanCode) throw new Error('請輸入代碼');
+    const snap = await getDoc(doc(db, 'trips', cleanCode));
+    if (!snap.exists()) {
+      throw new Error('找不到此行程碼，請檢查是否輸入正確。');
+    }
+    return snap.data() as Record<string, any>;
+  } catch (error: any) {
+    const codeStr = String(error?.code || '');
+    const msg = String(error?.message || '').toLowerCase();
+    if (codeStr.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
+      throw new Error('權限不足，您尚未加入此行程（若為朋友分享請改輸入 8 碼邀請碼）。');
+    }
+    throw error;
+  }
+};
+
+/**
  * Joins an existing trip by its 6-digit code.
  */
 export const joinTripByCode = async (code: string): Promise<any> => {
@@ -774,7 +798,7 @@ export const claimLegacyTrip = async (
 export const fetchUserTrips = async (uid: string): Promise<SavedTrip[]> => {
   if (!uid) return [];
   try {
-    const q = query(collection(db, 'trips'), where('memberUids', 'array-contains', uid));
+    const q = query(collection(db, 'trips'), where('memberUids', 'array-contains', uid), limit(50));
     const snap = await getDocs(q);
     return snap.docs.map((d) => {
       const data = d.data() as Record<string, any>;
@@ -1648,59 +1672,87 @@ export const updateTripField = async (tripId: string, field: string, value: any)
         return;
       }
 
-      // If updating pocketItems, store them in the subcollection using atomic writeBatch
+      // If updating pocketItems, store them in the subcollection using atomic writeBatch (diffing unchanged items)
       if (field === 'pocketItems' && Array.isArray(value)) {
         const pocketColRef = collection(db, 'trips', tripId, 'pocketItems');
         const existingSnap = await getDocs(pocketColRef);
+        const existingMap = new Map<string, string>();
+        for (const d of existingSnap.docs) {
+          existingMap.set(d.id, JSON.stringify(d.data()));
+        }
         const newIds = new Set(value.map(p => String(p.id)));
 
         const batch = writeBatch(db);
+        let batchCount = 0;
 
         for (const existingDoc of existingSnap.docs) {
           if (!newIds.has(existingDoc.id)) {
             batch.delete(existingDoc.ref);
+            batchCount++;
           }
         }
 
         for (const item of value) {
           if (item && item.id) {
-            const itemRef = doc(db, 'trips', tripId, 'pocketItems', String(item.id));
-            batch.set(itemRef, cleanData(item));
+            const cleaned = cleanData(item);
+            const itemId = String(item.id);
+            if (existingMap.get(itemId) !== JSON.stringify(cleaned)) {
+              const itemRef = doc(db, 'trips', tripId, 'pocketItems', itemId);
+              batch.set(itemRef, cleaned);
+              batchCount++;
+            }
           }
         }
 
         const tripRef = doc(db, 'trips', tripId);
         batch.set(tripRef, { pocketItems: [] }, { merge: true });
+        batchCount++;
 
-        await batch.commit();
+        if (batchCount > 0) {
+          await batch.commit();
+        }
         return;
       }
 
-      // If updating journals, store them in the subcollection using atomic writeBatch
+      // If updating journals, store them in the subcollection using atomic writeBatch (diffing unchanged items)
       if (field === 'journals' && Array.isArray(value)) {
         const journalColRef = collection(db, 'trips', tripId, 'journals');
         const existingSnap = await getDocs(journalColRef);
+        const existingMap = new Map<string, string>();
+        for (const d of existingSnap.docs) {
+          existingMap.set(d.id, JSON.stringify(d.data()));
+        }
         const newIds = new Set(value.map(j => String(j.id)));
 
         const batch = writeBatch(db);
+        let batchCount = 0;
 
         for (const existingDoc of existingSnap.docs) {
           if (!newIds.has(existingDoc.id)) {
             batch.delete(existingDoc.ref);
+            batchCount++;
           }
         }
 
         for (const item of value) {
           if (item && item.id) {
-            const itemRef = doc(db, 'trips', tripId, 'journals', String(item.id));
-            batch.set(itemRef, cleanData(item));
+            const cleaned = cleanData(item);
+            const itemId = String(item.id);
+            if (existingMap.get(itemId) !== JSON.stringify(cleaned)) {
+              const itemRef = doc(db, 'trips', tripId, 'journals', itemId);
+              batch.set(itemRef, cleaned);
+              batchCount++;
+            }
           }
         }
 
         const tripRef = doc(db, 'trips', tripId);
         batch.set(tripRef, { journals: [] }, { merge: true });
+        batchCount++;
 
-        await batch.commit();
+        if (batchCount > 0) {
+          await batch.commit();
+        }
         return;
       }
 
