@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
@@ -118,6 +118,25 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [configLoaded, setConfigLoaded] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
 
+  const isMountedRef = useRef(true);
+  const autoTriggeredTabsRef = useRef<Record<AdminTab, boolean>>({
+    users: false,
+    trips: false,
+    invites: false,
+    config: false,
+  });
+  const usersReqIdRef = useRef(0);
+  const tripsReqIdRef = useRef(0);
+  const invitesReqIdRef = useRef(0);
+  const configReqIdRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     setTimeout(() => {
@@ -137,14 +156,15 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   // --- Users Loaders ---
   const loadUsers = useCallback(
     async (filter: AdminUserFilter, append = false, cursor: QueryDocumentSnapshot<DocumentData> | null = null) => {
+      const reqId = ++usersReqIdRef.current;
       setUsersLoading(true);
       setErrorMsg(null);
       try {
         const res = await fetchAdminUsersPage(filter, append ? cursor : null, ADMIN_PAGE_SIZE);
+        if (!isMountedRef.current || reqId !== usersReqIdRef.current) return;
         setUsers((prev) => (append ? [...prev, ...res.items] : res.items));
         setUsersCursor(res.lastDoc);
         setUsersHasMore(res.hasMore);
-        setUsersLoaded(true);
         setQuotaDrafts((prev) => {
           const next = append ? { ...prev } : {};
           for (const u of res.items) next[u.uid] = u.tripQuota;
@@ -156,9 +176,13 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           return next;
         });
       } catch (err) {
+        if (!isMountedRef.current || reqId !== usersReqIdRef.current) return;
         setErrorMsg(err instanceof Error ? err.message : '讀取使用者失敗');
       } finally {
-        setUsersLoading(false);
+        if (isMountedRef.current && reqId === usersReqIdRef.current) {
+          setUsersLoaded(true);
+          setUsersLoading(false);
+        }
       }
     },
     []
@@ -167,18 +191,23 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   // --- Trips Loaders ---
   const loadTrips = useCallback(
     async (append = false, cursor: QueryDocumentSnapshot<DocumentData> | null = null) => {
+      const reqId = ++tripsReqIdRef.current;
       setTripsLoading(true);
       setErrorMsg(null);
       try {
         const res = await fetchAdminTripsPage(append ? cursor : null, ADMIN_PAGE_SIZE);
+        if (!isMountedRef.current || reqId !== tripsReqIdRef.current) return;
         setTrips((prev) => (append ? [...prev, ...res.items] : res.items));
         setTripsCursor(res.lastDoc);
         setTripsHasMore(res.hasMore);
-        setTripsLoaded(true);
       } catch (err) {
+        if (!isMountedRef.current || reqId !== tripsReqIdRef.current) return;
         setErrorMsg(err instanceof Error ? err.message : '讀取行程失敗');
       } finally {
-        setTripsLoading(false);
+        if (isMountedRef.current && reqId === tripsReqIdRef.current) {
+          setTripsLoaded(true);
+          setTripsLoading(false);
+        }
       }
     },
     []
@@ -187,18 +216,23 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   // --- Invites Loaders ---
   const loadInvites = useCallback(
     async (filter: AdminInviteFilter, append = false, cursor: QueryDocumentSnapshot<DocumentData> | null = null) => {
+      const reqId = ++invitesReqIdRef.current;
       setInvitesLoading(true);
       setErrorMsg(null);
       try {
         const res = await fetchAdminInvitesPage(filter, append ? cursor : null, ADMIN_PAGE_SIZE);
+        if (!isMountedRef.current || reqId !== invitesReqIdRef.current) return;
         setInvites((prev) => (append ? [...prev, ...res.items] : res.items));
         setInvitesCursor(res.lastDoc);
         setInvitesHasMore(res.hasMore);
-        setInvitesLoaded(true);
       } catch (err) {
+        if (!isMountedRef.current || reqId !== invitesReqIdRef.current) return;
         setErrorMsg(err instanceof Error ? err.message : '讀取邀請碼失敗');
       } finally {
-        setInvitesLoading(false);
+        if (isMountedRef.current && reqId === invitesReqIdRef.current) {
+          setInvitesLoaded(true);
+          setInvitesLoading(false);
+        }
       }
     },
     []
@@ -206,29 +240,46 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   // --- Config Loader ---
   const loadConfig = useCallback(async () => {
+    const reqId = ++configReqIdRef.current;
     setConfigLoading(true);
     setErrorMsg(null);
     try {
       const cfg = await fetchAdminAppConfig();
+      if (!isMountedRef.current || reqId !== configReqIdRef.current) return;
       setAppConfig(cfg);
-      setConfigLoaded(true);
     } catch (err) {
+      if (!isMountedRef.current || reqId !== configReqIdRef.current) return;
       setErrorMsg(err instanceof Error ? err.message : '讀取全站設定失敗');
     } finally {
-      setConfigLoading(false);
+      if (isMountedRef.current && reqId === configReqIdRef.current) {
+        setConfigLoaded(true);
+        setConfigLoading(false);
+      }
     }
   }, []);
 
-  // Lazy fetch per active tab only when opened
+  // Lazy fetch per active tab only once per modal mount; manual refresh/filter buttons call loaders directly
   useEffect(() => {
-    if (!isOpen) return;
-    if (activeTab === 'users' && !usersLoaded && !usersLoading) {
+    if (!isOpen) {
+      autoTriggeredTabsRef.current = {
+        users: false,
+        trips: false,
+        invites: false,
+        config: false,
+      };
+      return;
+    }
+    if (activeTab === 'users' && !usersLoaded && !autoTriggeredTabsRef.current.users) {
+      autoTriggeredTabsRef.current.users = true;
       loadUsers(userFilter, false);
-    } else if (activeTab === 'trips' && !tripsLoaded && !tripsLoading) {
+    } else if (activeTab === 'trips' && !tripsLoaded && !autoTriggeredTabsRef.current.trips) {
+      autoTriggeredTabsRef.current.trips = true;
       loadTrips(false);
-    } else if (activeTab === 'invites' && !invitesLoaded && !invitesLoading) {
+    } else if (activeTab === 'invites' && !invitesLoaded && !autoTriggeredTabsRef.current.invites) {
+      autoTriggeredTabsRef.current.invites = true;
       loadInvites(inviteFilter, false);
-    } else if (activeTab === 'config' && !configLoaded && !configLoading) {
+    } else if (activeTab === 'config' && !configLoaded && !autoTriggeredTabsRef.current.config) {
+      autoTriggeredTabsRef.current.config = true;
       loadConfig();
     }
   }, [
@@ -237,13 +288,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     userFilter,
     inviteFilter,
     usersLoaded,
-    usersLoading,
     tripsLoaded,
-    tripsLoading,
     invitesLoaded,
-    invitesLoading,
     configLoaded,
-    configLoading,
     loadUsers,
     loadTrips,
     loadInvites,

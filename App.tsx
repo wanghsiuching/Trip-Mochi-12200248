@@ -720,16 +720,14 @@ function AuthenticatedApp() {
     const cleanId = inputDetail.trim().toUpperCase();
     try {
         let targetTripId = cleanId;
-        let joinedNotice: string | null = null;
+        let joinedViaInvite: { alreadyMember: boolean } | null = null;
         if (isEightCharInviteCode(cleanId)) {
           if (!ownerContext) {
             throw new Error('請先登入帳號後再使用邀請碼加入行程。');
           }
           const joined = await joinTripWithInviteCode(cleanId, ownerContext);
           targetTripId = joined.tripId;
-          joinedNotice = joined.alreadyMember
-            ? `歡迎回到「${joined.tripName}」`
-            : `成功加入「${joined.tripName}」！`;
+          joinedViaInvite = { alreadyMember: joined.alreadyMember };
         }
         // If cached on this device, open immediately
         const cached = getCachedTrip(targetTripId);
@@ -749,8 +747,14 @@ function AuthenticatedApp() {
         ]);
         setCachedTrip(targetTripId, tripData);
         openTrip(targetTripId, tripData.name);
-        if (joinedNotice) {
-          showLimitNotice(joinedNotice, 'success');
+        if (joinedViaInvite) {
+          const tripLabel = tripData.name || '此行程';
+          showLimitNotice(
+            joinedViaInvite.alreadyMember
+              ? `歡迎回到「${tripLabel}」`
+              : `成功加入「${tripLabel}」！`,
+            'success'
+          );
         }
     } catch (e) {
       setSearchError(formatTripErrorMessage(e, '找不到此行程碼或邀請碼'));

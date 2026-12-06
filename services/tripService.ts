@@ -18,7 +18,7 @@ import {
   where,
   serverTimestamp
 } from 'firebase/firestore';
-import { PocketItem, Journal, ScheduleItem, SavedTrip, TripLimits } from '../types';
+import { PocketItem, Journal, ScheduleItem, SavedTrip, TripDay, TripLimits } from '../types';
 import { compressBase64IfNeeded, calculateImageBudget, balanceImagesForDocument } from '../utils/imageService';
 import { buildDuplicateTripPayload, partitionWritesIntoBatches, SubcollectionWriteOp } from '../src/utils/duplicateTripHelpers';
 import { fetchAppConfig } from '../src/services/userService';
