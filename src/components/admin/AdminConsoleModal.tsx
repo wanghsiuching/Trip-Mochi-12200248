@@ -81,7 +81,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [usersHasMore, setUsersHasMore] = useState(false);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersLoaded, setUsersLoaded] = useState(false);
-  const [quotaDrafts, setQuotaDrafts] = useState<Record<string, number>>({});
+  const [quotaDrafts, setQuotaDrafts] = useState<Record<string, string>>({});
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [savingUserUid, setSavingUserUid] = useState<string | null>(null);
 
@@ -93,9 +93,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [tripsLoading, setTripsLoading] = useState(false);
   const [tripsLoaded, setTripsLoaded] = useState(false);
   const [tripSearchCode, setTripSearchCode] = useState('');
+  const [isTripSearchMode, setIsTripSearchMode] = useState(false);
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
-  const [limitMaxDays, setLimitMaxDays] = useState<number>(14);
-  const [limitMaxMembers, setLimitMaxMembers] = useState<number>(10);
+  const [limitMaxDaysInput, setLimitMaxDaysInput] = useState<string>('14');
+  const [limitMaxMembersInput, setLimitMaxMembersInput] = useState<string>('10');
   const [limitExpiresDate, setLimitExpiresDate] = useState<string>('');
   const [limitLocked, setLimitLocked] = useState<boolean>(false);
   const [assignOwnerUid, setAssignOwnerUid] = useState<string>('');
@@ -114,6 +115,12 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   // Config tab state
   const [appConfig, setAppConfig] = useState<AppConfig>({ ...DEFAULT_APP_CONFIG });
+  const [configInputs, setConfigInputs] = useState({
+    defaultTripQuota: String(DEFAULT_APP_CONFIG.defaultTripQuota),
+    defaultMaxDays: String(DEFAULT_APP_CONFIG.defaultMaxDays),
+    defaultMaxMembers: String(DEFAULT_APP_CONFIG.defaultMaxMembers),
+    defaultValidDays: String(DEFAULT_APP_CONFIG.defaultValidDays),
+  });
   const [configLoading, setConfigLoading] = useState(false);
   const [configLoaded, setConfigLoaded] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
@@ -167,7 +174,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         setUsersHasMore(res.hasMore);
         setQuotaDrafts((prev) => {
           const next = append ? { ...prev } : {};
-          for (const u of res.items) next[u.uid] = u.tripQuota;
+          for (const u of res.items) next[u.uid] = String(u.tripQuota);
           return next;
         });
         setNoteDrafts((prev) => {
@@ -200,6 +207,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         setTrips((prev) => (append ? [...prev, ...res.items] : res.items));
         setTripsCursor(res.lastDoc);
         setTripsHasMore(res.hasMore);
+        if (!append) {
+          setIsTripSearchMode(false);
+        }
       } catch (err) {
         if (!isMountedRef.current || reqId !== tripsReqIdRef.current) return;
         setErrorMsg(err instanceof Error ? err.message : '讀取行程失敗');
@@ -247,6 +257,12 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       const cfg = await fetchAdminAppConfig();
       if (!isMountedRef.current || reqId !== configReqIdRef.current) return;
       setAppConfig(cfg);
+      setConfigInputs({
+        defaultTripQuota: String(cfg.defaultTripQuota),
+        defaultMaxDays: String(cfg.defaultMaxDays),
+        defaultMaxMembers: String(cfg.defaultMaxMembers),
+        defaultValidDays: String(cfg.defaultValidDays),
+      });
     } catch (err) {
       if (!isMountedRef.current || reqId !== configReqIdRef.current) return;
       setErrorMsg(err instanceof Error ? err.message : '讀取全站設定失敗');
@@ -301,8 +317,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   const handleRefreshActiveTab = () => {
     if (activeTab === 'users') loadUsers(userFilter, false);
-    else if (activeTab === 'trips') loadTrips(false);
-    else if (activeTab === 'invites') loadInvites(inviteFilter, false);
+    else if (activeTab === 'trips') {
+      const clean = tripSearchCode.trim().toUpperCase();
+      if (clean && isTripSearchMode) {
+        void executeSearchTripByCode(clean);
+      } else {
+        setTripSearchCode('');
+        setTripFilter('all');
+        setIsTripSearchMode(false);
+        void loadTrips(false);
+      }
+    } else if (activeTab === 'invites') loadInvites(inviteFilter, false);
     else if (activeTab === 'config') loadConfig();
   };
 
@@ -327,12 +352,15 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   const handleSaveQuotaAndNote = async (user: UserProfile) => {
     if (savingUserUid) return;
-    const nextQuota = Math.max(0, Math.floor(quotaDrafts[user.uid] ?? user.tripQuota));
+    const rawDraft = quotaDrafts[user.uid];
+    const parsedQuota = rawDraft !== undefined ? parseInt(rawDraft, 10) : user.tripQuota;
+    const nextQuota = Math.max(0, Number.isFinite(parsedQuota) ? parsedQuota : user.tripQuota);
     const nextNote = (noteDrafts[user.uid] ?? '').trim();
     setSavingUserUid(user.uid);
     setErrorMsg(null);
     try {
       await updateAdminUser(user.uid, { tripQuota: nextQuota, note: nextNote });
+      setQuotaDrafts((prev) => ({ ...prev, [user.uid]: String(nextQuota) }));
       setUsers((prev) =>
         prev.map((u) => (u.uid === user.uid ? { ...u, tripQuota: nextQuota, note: nextNote } : u))
       );
@@ -351,47 +379,72 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       return;
     }
     setEditingTripId(trip.id);
-    setLimitMaxDays(trip.limits.maxDays);
-    setLimitMaxMembers(trip.limits.maxMembers);
+    setLimitMaxDaysInput(String(trip.limits.maxDays));
+    setLimitMaxMembersInput(String(trip.limits.maxMembers));
     setLimitExpiresDate(formatDateInputValue(trip.limits.expiresAt));
     setLimitLocked(Boolean(trip.limits.locked));
     setAssignOwnerUid(trip.ownerUid || '');
     setKeepExistingMembers(true);
   };
 
-  const handleSearchTripByCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = tripSearchCode.trim().toUpperCase();
-    if (!clean) {
-      loadTrips(false);
-      return;
-    }
+  const executeSearchTripByCode = async (cleanCode: string) => {
+    const reqId = ++tripsReqIdRef.current;
     setTripsLoading(true);
     setErrorMsg(null);
     try {
-      const found = await fetchAdminTripById(clean);
+      const found = await fetchAdminTripById(cleanCode);
+      if (!isMountedRef.current || reqId !== tripsReqIdRef.current) return;
+      setIsTripSearchMode(true);
+      setTripFilter('all');
       setTrips(found ? [found] : []);
       setTripsHasMore(false);
       setTripsCursor(null);
       if (!found) {
-        showToast(`找不到代碼為 ${clean} 的行程`);
+        showToast(`找不到代碼為 ${cleanCode} 的行程`);
       }
     } catch (err) {
+      if (!isMountedRef.current || reqId !== tripsReqIdRef.current) return;
       setErrorMsg(err instanceof Error ? err.message : '查詢行程失敗');
     } finally {
-      setTripsLoading(false);
+      if (isMountedRef.current && reqId === tripsReqIdRef.current) {
+        setTripsLoaded(true);
+        setTripsLoading(false);
+      }
     }
+  };
+
+  const handleResetTripSearch = () => {
+    setTripSearchCode('');
+    setTripFilter('all');
+    setIsTripSearchMode(false);
+    void loadTrips(false);
+  };
+
+  const handleSearchTripByCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = tripSearchCode.trim().toUpperCase();
+    if (!clean) {
+      setTripFilter('all');
+      setIsTripSearchMode(false);
+      void loadTrips(false);
+      return;
+    }
+    await executeSearchTripByCode(clean);
   };
 
   const handleSaveTripLimits = async (tripId: string) => {
     if (savingTripId) return;
+    const parsedMaxDays = Math.max(1, parseInt(limitMaxDaysInput || '1', 10) || 1);
+    const parsedMaxMembers = Math.max(1, parseInt(limitMaxMembersInput || '1', 10) || 1);
+    setLimitMaxDaysInput(String(parsedMaxDays));
+    setLimitMaxMembersInput(String(parsedMaxMembers));
     setSavingTripId(tripId);
     setErrorMsg(null);
     try {
       const expiresAtDate = limitExpiresDate ? parseDateInputToEndOfDay(limitExpiresDate) : null;
       const updatedLimits = await updateAdminTripLimits(tripId, {
-        maxDays: limitMaxDays,
-        maxMembers: limitMaxMembers,
+        maxDays: parsedMaxDays,
+        maxMembers: parsedMaxMembers,
         expiresAtDate,
         locked: limitLocked,
       });
@@ -482,11 +535,31 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingConfig) return;
+    const nextConfig: AppConfig = {
+      allowSignup: appConfig.allowSignup,
+      defaultTripQuota: Math.max(0, parseInt(configInputs.defaultTripQuota || '0', 10) || 0),
+      defaultMaxDays: Math.max(1, parseInt(configInputs.defaultMaxDays || '1', 10) || 1),
+      defaultMaxMembers: Math.max(1, parseInt(configInputs.defaultMaxMembers || '1', 10) || 1),
+      defaultValidDays: Math.max(0, parseInt(configInputs.defaultValidDays || '0', 10) || 0),
+    };
+    setAppConfig(nextConfig);
+    setConfigInputs({
+      defaultTripQuota: String(nextConfig.defaultTripQuota),
+      defaultMaxDays: String(nextConfig.defaultMaxDays),
+      defaultMaxMembers: String(nextConfig.defaultMaxMembers),
+      defaultValidDays: String(nextConfig.defaultValidDays),
+    });
     setSavingConfig(true);
     setErrorMsg(null);
     try {
-      const saved = await saveAdminAppConfig(appConfig);
+      const saved = await saveAdminAppConfig(nextConfig);
       setAppConfig(saved);
+      setConfigInputs({
+        defaultTripQuota: String(saved.defaultTripQuota),
+        defaultMaxDays: String(saved.defaultMaxDays),
+        defaultMaxMembers: String(saved.defaultMaxMembers),
+        defaultValidDays: String(saved.defaultValidDays),
+      });
       showToast('全站預設設定已儲存');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '儲存全站設定失敗');
@@ -637,7 +710,8 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   {users.map((u) => {
                     const isSelfAdmin = u.uid === currentUid;
                     const busy = savingUserUid === u.uid;
-                    const draftQuota = quotaDrafts[u.uid] ?? u.tripQuota;
+                    const draftQuotaStr = quotaDrafts[u.uid] ?? String(u.tripQuota);
+                    const draftQuotaNum = Math.max(0, parseInt(draftQuotaStr || '0', 10) || 0);
                     const draftNote = noteDrafts[u.uid] ?? '';
                     return (
                       <div
@@ -721,28 +795,37 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                             <button
                               type="button"
                               onClick={() =>
-                                setQuotaDrafts((prev) => ({ ...prev, [u.uid]: Math.max(0, draftQuota - 1) }))
+                                setQuotaDrafts((prev) => ({
+                                  ...prev,
+                                  [u.uid]: String(Math.max(0, draftQuotaNum - 1)),
+                                }))
                               }
                               className="w-9 h-9 rounded-lg bg-[#FAF5EA] border border-[#E2D8C4] font-black text-sm cursor-pointer"
                             >
                               -
                             </button>
                             <input
-                              type="number"
-                              min={0}
-                              value={draftQuota}
-                              onChange={(e) =>
-                                setQuotaDrafts((prev) => ({
-                                  ...prev,
-                                  [u.uid]: Math.max(0, parseInt(e.target.value || '0', 10) || 0),
-                                }))
-                              }
+                              type="text"
+                              inputMode="numeric"
+                              value={draftQuotaStr}
+                              onChange={(e) => {
+                                const cleaned = e.target.value.replace(/[^\d]/g, '');
+                                setQuotaDrafts((prev) => ({ ...prev, [u.uid]: cleaned }));
+                              }}
+                              onBlur={() => {
+                                if (draftQuotaStr.trim() === '') {
+                                  setQuotaDrafts((prev) => ({ ...prev, [u.uid]: '0' }));
+                                }
+                              }}
                               className="w-16 h-9 text-center rounded-lg border border-[#E2D8C4] font-mono font-black text-sm"
                             />
                             <button
                               type="button"
                               onClick={() =>
-                                setQuotaDrafts((prev) => ({ ...prev, [u.uid]: draftQuota + 1 }))
+                                setQuotaDrafts((prev) => ({
+                                  ...prev,
+                                  [u.uid]: String(draftQuotaNum + 1),
+                                }))
                               }
                               className="w-9 h-9 rounded-lg bg-[#FAF5EA] border border-[#E2D8C4] font-black text-sm cursor-pointer"
                             >
@@ -797,16 +880,34 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   <input
                     type="text"
                     value={tripSearchCode}
-                    onChange={(e) => setTripSearchCode(e.target.value.toUpperCase())}
+                    onChange={(e) => {
+                      const nextVal = e.target.value.toUpperCase();
+                      setTripSearchCode(nextVal);
+                      if (nextVal.trim() === '' && isTripSearchMode) {
+                        setTripFilter('all');
+                        setIsTripSearchMode(false);
+                        void loadTrips(false);
+                      }
+                    }}
                     placeholder="依 6 碼行程代碼精準查詢（留空顯示全部）"
-                    className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-white border border-[#E2D8C4] text-xs sm:text-sm font-mono font-bold uppercase outline-none focus:border-[#2D4A3A]"
+                    className="w-full min-h-[44px] pl-9 pr-9 rounded-xl bg-white border border-[#E2D8C4] text-xs sm:text-sm font-mono font-bold uppercase outline-none focus:border-[#2D4A3A]"
                   />
+                  {(tripSearchCode || isTripSearchMode) && (
+                    <button
+                      type="button"
+                      onClick={handleResetTripSearch}
+                      aria-label="清除搜尋並顯示全部行程"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-[#8F8473] hover:text-[#2D4A3A] hover:bg-[#FAF5EA] flex items-center justify-center cursor-pointer"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
                 </div>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-4 rounded-xl bg-[#2D4A3A] text-white text-xs font-black cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-xl bg-[#2D4A3A] text-white text-xs font-black whitespace-nowrap cursor-pointer"
                 >
-                  查詢
+                  {tripSearchCode.trim() ? '查詢' : '顯示全部'}
                 </button>
               </form>
 
@@ -834,8 +935,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
               </div>
 
               {visibleTrips.length === 0 && !tripsLoading ? (
-                <div className="bg-white border border-dashed border-[#E2D8C4] rounded-2xl p-8 text-center text-sm font-bold text-[#8F8473]">
-                  目前列表沒有符合條件的行程（可用上方代碼查詢或點載入更多）
+                <div className="bg-white border border-dashed border-[#E2D8C4] rounded-2xl p-8 text-center text-sm font-bold text-[#8F8473] space-y-3">
+                  <p>目前列表沒有符合條件的行程（可用上方代碼查詢或點顯示全部）</p>
+                  {(isTripSearchMode || tripFilter !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={handleResetTripSearch}
+                      className="px-4 py-2 rounded-xl bg-[#FAF5EA] border border-[#E2D8C4] text-xs font-black text-[#2D4A3A] hover:border-[#2D4A3A] cursor-pointer"
+                    >
+                      顯示全部行程
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -913,10 +1023,16 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                     最大天數
                                   </label>
                                   <input
-                                    type="number"
-                                    min={1}
-                                    value={limitMaxDays}
-                                    onChange={(e) => setLimitMaxDays(Math.max(1, parseInt(e.target.value || '1', 10) || 1))}
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={limitMaxDaysInput}
+                                    onChange={(e) => setLimitMaxDaysInput(e.target.value.replace(/[^\d]/g, ''))}
+                                    onBlur={() => {
+                                      const parsed = parseInt(limitMaxDaysInput, 10);
+                                      if (!Number.isFinite(parsed) || parsed < 1) {
+                                        setLimitMaxDaysInput('1');
+                                      }
+                                    }}
                                     className="w-full h-10 px-2.5 rounded-lg bg-white border border-[#E2D8C4] font-mono font-bold text-sm"
                                   />
                                 </div>
@@ -925,10 +1041,16 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                                     人數上限
                                   </label>
                                   <input
-                                    type="number"
-                                    min={1}
-                                    value={limitMaxMembers}
-                                    onChange={(e) => setLimitMaxMembers(Math.max(1, parseInt(e.target.value || '1', 10) || 1))}
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={limitMaxMembersInput}
+                                    onChange={(e) => setLimitMaxMembersInput(e.target.value.replace(/[^\d]/g, ''))}
+                                    onBlur={() => {
+                                      const parsed = parseInt(limitMaxMembersInput, 10);
+                                      if (!Number.isFinite(parsed) || parsed < 1) {
+                                        setLimitMaxMembersInput('1');
+                                      }
+                                    }}
                                     className="w-full h-10 px-2.5 rounded-lg bg-white border border-[#E2D8C4] font-mono font-bold text-sm"
                                   />
                                 </div>
@@ -1218,7 +1340,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     onClick={() =>
                       setAppConfig((prev) => ({ ...prev, allowSignup: !prev.allowSignup }))
                     }
-                    className={`min-h-[38px] px-3.5 rounded-xl text-xs font-black border transition-colors cursor-pointer ${
+                    className={`min-h-[38px] px-3.5 rounded-xl text-xs font-black border whitespace-nowrap flex-shrink-0 transition-colors cursor-pointer ${
                       appConfig.allowSignup
                         ? 'bg-[#DCEFE2] text-[#1E5A38] border-[#BBDDC6]'
                         : 'bg-[#F6DEDE] text-[#8A2A2A] border-[#E5B8B8]'
@@ -1234,15 +1356,18 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       新帳號預設建立行程額度
                     </label>
                     <input
-                      type="number"
-                      min={0}
-                      value={appConfig.defaultTripQuota}
-                      onChange={(e) =>
-                        setAppConfig((prev) => ({
-                          ...prev,
-                          defaultTripQuota: Math.max(0, parseInt(e.target.value || '0', 10) || 0),
-                        }))
-                      }
+                      type="text"
+                      inputMode="numeric"
+                      value={configInputs.defaultTripQuota}
+                      onChange={(e) => {
+                        const cleaned = e.target.value.replace(/[^\d]/g, '');
+                        setConfigInputs((prev) => ({ ...prev, defaultTripQuota: cleaned }));
+                      }}
+                      onBlur={() => {
+                        if (configInputs.defaultTripQuota.trim() === '') {
+                          setConfigInputs((prev) => ({ ...prev, defaultTripQuota: '0' }));
+                        }
+                      }}
                       className="w-full h-11 px-3 rounded-xl border border-[#E2D8C4] font-mono font-bold text-sm"
                     />
                   </div>
@@ -1252,15 +1377,19 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       新行程預設最大天數
                     </label>
                     <input
-                      type="number"
-                      min={1}
-                      value={appConfig.defaultMaxDays}
-                      onChange={(e) =>
-                        setAppConfig((prev) => ({
-                          ...prev,
-                          defaultMaxDays: Math.max(1, parseInt(e.target.value || '1', 10) || 1),
-                        }))
-                      }
+                      type="text"
+                      inputMode="numeric"
+                      value={configInputs.defaultMaxDays}
+                      onChange={(e) => {
+                        const cleaned = e.target.value.replace(/[^\d]/g, '');
+                        setConfigInputs((prev) => ({ ...prev, defaultMaxDays: cleaned }));
+                      }}
+                      onBlur={() => {
+                        const parsed = parseInt(configInputs.defaultMaxDays, 10);
+                        if (!Number.isFinite(parsed) || parsed < 1) {
+                          setConfigInputs((prev) => ({ ...prev, defaultMaxDays: '1' }));
+                        }
+                      }}
                       className="w-full h-11 px-3 rounded-xl border border-[#E2D8C4] font-mono font-bold text-sm"
                     />
                   </div>
@@ -1270,15 +1399,19 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       新行程預設人數上限
                     </label>
                     <input
-                      type="number"
-                      min={1}
-                      value={appConfig.defaultMaxMembers}
-                      onChange={(e) =>
-                        setAppConfig((prev) => ({
-                          ...prev,
-                          defaultMaxMembers: Math.max(1, parseInt(e.target.value || '1', 10) || 1),
-                        }))
-                      }
+                      type="text"
+                      inputMode="numeric"
+                      value={configInputs.defaultMaxMembers}
+                      onChange={(e) => {
+                        const cleaned = e.target.value.replace(/[^\d]/g, '');
+                        setConfigInputs((prev) => ({ ...prev, defaultMaxMembers: cleaned }));
+                      }}
+                      onBlur={() => {
+                        const parsed = parseInt(configInputs.defaultMaxMembers, 10);
+                        if (!Number.isFinite(parsed) || parsed < 1) {
+                          setConfigInputs((prev) => ({ ...prev, defaultMaxMembers: '1' }));
+                        }
+                      }}
                       className="w-full h-11 px-3 rounded-xl border border-[#E2D8C4] font-mono font-bold text-sm"
                     />
                   </div>
@@ -1288,15 +1421,18 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       新行程預設有效天數（0＝無期限）
                     </label>
                     <input
-                      type="number"
-                      min={0}
-                      value={appConfig.defaultValidDays}
-                      onChange={(e) =>
-                        setAppConfig((prev) => ({
-                          ...prev,
-                          defaultValidDays: Math.max(0, parseInt(e.target.value || '0', 10) || 0),
-                        }))
-                      }
+                      type="text"
+                      inputMode="numeric"
+                      value={configInputs.defaultValidDays}
+                      onChange={(e) => {
+                        const cleaned = e.target.value.replace(/[^\d]/g, '');
+                        setConfigInputs((prev) => ({ ...prev, defaultValidDays: cleaned }));
+                      }}
+                      onBlur={() => {
+                        if (configInputs.defaultValidDays.trim() === '') {
+                          setConfigInputs((prev) => ({ ...prev, defaultValidDays: '0' }));
+                        }
+                      }}
                       className="w-full h-11 px-3 rounded-xl border border-[#E2D8C4] font-mono font-bold text-sm"
                     />
                   </div>

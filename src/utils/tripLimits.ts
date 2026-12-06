@@ -134,12 +134,18 @@ export function extractTripMeta(data: Record<string, unknown> | null | undefined
   };
 }
 
-export function canUserCreateTrip(profile: UserProfile | null | undefined): {
+export function canUserCreateTrip(
+  profile: UserProfile | null | undefined,
+  isSuperAdmin = false
+): {
   allowed: boolean;
   reason?: string;
 } {
   if (!profile) {
     return { allowed: false, reason: '尚未取得帳號資訊，請重新整理後再試' };
+  }
+  if (isSuperAdmin) {
+    return { allowed: true };
   }
   if (profile.status !== 'active') {
     return { allowed: false, reason: '帳號尚未啟用，無法建立新行程' };

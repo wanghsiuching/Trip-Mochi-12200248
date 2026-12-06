@@ -29,7 +29,30 @@ import {
   type AdminTripSummary,
 } from '../utils/adminHelpers';
 
+import { ADMIN_UID } from '../constants/admin';
+
 export const ADMIN_PAGE_SIZE = 25;
+
+function formatAdminError(err: unknown, fallback: string): string {
+  const rawCode =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+  const code = rawCode.replace(/^firestore\//, '');
+  const msg =
+    err instanceof Error
+      ? err.message
+      : err && typeof err === 'object' && 'message' in err
+      ? String((err as { message?: unknown }).message || '')
+      : '';
+  const lower = msg.toLowerCase();
+  if (
+    code === 'permission-denied' ||
+    lower.includes('missing or insufficient permissions') ||
+    lower.includes('permission-denied')
+  ) {
+    return `管理員權限驗證失敗（permission-denied）：請確認 Firebase Console 的 Firestore Rules 已將 ADMIN_UID_HERE 替換為「${ADMIN_UID}」並按下「發佈（Publish）」。`;
+  }
+  return formatTripErrorMessage(err, fallback);
+}
 
 export type AdminUserFilter = 'all' | 'pending' | 'active' | 'disabled';
 export type AdminInviteFilter = 'all' | 'active' | 'inactive';
@@ -81,7 +104,7 @@ export async function fetchAdminUsersPage(
       hasMore: snap.docs.length === pageSize,
     };
   } catch (err) {
-    throw new Error(formatTripErrorMessage(err, '讀取使用者清單失敗'));
+    throw new Error(formatAdminError(err, '讀取使用者清單失敗'));
   }
 }
 
@@ -103,7 +126,7 @@ export async function updateAdminUser(
     if (Object.keys(payload).length === 0) return;
     await updateDoc(doc(db, 'users', uid), payload);
   } catch (err) {
-    throw new Error(formatTripErrorMessage(err, '更新帳號設定失敗'));
+    throw new Error(formatAdminError(err, '更新帳號設定失敗'));
   }
 }
 
@@ -128,7 +151,7 @@ export async function fetchAdminTripsPage(
       hasMore: snap.docs.length === pageSize,
     };
   } catch (err) {
-    throw new Error(formatTripErrorMessage(err, '讀取行程列表失敗'));
+    throw new Error(formatAdminError(err, '讀取行程列表失敗'));
   }
 }
 
@@ -140,7 +163,7 @@ export async function fetchAdminTripById(tripId: string): Promise<AdminTripSumma
     if (!snap.exists()) return null;
     return mapRawTripToAdminSummary(snap.id, snap.data() as Record<string, unknown>);
   } catch (err) {
-    throw new Error(formatTripErrorMessage(err, '查詢指定行程失敗'));
+    throw new Error(formatAdminError(err, '查詢指定行程失敗'));
   }
 }
 
@@ -163,7 +186,7 @@ export async function updateAdminTripLimits(
     await updateDoc(doc(db, 'trips', tripId), { limits: normalized });
     return normalized;
   } catch (err) {
-    throw new Error(formatTripErrorMessage(err, '更新行程限制失敗'));
+    throw new Error(formatAdminError(err, '更新行程限制失敗'));
   }
 }
 
@@ -244,7 +267,7 @@ export async function assignAdminTripOwner(
     if (err instanceof Error && (err.message === '找不到該行程' || err.message.includes('有效的行程代碼'))) {
       throw err;
     }
-    throw new Error(formatTripErrorMessage(err, '指派擁有者失敗'));
+    throw new Error(formatAdminError(err, '指派擁有者失敗'));
   }
 }
 
@@ -286,7 +309,7 @@ export async function fetchAdminInvitesPage(
       hasMore: snap.docs.length === pageSize,
     };
   } catch (err) {
-    throw new Error(formatTripErrorMessage(err, '讀取邀請碼列表失敗'));
+    throw new Error(formatAdminError(err, '讀取邀請碼列表失敗'));
   }
 }
 
@@ -294,7 +317,7 @@ export async function toggleAdminInviteActive(code: string, active: boolean): Pr
   try {
     await updateDoc(doc(db, 'invites', code), { active });
   } catch (err) {
-    throw new Error(formatTripErrorMessage(err, '更新邀請碼狀態失敗'));
+    throw new Error(formatAdminError(err, '更新邀請碼狀態失敗'));
   }
 }
 
@@ -302,7 +325,7 @@ export async function deleteAdminInvite(code: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'invites', code));
   } catch (err) {
-    throw new Error(formatTripErrorMessage(err, '刪除邀請碼失敗'));
+    throw new Error(formatAdminError(err, '刪除邀請碼失敗'));
   }
 }
 
@@ -324,6 +347,6 @@ export async function saveAdminAppConfig(input: AppConfig): Promise<AppConfig> {
     await fetchAppConfig(true);
     return normalized;
   } catch (err) {
-    throw new Error(formatTripErrorMessage(err, '儲存全站設定失敗'));
+    throw new Error(formatAdminError(err, '儲存全站設定失敗'));
   }
 }

@@ -85,6 +85,7 @@ describe('tripLimits', () => {
     };
     expect(canUserCreateTrip(baseUser).allowed).toBe(true);
     expect(canUserCreateTrip({ ...baseUser, tripsCreated: 2 }).allowed).toBe(false);
+    expect(canUserCreateTrip({ ...baseUser, tripsCreated: 2 }, true).allowed).toBe(true);
     expect(canUserCreateTrip({ ...baseUser, status: 'pending' }).allowed).toBe(false);
 
     expect(canAddTripDay(5, { maxDays: 5, maxMembers: 8, expiresAt: null, locked: false }).allowed).toBe(false);

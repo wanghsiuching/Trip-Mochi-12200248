@@ -692,7 +692,7 @@ function AuthenticatedApp() {
   }, [currentTripId, setCurrentTripName, isReadOnly, readOnlyReason?.title, showLimitNotice]);
 
   const handleCreateTrip = async (customName: string) => {
-    const quotaCheck = canUserCreateTrip(userProfile);
+    const quotaCheck = canUserCreateTrip(userProfile, isSuperAdmin);
     if (!quotaCheck.allowed) {
       setIsCreateModalOpen(false);
       setSearchError(quotaCheck.reason || '已達建立行程上限');
@@ -898,7 +898,7 @@ function AuthenticatedApp() {
 
   const executeBackupTrip = async () => {
     if (!currentTripId || isBackingUp) return;
-    const quotaCheck = canUserCreateTrip(userProfile);
+    const quotaCheck = canUserCreateTrip(userProfile, isSuperAdmin);
     if (!quotaCheck.allowed) {
       setBackupError(quotaCheck.reason || '已達可建立行程上限');
       return;
