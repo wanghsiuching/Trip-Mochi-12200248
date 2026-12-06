@@ -4,7 +4,7 @@ import {
   MapPin, ArrowRight, Plane, Plus, X, Copy, BookOpen, ChevronLeft, Trash2,
   ChevronUp, ChevronDown, Navigation, StickyNote, Settings, AlertCircle, 
   CalendarCheck, Coins, Edit3, Users, Luggage, Briefcase, Bed, Car, Coffee, Utensils, ShoppingBag, Fuel, Ticket, Clock,
-  Train, Camera, Compass, Share2, Loader2, Bookmark, Layers, Lightbulb, Eye, ShieldCheck, KeyRound, Lock
+  Train, Camera, Compass, Share2, Loader2, Bookmark, Layers, Lightbulb, Eye, ShieldCheck, KeyRound, Lock, RefreshCw
 } from 'lucide-react';
 
 import { 
@@ -66,10 +66,11 @@ import { MochiLogo } from './src/components/MochiLogo';
 const LazyAdminConsoleModal = React.lazy(() => import('./src/components/admin/AdminConsoleModal'));
 
 function AuthenticatedApp() {
-  const { firebaseUser, userProfile, signOutUser, incrementLocalTripsCreated } = useAuth();
+  const { firebaseUser, userProfile, signOutUser, incrementLocalTripsCreated, recheckUserStatus, isRechecking } = useAuth();
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState(false);
   const [isAccessModalOpen, setIsAccessModalOpen] = useState(false);
+  const [isRefreshingLanding, setIsRefreshingLanding] = useState(false);
   const currentUserUid = userProfile?.uid || firebaseUser?.uid || '';
   const isSuperAdmin = isSuperAdminUid(currentUserUid);
   const [limitNotice, setLimitNotice] = useState<{ message: string; tone: 'error' | 'success' } | null>(null);
@@ -498,6 +499,22 @@ function AuthenticatedApp() {
     }
   }, []);
 
+  const mergeSavedTrips = useCallback((prev: SavedTrip[], cloudTrips: SavedTrip[]): SavedTrip[] => {
+    const mergedMap = new Map<string, SavedTrip>();
+    for (const t of cloudTrips) {
+      mergedMap.set(t.id, t);
+    }
+    for (const t of prev) {
+      const existing = mergedMap.get(t.id);
+      if (existing) {
+        mergedMap.set(t.id, { ...t, ...existing });
+      } else {
+        mergedMap.set(t.id, t);
+      }
+    }
+    return Array.from(mergedMap.values());
+  }, []);
+
   // Single-query cloud trip sync once per signed-in session (no onSnapshot)
   const lastFetchedTripsUidRef = useRef<string>('');
   useEffect(() => {
@@ -507,26 +524,35 @@ function AuthenticatedApp() {
       if (!active) return;
       lastFetchedTripsUidRef.current = currentUserUid;
       if (cloudTrips.length === 0) return;
-      setSavedTrips((prev) => {
-        const mergedMap = new Map<string, SavedTrip>();
-        for (const t of cloudTrips) {
-          mergedMap.set(t.id, t);
-        }
-        for (const t of prev) {
-          const existing = mergedMap.get(t.id);
-          if (existing) {
-            mergedMap.set(t.id, { ...t, ...existing });
-          } else {
-            mergedMap.set(t.id, t);
-          }
-        }
-        return Array.from(mergedMap.values());
-      });
+      setSavedTrips((prev) => mergeSavedTrips(prev, cloudTrips));
     });
     return () => {
       active = false;
     };
-  }, [currentUserUid]);
+  }, [currentUserUid, mergeSavedTrips]);
+
+  const handleRefreshLanding = useCallback(async () => {
+    if (isRefreshingLanding || isRechecking) return;
+    setIsRefreshingLanding(true);
+    try {
+      await Promise.all([
+        recheckUserStatus(),
+        currentUserUid
+          ? fetchUserTrips(currentUserUid).then((cloudTrips) => {
+              lastFetchedTripsUidRef.current = currentUserUid;
+              if (cloudTrips.length > 0) {
+                setSavedTrips((prev) => mergeSavedTrips(prev, cloudTrips));
+              }
+            })
+          : Promise.resolve(),
+      ]);
+      showLimitNotice('已重新讀取最新資料', 'success');
+    } catch {
+      showLimitNotice('重新讀取失敗，請稍後再試');
+    } finally {
+      setIsRefreshingLanding(false);
+    }
+  }, [currentUserUid, isRechecking, isRefreshingLanding, mergeSavedTrips, recheckUserStatus, showLimitNotice]);
 
   const applyTripData = useCallback((data: any) => {
     if (!data) return;
@@ -1145,6 +1171,20 @@ function AuthenticatedApp() {
       <div className="mb-8 w-full flex justify-between items-end border-b-2 border-beige-dark pb-4 gap-3">
          <div className="text-left"><h1 className="text-2xl font-black text-cocoa tracking-tight">我的旅遊手帳</h1><p className="text-gray-400 font-bold text-xs mt-1">準備好出發了嗎？</p></div>
          <div className="flex items-center gap-2">
+           <button
+             type="button"
+             onClick={handleRefreshLanding}
+             disabled={isRefreshingLanding || isRechecking}
+             aria-label="重新讀取"
+             title="重新讀取帳號額度與行程列表"
+             className="w-11 h-11 rounded-2xl bg-white text-[#2D4A3A] border-2 border-beige-dark shadow-sm flex items-center justify-center flex-shrink-0 hover:bg-[#FAF5EA] hover:border-sage active:scale-95 transition-all disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#2D4A3A] focus-visible:outline-offset-2"
+           >
+             <RefreshCw
+               size={18}
+               strokeWidth={2.5}
+               className={isRefreshingLanding || isRechecking ? 'animate-spin' : ''}
+             />
+           </button>
            {isSuperAdmin && (
              <button
                type="button"
@@ -1217,6 +1257,16 @@ function AuthenticatedApp() {
             currentUid={currentUserUid}
           />
         </React.Suspense>
+      )}
+      {limitNotice && (
+        <div
+          className={`fixed bottom-8 left-1/2 -translate-x-1/2 z-[65] text-white text-xs font-black px-4 py-2.5 rounded-full shadow-lg border-2 border-white flex items-center gap-2 animate-fade-in whitespace-nowrap max-w-[90vw] truncate ${
+            limitNotice.tone === 'success' ? 'bg-[#2D4A3A]' : 'bg-[#8A2A2A]'
+          }`}
+        >
+          <AlertCircle size={14} strokeWidth={2.5} className="flex-shrink-0" />
+          <span className="truncate">{limitNotice.message}</span>
+        </div>
       )}
     </div>
   );
