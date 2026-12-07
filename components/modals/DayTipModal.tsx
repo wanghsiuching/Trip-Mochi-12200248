@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Lightbulb, Image as ImageIcon, Trash2, Plus, Sparkles, Compass, AlertCircle, Eye, Upload } from 'lucide-react';
 import { TripDay } from '../../types';
-import { compressImageToBase64 } from '../../utils/imageService';
+import { processImageFilesWithCapacity } from '../../utils/imageService';
 import { DeleteTipConfirmModal } from './DeleteTipConfirmModal';
 import { AutoWrapInput } from '../AutoWrapInput';
+import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
 
 interface DayTipModalProps {
   isOpen: boolean;
@@ -32,6 +33,7 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
   const [content, setContent] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   const [isCompressing, setIsCompressing] = useState(false);
+  const [imageNotice, setImageNotice] = useState<string | null>(null);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -40,6 +42,7 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
       setTitle(day.tipTitle || '');
       setContent(day.tip || '');
       setPhotos(Array.isArray(day.tipPhotos) ? [...day.tipPhotos] : []);
+      setImageNotice(null);
       setIsDeleteModalOpen(false);
     }
   }, [day, isOpen]);
@@ -47,28 +50,24 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
   if (!isOpen || !day) return null;
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isReadOnly) return;
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
+    setImageNotice(null);
     setIsCompressing(true);
     try {
-      const newBase64List: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        const compressed = await compressImageToBase64(file, {
-          maxWidth: 1200,
-          quality: 0.78,
-          maxChars: 160000,
-          sharpen: true
-        });
-        if (compressed) {
-          newBase64List.push(compressed);
-        }
+      const result = await processImageFilesWithCapacity(photos, files, {
+        maxCount: 6,
+        maxTotalChars: 350000,
+      });
+      setPhotos(result.images);
+      if (result.notice) {
+        setImageNotice(result.notice);
       }
-      setPhotos(prev => [...prev, ...newBase64List]);
     } catch (err) {
       console.error('壓縮相片失敗:', err);
-      alert('上傳相片失敗，請重試');
+      setImageNotice('上傳相片失敗，請重試');
     } finally {
       setIsCompressing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -77,15 +76,18 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
 
   const handleDeletePhoto = (idx: number, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (isReadOnly) return;
     setPhotos(prev => prev.filter((_, i) => i !== idx));
   };
 
   const handleSave = () => {
+    if (isReadOnly) return;
     onSaveDayTip(day.date, title.trim(), content.trim(), photos);
     onClose();
   };
 
   const handleExecuteDelete = () => {
+    if (isReadOnly) return;
     onSaveDayTip(day.date, '', '', []);
     setTitle('');
     setContent('');
@@ -130,12 +132,13 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
             </div>
 
             <div className="flex items-center gap-2 flex-shrink-0">
-              {hasAnyContent && !isReadOnly && (
+              {hasAnyContent && (
                 <button
                   type="button"
-                  onClick={() => setIsDeleteModalOpen(true)}
-                  className="p-2 bg-white rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 border border-beige-dark shadow-sm transition-colors cursor-pointer"
-                  title="刪除今日 TIP"
+                  disabled={isReadOnly}
+                  onClick={() => !isReadOnly && setIsDeleteModalOpen(true)}
+                  className="p-2 bg-white rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 border border-beige-dark shadow-sm transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-gray-400 disabled:hover:bg-white"
+                  title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除今日 TIP'}
                 >
                   <Trash2 size={16} />
                 </button>
@@ -152,6 +155,12 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
 
           {/* Content Body */}
           <div className="flex-1 overflow-y-auto no-scrollbar py-4 space-y-4">
+            {isReadOnly && (
+              <div className="bg-[#F6DEDE] border border-[#E5B8B8] rounded-2xl px-3.5 py-2.5 text-xs font-bold text-[#8A2A2A] flex items-center gap-2">
+                <AlertCircle size={15} className="flex-shrink-0" />
+                <span>{TRIP_READONLY_NOTICE}</span>
+              </div>
+            )}
 
           {/* Title Input */}
           <div className="space-y-1">
@@ -190,17 +199,16 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
                 <ImageIcon size={14} className="text-amber-600" />
                 <span>參考相片與截圖 ({photos.length} 張)</span>
               </label>
-              {!isReadOnly && (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isCompressing}
-                  className="text-[11px] font-black text-amber-700 bg-amber-100/80 hover:bg-amber-200/80 px-2.5 py-1 rounded-xl border border-amber-300 flex items-center gap-1 transition-all active:scale-95 disabled:opacity-50"
-                >
-                  <Plus size={12} strokeWidth={3} />
-                  <span>{isCompressing ? '處理中...' : '上傳相片'}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => !isReadOnly && fileInputRef.current?.click()}
+                disabled={isReadOnly || isCompressing}
+                title={isReadOnly ? TRIP_READONLY_NOTICE : '上傳相片'}
+                className="text-[11px] font-black text-amber-700 bg-amber-100/80 hover:bg-amber-200/80 px-2.5 py-1 rounded-xl border border-amber-300 flex items-center gap-1 transition-all active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                <Plus size={12} strokeWidth={3} />
+                <span>{isCompressing ? '處理中...' : '上傳相片'}</span>
+              </button>
             </div>
 
             <input 
@@ -211,6 +219,13 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
               accept="image/*" 
               className="hidden" 
             />
+
+            {imageNotice && (
+              <div className="flex items-center gap-1.5 p-2 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs font-bold">
+                <AlertCircle size={14} className="flex-shrink-0" />
+                <span>{imageNotice}</span>
+              </div>
+            )}
 
             {/* Photos Preview Grid */}
             {photos.length > 0 ? (
@@ -287,16 +302,16 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
             >
               {isReadOnly ? '關閉' : '取消'}
             </button>
-            {!isReadOnly && (
-              <button
-                type="button"
-                onClick={handleSave}
-                className="flex-1 py-3 rounded-2xl font-black text-white bg-amber-500 hover:bg-amber-600 shadow-hard-sm border-2 border-amber-600 active:translate-y-0.5 active:shadow-none transition-all flex items-center justify-center gap-1.5 text-xs sm:text-sm cursor-pointer"
-              >
-                <Lightbulb size={15} className="fill-white" />
-                <span>保存當日 TIP</span>
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={isReadOnly}
+              onClick={handleSave}
+              title={isReadOnly ? TRIP_READONLY_NOTICE : '保存當日 TIP'}
+              className="flex-1 py-3 rounded-2xl font-black text-white bg-amber-500 hover:bg-amber-600 shadow-hard-sm border-2 border-amber-600 active:translate-y-0.5 active:shadow-none transition-all flex items-center justify-center gap-1.5 text-xs sm:text-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none"
+            >
+              <Lightbulb size={15} className="fill-white" />
+              <span>保存當日 TIP</span>
+            </button>
           </div>
         </div>
       </div>

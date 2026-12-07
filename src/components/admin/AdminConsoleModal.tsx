@@ -1109,7 +1109,6 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                 {(
                   [
                     { id: 'all', label: '全部行程' },
-                    { id: 'legacy', label: '待認領舊行程' },
                     { id: 'restricted', label: '已鎖定 / 已到期' },
                   ] as const
                 ).map((item) => (
@@ -1165,11 +1164,6 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-black bg-[#FAF5EA] border border-[#E2D8C4] text-[#4A3B32]">
                                 {trip.id}
                               </span>
-                              {!trip.ownerUid ? (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FFF0C7] text-[#7A4E00] border border-[#E7D4AF]">
-                                  舊行程（未認領）
-                                </span>
-                              ) : null}
                               {trip.limits.locked && (
                                 <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#F6DEDE] text-[#8A2A2A] border border-[#E5B8B8]">
                                   已鎖定唯讀
@@ -1322,11 +1316,11 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               </button>
                             </div>
 
-                            {/* Owner Assignment / Legacy Claim Section */}
+                            {/* Owner Assignment Section */}
                             <div className="bg-[#FAF5EA] border border-[#E2D8C4] rounded-xl p-3.5 space-y-2.5">
                               <h4 className="text-xs font-black text-[#2D4A3A] flex items-center gap-1.5">
                                 <UserCheck size={14} />
-                                <span>{trip.ownerUid ? '轉移／重設擁有者' : '指派舊行程擁有者'}</span>
+                                <span>轉移／重設擁有者</span>
                               </h4>
                               <input
                                 type="text"

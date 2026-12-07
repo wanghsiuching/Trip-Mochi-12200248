@@ -9,11 +9,13 @@ import { TransitLegEditor } from '../TransitComponents';
 import { DateTimePickerField, TimePickerField } from '../TimePickerComponents';
 import { ToggleSwitch } from './ToggleSwitch';
 import { DeleteItemConfirmModal } from './DeleteItemConfirmModal';
-import { getExchangeRate, POPULAR_CURRENCIES } from '../../utils/currency';
-import { compressImageToBase64, uploadOrCompressImage } from '../../utils/imageService';
-import { splitCost, calculateNights, DEFAULT_STAY_FEE_RATE, resolveTransitDetails } from '../../src/utils/splitCost';
+import { getExchangeRate, getAllowedCurrencyCodes, convertToTWD, isTwdCurrency, formatMissingRateWarning } from '../../utils/currency';
+import { processImageFilesWithCapacity } from '../../utils/imageService';
+import { splitCost, calculateNights, DEFAULT_STAY_FEE_RATE, resolveTransitDetails, formatTicketAmount } from '../../src/utils/splitCost';
+import { resolveParticipantIds, parseStrictNumber } from '../../src/utils/participants';
 import { AutoWrapInput } from '../AutoWrapInput';
 import { Avatar } from '../../src/avatar/Avatar';
+import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
 
 const CuteButton = ({ checked, onChange, icon: Icon, label, activeColor = 'bg-orange-100 text-orange-500 border-orange-200' }: any) => (
     <button
@@ -32,22 +34,29 @@ const CuteButton = ({ checked, onChange, icon: Icon, label, activeColor = 'bg-or
 );
 
 const CostDisplay = ({ amount, currency, hasFee, feePct, currencies }: { amount: number, currency: string, hasFee: boolean, feePct: number, currencies: Currency[] }) => {
-    const total = amount + (hasFee ? amount * (Number(feePct) / 100) : 0);
+    if (!Number.isFinite(amount) || amount <= 0) return null;
+    const total = amount + (hasFee ? amount * ((Number.isFinite(feePct) ? feePct : 0) / 100) : 0);
     const rate = getExchangeRate(currency, currencies);
-    const twdTotal = Math.round(total * rate);
+    const isTwd = isTwdCurrency(currency);
+    const twdTotal = rate !== null ? Math.round(total * rate) : null;
 
-    if (total <= 0) return null;
     return (
         <div className="mt-2 bg-gray-50 p-3 rounded-xl border border-dashed border-gray-200 space-y-1">
             <div className="flex justify-between items-center">
                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">總計 ({currency})</span>
-                <span className="text-sm font-black text-cocoa font-mono">{currency} {Math.round(total).toLocaleString()}</span>
+                <span className="text-sm font-black text-cocoa font-mono">{currency} {formatTicketAmount(total)}</span>
             </div>
-            {currency !== 'TWD' && (
-                <div className="flex justify-between items-center border-t border-gray-100 pt-1">
-                    <span className="text-[10px] font-bold text-sage uppercase tracking-wider">約台幣 (TWD) (匯率 {rate})</span>
-                    <span className="text-sm font-black text-sage font-mono">${twdTotal.toLocaleString()}</span>
-                </div>
+            {!isTwd && (
+                rate !== null && twdTotal !== null ? (
+                    <div className="flex justify-between items-center border-t border-gray-100 pt-1">
+                        <span className="text-[10px] font-bold text-sage uppercase tracking-wider">約台幣 (TWD) (匯率 {rate})</span>
+                        <span className="text-sm font-black text-sage font-mono">${twdTotal.toLocaleString()}</span>
+                    </div>
+                ) : (
+                    <div className="flex justify-between items-center border-t border-gray-100 pt-1">
+                        <span className="text-[10px] font-bold text-amber-600">{formatMissingRateWarning(currency)}</span>
+                    </div>
+                )
             )}
         </div>
     );
@@ -62,7 +71,8 @@ export const AddScheduleModal = ({
   currencies = [],
   members = [],
   currentDate,
-  tripId
+  tripId,
+  isReadOnly = false
 }: { 
   isOpen: boolean, 
   onClose: () => void, 
@@ -72,7 +82,8 @@ export const AddScheduleModal = ({
   currencies?: Currency[],
   members?: Member[],
   currentDate: string,
-  tripId?: string
+  tripId?: string,
+  isReadOnly?: boolean
 }) => {
   const [step, setStep] = useState<'category' | 'details'>('category');
   const [selectedType, setSelectedType] = useState<ItemType>('spot');
@@ -182,6 +193,7 @@ export const AddScheduleModal = ({
   const [serviceFeePercentage, setServiceFeePercentage] = useState('');
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [isPotential, setIsPotential] = useState(false);
+  const [imageNotice, setImageNotice] = useState<{ text: string; tone: 'warn' | 'error' } | null>(null);
 
   const initializedSessionRef = useRef<string | null>(null);
   const initialFlightDepRef = useRef<string>('');
@@ -244,7 +256,10 @@ export const AddScheduleModal = ({
             setFlightCurrency(initialData.flightDetails.currency || 'TWD');
             setFlightHasServiceFee(initialData.flightDetails.hasServiceFee || false);
             setFlightServiceFeePercentage(initialData.flightDetails.serviceFeePercentage?.toString() || '');
-            setFlightParticipants(initialData.flightDetails.participants && initialData.flightDetails.participants.length > 0 ? initialData.flightDetails.participants : members.map(m => m.id));
+            const resolvedFlightParts = initialData.flightDetails.participants && initialData.flightDetails.participants.length > 0
+                ? resolveParticipantIds(initialData.flightDetails.participants, members).participantIds
+                : members.map(m => m.id);
+            setFlightParticipants(resolvedFlightParts);
             setIsFlightPotential(initialData.flightDetails.isPotential || false);
         } else {
             const initFlightDep = initialData.date || currentDate || '';
@@ -298,10 +313,10 @@ export const AddScheduleModal = ({
             setStayCurrency(sd.currency || 'TWD');
             setStayHasServiceFee(typeof sd.feeEnabled === 'boolean' ? sd.feeEnabled : Boolean(sd.hasServiceFee));
             const rawPayers = Array.isArray(sd.payers) ? sd.payers : Array.isArray(sd.participants) ? sd.participants : [];
-            const resolvedIds = rawPayers.length > 0
-                ? members.filter(m => rawPayers.includes(m.name) || rawPayers.includes(m.id)).map(m => m.id)
-                : [];
-            setStayParticipants(resolvedIds.length > 0 ? resolvedIds : (rawPayers.length > 0 ? rawPayers : members.map(m => m.id)));
+            const resolvedStayParts = rawPayers.length > 0
+                ? resolveParticipantIds(rawPayers, members).participantIds
+                : members.map(m => m.id);
+            setStayParticipants(resolvedStayParts);
             setStayIncludeInBudget(typeof sd.includeInBudget === 'boolean' ? sd.includeInBudget : !(sd.isPotential ?? false));
         } else {
             setStayTotalAmount('');
@@ -340,7 +355,10 @@ export const AddScheduleModal = ({
               seatReservationFeeCurrency: 'TWD',
               notes: ''
             });
-            setTransitParticipants(initialData.transitDetails.participants && initialData.transitDetails.participants.length > 0 ? initialData.transitDetails.participants : members.map(m => m.id));
+            const resolvedTransitParts = initialData.transitDetails.participants && initialData.transitDetails.participants.length > 0
+              ? resolveParticipantIds(initialData.transitDetails.participants, members).participantIds
+              : members.map(m => m.id);
+            setTransitParticipants(resolvedTransitParts);
             const editIncludeInBudget = typeof initialData.transitDetails.includeInBudget === 'boolean'
               ? initialData.transitDetails.includeInBudget
               : !(initialData.transitDetails.isPotential ?? false);
@@ -385,7 +403,10 @@ export const AddScheduleModal = ({
            setEstimatedFuelCost(initialData.carRental.estimatedFuelCost?.toString() || '');
            setFuelCurrency(initialData.carRental.fuelCurrency || 'TWD');
            setRentalExpenses(initialData.carRental.expenses || []);
-           setRentalParticipants(initialData.carRental.participants && initialData.carRental.participants.length > 0 ? initialData.carRental.participants : members.map(m => m.id));
+           const resolvedRentalParts = initialData.carRental.participants && initialData.carRental.participants.length > 0
+             ? resolveParticipantIds(initialData.carRental.participants, members).participantIds
+             : members.map(m => m.id);
+           setRentalParticipants(resolvedRentalParts);
            setIsRentalPotential(initialData.carRental.isPotential || false);
         } else {
            const initPickup = initialData.date || currentDate || '';
@@ -405,7 +426,10 @@ export const AddScheduleModal = ({
           setSelectedCurrency(initialData.spotDetails.currency || 'TWD');
           setHasServiceFee(initialData.spotDetails.hasServiceFee || false);
           setServiceFeePercentage(initialData.spotDetails.serviceFeePercentage?.toString() || '');
-          setParticipantIds(initialData.spotDetails.participants && initialData.spotDetails.participants.length > 0 ? initialData.spotDetails.participants : members.map(m => m.id));
+          const resolvedSpotParts = initialData.spotDetails.participants && initialData.spotDetails.participants.length > 0
+            ? resolveParticipantIds(initialData.spotDetails.participants, members).participantIds
+            : members.map(m => m.id);
+          setParticipantIds(resolvedSpotParts);
           setIsPotential(initialData.spotDetails.isPotential || false);
         } else {
             setHasTicket(false);
@@ -479,18 +503,21 @@ export const AddScheduleModal = ({
     const files = e.target.files;
     if (!files || files.length === 0) return;
     setIsUploadingImage(true);
+    setImageNotice(null);
     setUploadProgressText(`1/${files.length}`);
     try {
-      const newImages: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        setUploadProgressText(`${i + 1}/${files.length}`);
-        const compressedOrUrl = await uploadOrCompressImage(files[i], tripId);
-        newImages.push(compressedOrUrl);
+      const result = await processImageFilesWithCapacity(images, files, {
+        maxCount: 10,
+        tripId,
+        onProgress: (current, total) => setUploadProgressText(`${current}/${total}`),
+      });
+      setImages(result.images);
+      if (result.notice) {
+        setImageNotice({ text: result.notice, tone: result.limitReached ? 'error' : 'warn' });
       }
-      setImages(prev => [...prev, ...newImages]);
     } catch (err) {
       console.error('圖片處理失敗', err);
-      alert('圖片處理失敗，請重試');
+      setImageNotice({ text: '圖片處理失敗，請重試', tone: 'error' });
     } finally {
       setIsUploadingImage(false);
       setUploadProgressText('');
@@ -565,7 +592,28 @@ export const AddScheduleModal = ({
     const gpsParts = gpsInput.split(/[,，\s]+/).filter(Boolean);
     if (gpsParts.length >= 2) itemData.gps = { lat: gpsParts[0], lng: gpsParts[1] };
 
+    const parseOptionalNumber = (raw: unknown): number | null => {
+      const res = parseStrictNumber(raw);
+      return res.ok ? res.value : null;
+    };
+
     if (selectedType === 'flight') {
+        const parsedFlightCost = flightCost.trim() === '' ? 0 : parseOptionalNumber(flightCost);
+        if (parsedFlightCost === null) {
+          setSaveError('請輸入有效的機票金額');
+          return;
+        }
+        const parsedFlightFee = flightHasServiceFee && flightServiceFeePercentage.trim() !== ''
+          ? parseOptionalNumber(flightServiceFeePercentage)
+          : 0;
+        if (parsedFlightFee === null) {
+          setSaveError('請輸入有效的手續費比例');
+          return;
+        }
+        if (parsedFlightCost > 0 && flightParticipants.length === 0) {
+          setSaveError('請至少選一位分攤的人');
+          return;
+        }
         itemData.flightDetails = {
             airline: flightAirline, flightCode, departureDate: flightDepDate, departureTime: flightDepTime, arrivalDate: flightArrDate, arrivalTime: flightArrTime, departureAirport: flightDepAirport, arrivalAirport: flightArrAirport,
             hasTransit: flightHasTransit || !!flightTransitAirport || !!flightTransitCity,
@@ -579,7 +627,7 @@ export const AddScheduleModal = ({
             secondLegDuration: flightSecondLegDuration,
             flightDuration: flightDuration,
             checkedBag: flightCheckedBag, carryOnBag: flightCarryOnBag,
-            cost: Number(flightCost) || 0, currency: flightCurrency, hasServiceFee: flightHasServiceFee, serviceFeePercentage: flightHasServiceFee ? (Number(flightServiceFeePercentage) || 0) : undefined, participants: flightParticipants, isPotential: isFlightPotential
+            cost: parsedFlightCost, currency: flightCurrency, hasServiceFee: flightHasServiceFee, serviceFeePercentage: flightHasServiceFee ? parsedFlightFee : undefined, participants: flightParticipants, isPotential: isFlightPotential
         };
         if (flightDepDate && (initialFlightDateMatchedRef.current || flightDepDate !== initialFlightDepRef.current)) {
           itemData.date = flightDepDate;
@@ -588,16 +636,19 @@ export const AddScheduleModal = ({
     }
     if (selectedType === 'stay') {
       const trimmedTotal = stayTotalAmount.trim();
-      const hasEnteredTotal = trimmedTotal !== '' && !Number.isNaN(Number(trimmedTotal));
+      const parsedTotal = trimmedTotal !== '' ? parseOptionalNumber(trimmedTotal) : null;
+      if (trimmedTotal !== '' && parsedTotal === null) {
+        setSaveError('請輸入有效的住宿總價');
+        return;
+      }
+      const hasEnteredTotal = parsedTotal !== null;
       if (hasEnteredTotal && stayParticipants.length === 0) {
-        setSaveError('請至少選 1 位分攤人員');
+        setSaveError('請至少選一位分攤的人');
         return;
       }
       itemData.checkIn = checkInTime || checkIn;
       itemData.checkOut = checkOutTime || checkOut;
       itemData.meals = { breakfast: hasBreakfast, dinner: hasDinner };
-
-      const payerNames = stayParticipants.map(id => members.find(m => m.id === id)?.name || id);
 
       if (!hasEnteredTotal && legacyStayDetails) {
         // 舊格式資料若未重填總價，保留原始舊欄位不覆蓋
@@ -613,9 +664,9 @@ export const AddScheduleModal = ({
       } else {
         // 僅儲存原始輸入，不儲存計算結果 (perPerson / sum 等由 splitCost 即時計算)
         itemData.stayDetails = {
-          ...(hasEnteredTotal ? { totalAmount: Number(trimmedTotal) } : {}),
+          ...(hasEnteredTotal && parsedTotal !== null ? { totalAmount: parsedTotal } : {}),
           currency: stayCurrency,
-          payers: payerNames,
+          payers: stayParticipants,
           feeEnabled: stayHasServiceFee,
           feeRate: DEFAULT_STAY_FEE_RATE,
           rounding: 'ceil',
@@ -646,7 +697,7 @@ export const AddScheduleModal = ({
           resolvedCheck.unitPrice > 0 ||
           resolvedCheck.extraItems.some(e => e.amount > 0);
         if (hasTransitExpense && transitParticipants.length === 0) {
-          setSaveError('請至少選 1 位分攤人員');
+          setSaveError('請至少選一位分攤的人');
           return;
         }
         const effectiveDepartureTime = transitLegs[0]?.departureTime || finalTime;
@@ -660,14 +711,40 @@ export const AddScheduleModal = ({
         };
         itemData.time = effectiveDepartureTime;
       } else {
+        const parsedRentalCost = rentalCost.trim() === '' ? 0 : parseOptionalNumber(rentalCost);
+        const parsedFuelCost = estimatedFuelCost.trim() === '' ? 0 : parseOptionalNumber(estimatedFuelCost);
+        const parsedRentalFee = rentalHasServiceFee && rentalServiceFeePercentage.trim() !== ''
+          ? parseOptionalNumber(rentalServiceFeePercentage)
+          : 0;
+        if (hasRental && (parsedRentalCost === null || parsedFuelCost === null || parsedRentalFee === null)) {
+          setSaveError('請輸入有效的租車金額或比例');
+          return;
+        }
+        const hasInvalidRentalExtra = hasRental && rentalExpenses.some(e => {
+          const amtEmpty = String(e.amount ?? '').trim() === '';
+          const feeEmpty = !e.hasServiceFee || String(e.serviceFeePercentage ?? '').trim() === '';
+          return (!amtEmpty && parseOptionalNumber(e.amount) === null) || (!feeEmpty && parseOptionalNumber(e.serviceFeePercentage) === null);
+        });
+        if (hasInvalidRentalExtra) {
+          setSaveError('請輸入有效的額外費用金額或手續費比例');
+          return;
+        }
+        const hasAnyRentalCost =
+          (parsedRentalCost ?? 0) > 0 ||
+          (parsedFuelCost ?? 0) > 0 ||
+          rentalExpenses.some(e => (parseOptionalNumber(e.amount) ?? 0) > 0);
+        if (hasRental && hasAnyRentalCost && rentalParticipants.length === 0) {
+          setSaveError('請至少選一位分攤的人');
+          return;
+        }
         itemData.carRental = {
           hasRental, company: hasRental ? rentalCompany : undefined, carModel: hasRental ? carModel : undefined,
           pickupDate: hasRental ? pickupDate : undefined,
           pickupTime: hasRental ? pickupTime : undefined,
           returnDate: hasRental ? returnDate : undefined,
           returnTime: hasRental ? returnTime : undefined,
-          rentalCost: hasRental ? (Number(rentalCost) || 0) : undefined, rentalCurrency: hasRental ? rentalCurrency : undefined, hasServiceFee: hasRental ? rentalHasServiceFee : false, serviceFeePercentage: hasRental ? (Number(rentalServiceFeePercentage) || 0) : undefined,
-          estimatedFuelCost: hasRental ? (Number(estimatedFuelCost) || 0) : undefined, fuelCurrency: hasRental ? fuelCurrency : undefined, expenses: hasRental ? rentalExpenses.map(e => ({...e, amount: Number(e.amount)||0, serviceFeePercentage: Number(e.serviceFeePercentage)||0})) : [], participants: hasRental ? rentalParticipants : [], isPotential: hasRental ? isRentalPotential : false
+          rentalCost: hasRental ? (parsedRentalCost ?? 0) : undefined, rentalCurrency: hasRental ? rentalCurrency : undefined, hasServiceFee: hasRental ? rentalHasServiceFee : false, serviceFeePercentage: hasRental ? (parsedRentalFee ?? 0) : undefined,
+          estimatedFuelCost: hasRental ? (parsedFuelCost ?? 0) : undefined, fuelCurrency: hasRental ? fuelCurrency : undefined, expenses: hasRental ? rentalExpenses.map(e => ({...e, amount: parseOptionalNumber(e.amount) ?? 0, serviceFeePercentage: parseOptionalNumber(e.serviceFeePercentage) ?? 0})) : [], participants: hasRental ? rentalParticipants : [], isPotential: hasRental ? isRentalPotential : false
         };
         if (pickupDate && (initialRentalDateMatchedRef.current || pickupDate !== initialPickupRef.current)) {
           itemData.date = pickupDate;
@@ -678,15 +755,27 @@ export const AddScheduleModal = ({
     }
     if (selectedType === 'spot' || selectedType === 'food') {
       const effectiveHasTicket = selectedType === 'food'
-        ? (hasTicket || Number(ticketCost) > 0)
+        ? (hasTicket || (parseOptionalNumber(ticketCost) ?? 0) > 0)
         : hasTicket;
+      const parsedTicketCost = ticketCost.trim() === '' ? 0 : parseOptionalNumber(ticketCost);
+      const parsedSpotFee = hasServiceFee && serviceFeePercentage.trim() !== ''
+        ? parseOptionalNumber(serviceFeePercentage)
+        : 0;
+      if (effectiveHasTicket && (parsedTicketCost === null || parsedSpotFee === null)) {
+        setSaveError('請輸入有效的金額或手續費比例');
+        return;
+      }
+      if (effectiveHasTicket && (parsedTicketCost ?? 0) > 0 && participantIds.length === 0) {
+        setSaveError('請至少選一位分攤的人');
+        return;
+      }
       itemData.spotDetails = {
         hasTicket: effectiveHasTicket,
-        ticketCost: effectiveHasTicket ? (Number(ticketCost) || 0) : undefined,
+        ticketCost: effectiveHasTicket ? (parsedTicketCost ?? 0) : undefined,
         currency: effectiveHasTicket ? selectedCurrency : undefined,
         hasServiceFee: effectiveHasTicket ? hasServiceFee : false,
-        serviceFee: (effectiveHasTicket && hasServiceFee) ? (Number(ticketCost) || 0) * (Number(serviceFeePercentage) || 0) / 100 : undefined,
-        serviceFeePercentage: (effectiveHasTicket && hasServiceFee) ? (Number(serviceFeePercentage) || 0) : undefined,
+        serviceFee: (effectiveHasTicket && hasServiceFee) ? (parsedTicketCost ?? 0) * (parsedSpotFee ?? 0) / 100 : undefined,
+        serviceFeePercentage: (effectiveHasTicket && hasServiceFee) ? (parsedSpotFee ?? 0) : undefined,
         participants: effectiveHasTicket ? participantIds : undefined,
         isPotential: effectiveHasTicket ? isPotential : false
       };
@@ -712,7 +801,7 @@ export const AddScheduleModal = ({
   };
 
   // Reusable Components
-  const availableCurrencyCodes = Array.from(new Set(['TWD', ...currencies.map(c => c.code), ...POPULAR_CURRENCIES.map(c => c.code)]));
+  const availableCurrencyCodes = getAllowedCurrencyCodes(currencies);
 
   const CurrencySelect = ({ value, onChange, id, className = '' }: { value: string, onChange: (v: string) => void, id?: string, className?: string }) => (
       <select id={id} value={value} onChange={e => onChange(e.target.value)} className={`bg-white p-2 rounded-lg border border-beige-dark outline-none text-xs font-bold text-cocoa max-w-full min-h-[44px] ${className}`}>
@@ -731,7 +820,10 @@ export const AddScheduleModal = ({
                       key={m.id}
                       type="button"
                       aria-pressed={isSelected}
-                      onClick={() => toggle(m.id)}
+                      onClick={() => {
+                        toggle(m.id);
+                        if (saveError) setSaveError(null);
+                      }}
                       className={`min-h-[44px] flex items-center gap-1.5 pl-2 pr-3.5 py-2 rounded-xl text-xs font-bold border-2 transition-all ${isSelected ? 'bg-sage text-white border-sage shadow-sm' : 'bg-white text-gray-500 border-beige-dark hover:border-sage/50'}`}
                   >
                       <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white">
@@ -745,27 +837,43 @@ export const AddScheduleModal = ({
   );
 
   // Helper to calculate total rental cost including extras and fees
-  const calculateTotalRental = () => {
+  const calculateTotalRental = (): { totalInRentalCurrency: number; missingCurrencies: string[] } => {
     let totalInRentalCurrency = 0;
     const baseAmount = Number(rentalCost) || 0;
     const baseWithFee = baseAmount + (rentalHasServiceFee ? baseAmount * (Number(rentalServiceFeePercentage) || 0) / 100 : 0);
-    
+    const missingSet = new Set<string>();
+
     totalInRentalCurrency += baseWithFee;
 
     // Convert each extra expense to rentalCurrency if possible
     const rentalRate = getExchangeRate(rentalCurrency, currencies);
-    
+
     rentalExpenses.forEach(exp => {
       const expAmount = Number(exp.amount) || 0;
       const expWithFee = expAmount + (exp.hasServiceFee ? expAmount * (Number(exp.serviceFeePercentage) || 0) / 100 : 0);
-      const expRate = getExchangeRate(exp.currency, currencies);
-      
-      // Convert extra to TWD then to rentalCurrency
+      if (expWithFee === 0) return;
+      const expCurrency = exp.currency || rentalCurrency;
+      if (expCurrency === rentalCurrency) {
+        totalInRentalCurrency += expWithFee;
+        return;
+      }
+      const expRate = getExchangeRate(expCurrency, currencies);
+      if (expRate === null) {
+        missingSet.add(expCurrency);
+        return;
+      }
+      if (rentalRate === null) {
+        missingSet.add(rentalCurrency);
+        return;
+      }
       const amountInTWD = expWithFee * expRate;
-      totalInRentalCurrency += amountInTWD / (rentalRate || 1);
+      totalInRentalCurrency += amountInTWD / rentalRate;
     });
 
-    return totalInRentalCurrency;
+    return {
+      totalInRentalCurrency,
+      missingCurrencies: Array.from(missingSet),
+    };
   };
 
   if (!isOpen) return null;
@@ -809,9 +917,10 @@ export const AddScheduleModal = ({
                     {initialData && onDelete && (
                       <button
                         type="button"
-                        onClick={() => setIsDeleteScheduleConfirmOpen(true)}
-                        className="p-2 bg-red-50 hover:bg-red-100 text-red-500 rounded-full border border-red-200 shadow-xs transition-colors flex-shrink-0"
-                        title="刪除此行程項目"
+                        disabled={isReadOnly}
+                        onClick={() => !isReadOnly && setIsDeleteScheduleConfirmOpen(true)}
+                        className="p-2 bg-red-50 hover:bg-red-100 text-red-500 rounded-full border border-red-200 shadow-xs transition-colors flex-shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                        title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除此行程項目'}
                       >
                         <Trash2 size={16} />
                       </button>
@@ -819,6 +928,11 @@ export const AddScheduleModal = ({
                     <button onClick={onClose} className="p-2 bg-white rounded-full text-gray-400 hover:text-red-400 border border-beige-dark shadow-sm transition-colors"><X size={18}/></button>
                   </div>
                </div>
+               {isReadOnly && (
+                 <div className="mb-3 px-3.5 py-2 rounded-xl bg-[#FBF2F2] border border-[#E5B8B8] text-xs font-black text-[#8A2A2A]">
+                   {TRIP_READONLY_NOTICE}
+                 </div>
+               )}
 
                <div className="space-y-4 overflow-y-auto custom-scroll flex-1 min-h-0 pr-1 pb-4">
                {/* Basic Info */}
@@ -995,12 +1109,12 @@ export const AddScheduleModal = ({
                           <div className="pt-2 border-t border-dashed border-cyan-200 mt-2">
                              <div className="text-xs font-bold text-cyan-600 mb-2 flex items-center gap-1"><DollarSign size={12}/> 每人機票金額 (單人票價)</div>
                              <div className="flex gap-2 mb-2">
-                                <div className="bg-white p-2 rounded-xl border border-beige-dark shadow-sm flex-[2]"><input type="number" value={flightCost} onChange={(e) => setFlightCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/></div>
+                                <div className="bg-white p-2 rounded-xl border border-beige-dark shadow-sm flex-[2]"><input type="number" step="any" inputMode="decimal" value={flightCost} onChange={(e) => setFlightCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/></div>
                                 <div className="w-24"><CurrencySelect value={flightCurrency} onChange={setFlightCurrency}/></div>
                              </div>
                              <div className="flex items-center gap-4 mb-2">
                                  <ToggleSwitch checked={flightHasServiceFee} onChange={setFlightHasServiceFee} label="含稅/手續費" colorClass="bg-cyan-400" />
-                                 {flightHasServiceFee && <div className="flex items-center bg-white px-2 py-1 rounded border border-beige-dark"><input type="number" value={flightServiceFeePercentage} onChange={e => setFlightServiceFeePercentage(e.target.value)} className="w-8 bg-transparent text-xs font-bold outline-none text-right text-cocoa" placeholder="0"/><span className="text-xs font-bold text-gray-400 ml-1">%</span></div>}
+                                 {flightHasServiceFee && <div className="flex items-center bg-white px-2 py-1 rounded border border-beige-dark"><input type="number" step="any" inputMode="decimal" value={flightServiceFeePercentage} onChange={e => setFlightServiceFeePercentage(e.target.value)} className="w-12 bg-transparent text-xs font-bold outline-none text-right text-cocoa" placeholder="0"/><span className="text-xs font-bold text-gray-400 ml-1">%</span></div>}
                              </div>
                              <CostDisplay amount={Number(flightCost)} currency={flightCurrency} hasFee={flightHasServiceFee} feePct={Number(flightServiceFeePercentage)} currencies={currencies} />
                              
@@ -1134,7 +1248,7 @@ export const AddScheduleModal = ({
                                       <div className="flex items-center justify-between gap-2">
                                           <span className="text-xs font-black text-gray-600">誰要分攤</span>
                                           <span className={`text-xs font-black font-sans tabular-nums ${stayParticipants.length > 0 ? 'text-sage-dark' : 'text-red-500'}`}>
-                                              {stayParticipants.length > 0 ? `已選 ${stayParticipants.length} 人` : '請至少選 1 人'}
+                                              {stayParticipants.length > 0 ? `已選 ${stayParticipants.length} 人` : '請至少選一位分攤的人'}
                                           </span>
                                       </div>
                                       <ParticipantsSelector selected={stayParticipants} toggle={(id) => toggleParticipant(id, setStayParticipants)}/>
@@ -1205,9 +1319,14 @@ export const AddScheduleModal = ({
                                                       ? `已無條件進位 · 每人每晚約 ${stayCurrency} ${split.perPersonPerNight.toLocaleString('en-US')}`
                                                       : '已無條件進位 · 每人每晚約 —'
                                                   : stayParticipants.length === 0 && hasTotalInput
-                                                  ? '請至少選 1 人'
+                                                  ? '請至少選一位分攤的人'
                                                   : '已無條件進位 · 每人每晚約 —'}
                                           </p>
+                                          {hasTotalInput && !isTwdCurrency(stayCurrency) && getExchangeRate(stayCurrency, currencies) === null && (
+                                              <p className="text-[11px] font-bold text-amber-200 mt-1 text-right">
+                                                  {formatMissingRateWarning(stayCurrency)}
+                                              </p>
+                                          )}
                                       </div>
                                   </div>
 
@@ -1328,22 +1447,34 @@ export const AddScheduleModal = ({
                              <div className="pt-2 border-t border-dashed border-blue-200 mt-2">
                                 <div className="text-xs font-bold text-gray-500 mb-2 flex items-center gap-1"><DollarSign size={12}/> 每人租車金額 (單人費用)</div>
                                 <div className="flex gap-2 mb-2">
-                                   <div className="bg-white p-2 rounded-xl border border-beige-dark shadow-sm flex-[2]"><input type="number" value={rentalCost} onChange={(e) => setRentalCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/></div>
+                                   <div className="bg-white p-2 rounded-xl border border-beige-dark shadow-sm flex-[2]"><input type="number" step="any" inputMode="decimal" value={rentalCost} onChange={(e) => setRentalCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/></div>
                                    <div className="w-24"><CurrencySelect value={rentalCurrency} onChange={setRentalCurrency}/></div>
                                 </div>
                                 <div className="flex items-center gap-4 mb-2">
                                     <ToggleSwitch checked={rentalHasServiceFee} onChange={setRentalHasServiceFee} label="含稅/手續費" colorClass="bg-blue-400" />
-                                    {rentalHasServiceFee && <div className="flex items-center bg-white px-2 py-1 rounded border border-beige-dark"><input type="number" value={rentalServiceFeePercentage} onChange={e => setRentalServiceFeePercentage(e.target.value)} className="w-8 bg-transparent text-xs font-bold outline-none text-right text-cocoa" placeholder="0"/><span className="text-xs font-bold text-gray-400 ml-1">%</span></div>}
+                                    {rentalHasServiceFee && <div className="flex items-center bg-white px-2 py-1 rounded border border-beige-dark"><input type="number" step="any" inputMode="decimal" value={rentalServiceFeePercentage} onChange={e => setRentalServiceFeePercentage(e.target.value)} className="w-12 bg-transparent text-xs font-bold outline-none text-right text-cocoa" placeholder="0"/><span className="text-xs font-bold text-gray-400 ml-1">%</span></div>}
                                 </div>
                                 {/* Use real-time total rental calculation */}
-                                <CostDisplay amount={calculateTotalRental()} currency={rentalCurrency} hasFee={false} feePct={0} currencies={currencies} />
+                                {(() => {
+                                  const rentalCalc = calculateTotalRental();
+                                  return (
+                                    <>
+                                      <CostDisplay amount={rentalCalc.totalInRentalCurrency} currency={rentalCurrency} hasFee={false} feePct={0} currencies={currencies} />
+                                      {rentalCalc.missingCurrencies.map(code => (
+                                        <p key={code} className="text-[11px] font-bold text-amber-600 mt-1">
+                                          {formatMissingRateWarning(code)}
+                                        </p>
+                                      ))}
+                                    </>
+                                  );
+                                })()}
                              </div>
 
                              {/* Fuel Cost */}
                              <div className="pt-2 border-t border-dashed border-blue-200 mt-1">
                                 <div className="text-xs font-bold text-gray-500 mb-2 flex items-center gap-1"><Fuel size={12}/> 每人預估油資</div>
                                 <div className="flex gap-2 mb-2">
-                                   <div className="bg-white p-2 rounded-xl border border-beige-dark shadow-sm flex-[2]"><input type="number" value={estimatedFuelCost} onChange={(e) => setEstimatedFuelCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/></div>
+                                   <div className="bg-white p-2 rounded-xl border border-beige-dark shadow-sm flex-[2]"><input type="number" step="any" inputMode="decimal" value={estimatedFuelCost} onChange={(e) => setEstimatedFuelCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/></div>
                                    <div className="w-24"><CurrencySelect value={fuelCurrency} onChange={setFuelCurrency}/></div>
                                 </div>
                              </div>
@@ -1363,16 +1494,27 @@ export const AddScheduleModal = ({
                                         <div className="flex gap-2 items-center">
                                             <div className="flex-1 min-w-0">
                                                 <div className="flex gap-1">
-                                                    <input type="number" value={exp.amount} onChange={e => updateRentalExpense(exp.id, 'amount', e.target.value)} placeholder="每人金額" className="flex-1 bg-gray-50 p-2 rounded-lg border border-beige-dark text-xs font-bold text-cocoa outline-none focus:border-blue-300 min-w-0"/>
+                                                    <input type="number" step="any" inputMode="decimal" value={exp.amount} onChange={e => updateRentalExpense(exp.id, 'amount', e.target.value)} placeholder="每人金額" className="flex-1 bg-gray-50 p-2 rounded-lg border border-beige-dark text-xs font-bold text-cocoa outline-none focus:border-blue-300 min-w-0"/>
                                                     <div className="w-24 flex-shrink-0"><CurrencySelect value={exp.currency || 'TWD'} onChange={v => updateRentalExpense(exp.id, 'currency', v)}/></div>
                                                 </div>
                                             </div>
                                         </div>
-                                        {Number(exp.amount) > 0 && (
-                                            <div className="mt-2 text-[10px] font-black text-blue-500 text-right">
-                                                約 TWD ${Math.round(Number(exp.amount) * (currencies.find(c => c.code === exp.currency)?.rate || (exp.currency === 'TWD' ? 1 : 1))).toLocaleString()}
-                                            </div>
-                                        )}
+                                        {Number(exp.amount) > 0 && (() => {
+                                            const expCurr = exp.currency || 'TWD';
+                                            const twdVal = convertToTWD(Number(exp.amount), expCurr, currencies);
+                                            if (twdVal === null) {
+                                              return (
+                                                <div className="mt-2 text-[10px] font-bold text-amber-600 text-right">
+                                                    {formatMissingRateWarning(expCurr)}
+                                                </div>
+                                              );
+                                            }
+                                            return (
+                                                <div className="mt-2 text-[10px] font-black text-blue-500 text-right">
+                                                    約 TWD ${Math.round(twdVal).toLocaleString()}
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
                                 ))}
                              </div>
@@ -1407,7 +1549,7 @@ export const AddScheduleModal = ({
                       <div className="flex gap-2">
                          <div className="bg-white p-3 rounded-2xl border-2 border-beige-dark shadow-sm flex-[2]">
                             <label className="text-[10px] font-bold text-gray-400 block mb-1">{selectedType === 'food' ? '每人餐費金額 (單人預估)' : '每人金額 (單人票價／單價)'}</label>
-                            <input type="number" value={ticketCost} onChange={(e) => setTicketCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/>
+                            <input type="number" step="any" inputMode="decimal" value={ticketCost} onChange={(e) => setTicketCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/>
                          </div>
                          <div className="w-24 bg-white p-3 rounded-2xl border-2 border-beige-dark shadow-sm">
                              <label className="text-[10px] font-bold text-gray-400 block mb-1">幣別</label>
@@ -1416,7 +1558,7 @@ export const AddScheduleModal = ({
                       </div>
                       <div className="flex items-center gap-4 mb-1">
                             <ToggleSwitch checked={hasServiceFee} onChange={setHasServiceFee} label="含稅/手續費" />
-                            {hasServiceFee && <div className="flex items-center bg-white px-2 py-1 rounded border border-beige-dark"><input type="number" value={serviceFeePercentage} onChange={e => setServiceFeePercentage(e.target.value)} className="w-8 bg-transparent text-xs font-bold outline-none text-right text-cocoa" placeholder="0"/><span className="text-xs font-bold text-gray-400 ml-1">%</span></div>}
+                            {hasServiceFee && <div className="flex items-center bg-white px-2 py-1 rounded border border-beige-dark"><input type="number" step="any" inputMode="decimal" value={serviceFeePercentage} onChange={e => setServiceFeePercentage(e.target.value)} className="w-12 bg-transparent text-xs font-bold outline-none text-right text-cocoa" placeholder="0"/><span className="text-xs font-bold text-gray-400 ml-1">%</span></div>}
                       </div>
                       <CostDisplay amount={Number(ticketCost)} currency={selectedCurrency} hasFee={hasServiceFee} feePct={Number(serviceFeePercentage)} currencies={currencies} />
 
@@ -1453,6 +1595,27 @@ export const AddScheduleModal = ({
                    className="hidden"
                    id="schedule-photo-upload"
                 />
+
+                {imageNotice && (
+                  <div
+                    className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-bold animate-fade-in ${
+                      imageNotice.tone === 'error'
+                        ? 'bg-red-50 border-red-200 text-red-600'
+                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                    }`}
+                  >
+                    <AlertCircle size={14} className="flex-shrink-0" />
+                    <span className="flex-1">{imageNotice.text}</span>
+                    <button
+                      type="button"
+                      onClick={() => setImageNotice(null)}
+                      className="p-0.5 hover:opacity-70 cursor-pointer"
+                      aria-label="關閉提示"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                )}
 
                 {/* Uploaded Images List with Reorder Controls */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -1690,21 +1853,25 @@ export const AddScheduleModal = ({
              {initialData && onDelete && (
                <button 
                  type="button" 
-                 onClick={() => setIsDeleteScheduleConfirmOpen(true)}
-                 disabled={isSaving}
-                 className="px-4 sm:px-5 py-4 rounded-2xl font-bold bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-600 border-2 border-red-200 transition-all active:translate-y-1 flex items-center justify-center gap-2 text-base flex-shrink-0 shadow-sm disabled:opacity-50"
-                 title="刪除此行程項目"
+                 onClick={() => !isReadOnly && setIsDeleteScheduleConfirmOpen(true)}
+                 disabled={isReadOnly || isSaving}
+                 className="px-4 sm:px-5 py-4 rounded-2xl font-bold bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-600 border-2 border-red-200 transition-all active:translate-y-1 flex items-center justify-center gap-2 text-base flex-shrink-0 shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
+                 title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除此行程項目'}
                >
                  <Trash2 size={18} strokeWidth={2.5} />
                  <span>刪除項目</span>
                </button>
              )}
              <button 
-               onClick={handleSubmit} 
-               disabled={isSaving || isUploadingImage}
-               className="flex-1 py-4 rounded-2xl bg-sage text-white text-lg font-bold shadow-hard-sage active:translate-y-1 active:shadow-none transition-all border-2 border-sage disabled:bg-gray-400 disabled:border-gray-400 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+               type="button"
+               onClick={() => !isReadOnly && handleSubmit()} 
+               disabled={isReadOnly || isSaving || isUploadingImage}
+               title={isReadOnly ? TRIP_READONLY_NOTICE : undefined}
+               className="flex-1 py-4 rounded-2xl bg-sage text-white text-lg font-bold shadow-hard-sage active:translate-y-1 active:shadow-none transition-all border-2 border-sage disabled:bg-gray-400 disabled:border-gray-400 disabled:shadow-none disabled:cursor-not-allowed flex items-center justify-center gap-2"
              >
-               {isSaving ? (
+               {isReadOnly ? (
+                 '唯讀模式'
+               ) : isSaving ? (
                  <>
                    <Loader2 size={20} className="animate-spin" />
                    <span>儲存中...</span>

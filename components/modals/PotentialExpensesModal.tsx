@@ -4,6 +4,8 @@ import { X, Coins } from 'lucide-react';
 import { ScheduleItem, Currency, Member } from '../../types';
 import { Avatar } from '../../src/avatar/Avatar';
 import { resolveStayDetails, resolveTransitDetails, formatTicketAmount } from '../../src/utils/splitCost';
+import { convertToTWD, formatMissingRateWarning, formatMissingRatesSummary } from '../../utils/currency';
+import { DELETED_MEMBER_LABEL, resolveParticipantIds } from '../../src/utils/participants';
 
 export const PotentialExpensesModal = ({ 
     isOpen, onClose, items, currencies, members, onJumpToSchedule 
@@ -14,13 +16,8 @@ export const PotentialExpensesModal = ({
 }) => {
     if (!isOpen) return null;
 
-    const toTWD = (amount: number, currency: string) => {
-        if (currency === 'TWD') return amount;
-        const rate = currencies.find(c => c.code === currency)?.rate || 1;
-        return amount * rate;
-    };
-
     let totalPotentialTWD = 0;
+    let missingRateCount = 0;
     const memberTotals: Record<string, number> = {};
     members.forEach(m => memberTotals[m.id] = 0);
 
@@ -34,8 +31,11 @@ export const PotentialExpensesModal = ({
         feePct: number; 
         amount: number; 
         originalCurrency: string; 
+        twdAmount: number | null;
+        missingRate: boolean;
         type: string; 
         participants: string[];
+        missingEntries: string[];
         detail?: string;
     }[] = [];
 
@@ -43,17 +43,21 @@ export const PotentialExpensesModal = ({
         const fee = hasFee ? cost * (feePct / 100) : 0;
         const total = cost + fee;
         if (total > 0) {
-            const twd = toTWD(total, currency);
-            const splitCount = participants.length > 0 ? participants.length : 1; 
-            totalPotentialTWD += twd * splitCount;
-            
-            const perMember = twd;
-            
-            participants.forEach(pid => {
-                if (memberTotals[pid] !== undefined) {
-                    memberTotals[pid] += perMember;
-                }
-            });
+            const resolvedParticipants = resolveParticipantIds(participants, members);
+            const splitCount = resolvedParticipants.totalCount > 0 ? resolvedParticipants.totalCount : 1;
+            const twd = convertToTWD(total, currency, currencies);
+            const missingRate = twd === null;
+
+            if (missingRate) {
+                missingRateCount += 1;
+            } else {
+                totalPotentialTWD += twd * splitCount;
+                resolvedParticipants.participantIds.forEach(pid => {
+                    if (memberTotals[pid] !== undefined) {
+                        memberTotals[pid] += twd;
+                    }
+                });
+            }
 
             potentialItems.push({ 
                 id,
@@ -65,8 +69,11 @@ export const PotentialExpensesModal = ({
                 feePct,
                 amount: total, 
                 originalCurrency: currency, 
+                twdAmount: twd,
+                missingRate,
                 type,
-                participants,
+                participants: resolvedParticipants.participantIds,
+                missingEntries: resolvedParticipants.missingEntries,
                 detail,
             });
         }
@@ -129,11 +136,11 @@ export const PotentialExpensesModal = ({
                         const detailParts = [
                             `每張 ${resolvedTransit.currency} ${formatTicketAmount(resolvedTransit.unitPrice)} × ${resolvedTransit.ticketCount} 張`,
                         ];
-                        if (resolvedTransit.feeEnabled && resolvedTransit.feePercentage > 0) {
+                        if (resolvedTransit.feeEnabled && resolvedTransit.feePercentage !== 0) {
                             detailParts.push(`含${resolvedTransit.feePercentage}%手續費`);
                         }
                         detailParts.push(`總計 ${resolvedTransit.currency} ${formatTicketAmount(resolvedTransit.split.sum)}`);
-                        detailParts.push(`${resolvedTransit.participantIds.length} 人分攤`);
+                        detailParts.push(`${resolvedTransit.participantIds.length + resolvedTransit.missingParticipantEntries.length} 人分攤`);
                         processCost(
                             item.id, item.date,
                             `${item.title} (大眾交通票價)`, '交通',
@@ -216,9 +223,14 @@ export const PotentialExpensesModal = ({
                 </div>
                 
                 <div className="overflow-y-auto custom-scroll flex-1 min-h-0 py-4 pr-1 space-y-6">
-                    <div className="bg-yellow-50 p-4 rounded-2xl border-2 border-yellow-200 flex justify-between items-center shadow-sm">
-                        <span className="font-bold text-yellow-800 text-sm">預估總額 (約略 TWD)</span>
-                        <span className="font-black text-2xl text-yellow-600">${Math.round(totalPotentialTWD).toLocaleString()}</span>
+                    <div className="bg-yellow-50 p-4 rounded-2xl border-2 border-yellow-200 space-y-1.5 shadow-sm">
+                        <div className="flex justify-between items-center">
+                            <span className="font-bold text-yellow-800 text-sm">預估總額 (約略 TWD)</span>
+                            <span className="font-black text-2xl text-yellow-600">${formatTicketAmount(totalPotentialTWD)}</span>
+                        </div>
+                        {missingRateCount > 0 && (
+                            <p className="text-[11px] font-bold text-amber-700">{formatMissingRatesSummary(missingRateCount)}</p>
+                        )}
                     </div>
 
                     {totalPotentialTWD > 0 && (
@@ -233,7 +245,7 @@ export const PotentialExpensesModal = ({
                                             </span>
                                             <span className="text-xs font-bold text-cocoa">{m.name}</span>
                                         </div>
-                                        <span className="text-xs font-black text-sage font-sans tabular-nums">${Math.round(memberTotals[m.id]).toLocaleString()}</span>
+                                        <span className="text-xs font-black text-sage font-sans tabular-nums">${formatTicketAmount(memberTotals[m.id])}</span>
                                     </div>
                                 ))}
                             </div>
@@ -260,26 +272,32 @@ export const PotentialExpensesModal = ({
                                             : ''
                                     }`}
                                 >
-                                    <div className="flex justify-between items-center">
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded font-bold">{p.type}</span>
-                                            <span className="font-bold text-cocoa text-sm">{p.title}</span>
+                                    <div className="flex justify-between items-center gap-2">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <span className="text-[10px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded font-bold flex-shrink-0">{p.type}</span>
+                                            <span className="font-bold text-cocoa text-sm truncate">{p.title}</span>
                                         </div>
-                                        <div className="text-sm font-black text-cocoa">
-                                            ≈ NT$ {Math.round(toTWD(p.amount, p.originalCurrency)).toLocaleString()}
-                                        </div>
+                                        {p.missingRate ? (
+                                            <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg whitespace-nowrap">
+                                                {formatMissingRateWarning(p.originalCurrency)}
+                                            </span>
+                                        ) : (
+                                            <div className="text-sm font-black text-cocoa whitespace-nowrap">
+                                                ≈ NT$ {formatTicketAmount(p.twdAmount ?? 0)}
+                                            </div>
+                                        )}
                                     </div>
-                                    <div className="flex justify-between items-center pt-1 border-t border-dashed border-gray-100">
+                                    <div className="flex justify-between items-center pt-1 border-t border-dashed border-gray-100 gap-2">
                                         <div className="text-[10px] font-bold text-gray-400">
                                             {p.detail ? (
                                                 <span>{p.detail}</span>
-                                            ) : p.hasFee ? (
-                                                <span>原幣: {p.originalCurrency} {p.cost.toLocaleString()} + {p.feePct}%手續費 = <strong className="text-amber-800 font-sans tabular-nums">{p.originalCurrency} {Math.round(p.amount * 100) / 100}</strong></span>
+                                            ) : p.hasFee && p.feePct !== 0 ? (
+                                                <span>原幣: {p.originalCurrency} {formatTicketAmount(p.cost)} + {p.feePct}%手續費 = <strong className="text-amber-800 font-sans tabular-nums">{p.originalCurrency} {formatTicketAmount(p.amount)}</strong></span>
                                             ) : (
-                                                <span>原幣: {p.originalCurrency} {p.cost.toLocaleString()}</span>
+                                                <span>原幣: {p.originalCurrency} {formatTicketAmount(p.cost)}</span>
                                             )}
                                         </div>
-                                        <div className="flex -space-x-1.5">
+                                        <div className="flex -space-x-1.5 items-center flex-shrink-0">
                                             {p.participants.map(pid => {
                                                 const mem = members.find(m => m.id === pid);
                                                 if (!mem) return null;
@@ -289,6 +307,11 @@ export const PotentialExpensesModal = ({
                                                     </div>
                                                 )
                                             })}
+                                            {p.missingEntries.map((_, mIdx) => (
+                                                <span key={`missing-${mIdx}`} className="text-[9px] font-bold text-gray-500 bg-gray-100 border border-white px-1.5 py-0.5 rounded-full">
+                                                    {DELETED_MEMBER_LABEL}
+                                                </span>
+                                            ))}
                                         </div>
                                     </div>
                                 </div>

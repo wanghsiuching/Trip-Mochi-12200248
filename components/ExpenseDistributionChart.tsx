@@ -2,9 +2,11 @@ import React, { useState, useMemo } from 'react';
 import * as d3 from 'd3';
 import { 
   PieChart as PieIcon, Car, Bed, Utensils, Ticket, ShoppingBag, 
-  Layers, ChevronDown, ChevronUp, Sparkles, TrendingUp 
+  Layers, ChevronDown, ChevronUp, Sparkles, TrendingUp, AlertCircle 
 } from 'lucide-react';
-import { Expense, Currency } from '../types';
+import { Expense, Currency, Member } from '../types';
+import { getExchangeRate, formatMissingRatesSummary } from '../utils/currency';
+import { resolveParticipantIds, resolveSingleMember } from '../src/utils/participants';
 
 export type ExpenseCategoryKey = 'transport' | 'accommodation' | 'dining' | 'spot' | 'other';
 
@@ -100,6 +102,7 @@ export function detectExpenseCategory(expense: Expense): ExpenseCategoryKey {
 interface ExpenseDistributionChartProps {
   expenses: Expense[];
   currencies: Currency[];
+  members?: Member[];
   title?: string;
   filterMember?: string;
   defaultExpanded?: boolean;
@@ -108,6 +111,7 @@ interface ExpenseDistributionChartProps {
 export const ExpenseDistributionChart: React.FC<ExpenseDistributionChartProps> = ({
   expenses,
   currencies,
+  members = [],
   title = '費用類別分佈',
   filterMember = 'all',
   defaultExpanded = true,
@@ -116,16 +120,17 @@ export const ExpenseDistributionChart: React.FC<ExpenseDistributionChartProps> =
   const [selectedCategory, setSelectedCategory] = useState<ExpenseCategoryKey | null>(null);
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
-  // Helper: exchange rate
-  const getExchangeRate = (code: string): number => currencies.find(c => c.code === code)?.rate || 1;
+  const resolvedFilterMember = useMemo(
+    () => (filterMember !== 'all' ? resolveSingleMember(filterMember, members) : null),
+    [filterMember, members]
+  );
 
-  const calculateTWD = (amount: number, currency: string, hasFee: boolean = false, feePct: number = 0): number => {
-    let totalAmount = amount;
-    if (hasFee) {
-      totalAmount = amount + (amount * (feePct / 100));
-    }
-    if (currency === 'TWD') return totalAmount;
-    const rate = getExchangeRate(currency);
+  const calculateTWD = (amount: number, currency: string, hasFee: boolean = false, feePct: number = 0): number | null => {
+    const rate = getExchangeRate(currency, currencies);
+    if (rate === null) return null;
+    const pct = Number.isFinite(feePct) ? feePct : 0;
+    const totalAmount = hasFee ? amount + (amount * (pct / 100)) : amount;
+    if (rate === 1 && (!currency || currency.trim().toUpperCase() === 'TWD')) return totalAmount;
     return Math.round(totalAmount * rate);
   };
 
@@ -136,12 +141,15 @@ export const ExpenseDistributionChart: React.FC<ExpenseDistributionChartProps> =
       if (e.category === 'public_fund' && e.fundType === 'deposit') return false;
 
       if (filterMember === 'all') return true;
-      return e.payer === filterMember || e.involvedMembers?.includes(filterMember);
+      const targetKey = resolvedFilterMember?.id || filterMember;
+      const resolvedPayer = resolveSingleMember(e.payer, members);
+      const resolvedInvolved = resolveParticipantIds(e.involvedMembers, members);
+      return resolvedPayer.id === targetKey || resolvedInvolved.participantIds.includes(targetKey);
     });
-  }, [expenses, filterMember]);
+  }, [expenses, filterMember, resolvedFilterMember, members]);
 
   // Aggregate category stats
-  const { categoryData, totalSpentTWD, activeCategoryDetails } = useMemo(() => {
+  const { categoryData, totalSpentTWD, missingRateCount, activeCategoryDetails } = useMemo(() => {
     const totals: Record<ExpenseCategoryKey, { amount: number; count: number }> = {
       transport: { amount: 0, count: 0 },
       accommodation: { amount: 0, count: 0 },
@@ -151,18 +159,28 @@ export const ExpenseDistributionChart: React.FC<ExpenseDistributionChartProps> =
     };
 
     let total = 0;
+    let missing = 0;
 
     relevantExpenses.forEach(exp => {
       const cat = detectExpenseCategory(exp);
-      const twd = calculateTWD(Number(exp.amount) || 0, exp.currency, exp.hasServiceFee || false, exp.serviceFeePercentage || 0);
+      const twd = calculateTWD(Number(exp.amount) || 0, exp.currency, exp.hasServiceFee || false, Number(exp.serviceFeePercentage) || 0);
+      if (twd === null) {
+        missing += 1;
+        return;
+      }
 
-      // If filtering for a specific member, compute their share
+      // If filtering for a specific member, compute their share (using deduplicated count)
       let shareTWD = twd;
-      if (filterMember !== 'all' && exp.involvedMembers && exp.involvedMembers.length > 0) {
-        if (exp.involvedMembers.includes(filterMember)) {
-          shareTWD = twd / exp.involvedMembers.length;
-        } else if (exp.payer === filterMember) {
-          shareTWD = twd;
+      if (filterMember !== 'all') {
+        const targetKey = resolvedFilterMember?.id || filterMember;
+        const resolvedPayer = resolveSingleMember(exp.payer, members);
+        const resolvedInvolved = resolveParticipantIds(exp.involvedMembers, members);
+        if (resolvedInvolved.totalCount > 0) {
+          if (resolvedInvolved.participantIds.includes(targetKey)) {
+            shareTWD = twd / resolvedInvolved.totalCount;
+          } else if (resolvedPayer.id === targetKey) {
+            shareTWD = twd;
+          }
         }
       }
 
@@ -194,9 +212,10 @@ export const ExpenseDistributionChart: React.FC<ExpenseDistributionChartProps> =
     return {
       categoryData: data,
       totalSpentTWD: Math.round(total),
+      missingRateCount: missing,
       activeCategoryDetails: hoveredCategory || selectedCategory,
     };
-  }, [relevantExpenses, filterMember, currencies, hoveredCategory, selectedCategory]);
+  }, [relevantExpenses, filterMember, resolvedFilterMember, members, currencies, hoveredCategory, selectedCategory]);
 
   // Generate D3 Pie Layout
   const pieSlices = useMemo(() => {
@@ -256,13 +275,19 @@ export const ExpenseDistributionChart: React.FC<ExpenseDistributionChartProps> =
               {title}
               {filterMember !== 'all' && (
                 <span className="text-sm bg-beige text-cocoa px-2.5 py-0.5 rounded-full font-bold">
-                  {filterMember}
+                  {resolvedFilterMember?.name || filterMember}
                 </span>
               )}
             </h3>
             <p className="text-sm font-bold text-gray-500 font-sans tabular-nums tracking-tight">
               總支出 NT$ {totalSpentTWD.toLocaleString()} · 共 {relevantExpenses.length} 筆
             </p>
+            {missingRateCount > 0 && (
+              <p className="text-xs font-bold text-amber-700 mt-0.5 flex items-center gap-1">
+                <AlertCircle size={12} className="flex-shrink-0" />
+                <span>{formatMissingRatesSummary(missingRateCount)}</span>
+              </p>
+            )}
           </div>
         </div>
 

@@ -159,37 +159,39 @@ export const TripCoverPhotoBanner: React.FC<TripCoverPhotoBannerProps> = memo(({
           referrerPolicy="no-referrer"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-0 group-hover/cover:opacity-100 transition-opacity pointer-events-none" />
-        {!isReadOnly && (
-          <div
-            className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5"
-            onClick={(e) => e.stopPropagation()}
+        <div
+          className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            disabled={isReadOnly}
+            onClick={() => {
+              if (isReadOnly) return;
+              if (isEditingOffset) {
+                commitIfChanged();
+              }
+              onToggleEditOffset();
+            }}
+            className="px-2.5 py-1 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-[10px] font-black flex items-center gap-1 border border-white/20 shadow-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            title={isReadOnly ? '此行程已到期／已鎖定，僅可檢視與匯出' : '調整封面照片上下顯示位置'}
           >
-            <button
-              type="button"
-              onClick={() => {
-                if (isEditingOffset) {
-                  commitIfChanged();
-                }
-                onToggleEditOffset();
-              }}
-              className="px-2.5 py-1 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-[10px] font-black flex items-center gap-1 border border-white/20 shadow-sm cursor-pointer"
-              title="調整封面照片上下顯示位置"
-            >
-              <Move size={11} /> 位置
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                clearPendingTimer();
-                onRemoveCoverPhoto();
-              }}
-              className="p-1.5 rounded-full bg-black/55 hover:bg-red-500 backdrop-blur-md text-white border border-white/20 shadow-sm cursor-pointer transition-colors"
-              title="移除封面照片"
-            >
-              <Trash2 size={11} />
-            </button>
-          </div>
-        )}
+            <Move size={11} /> 位置
+          </button>
+          <button
+            type="button"
+            disabled={isReadOnly}
+            onClick={() => {
+              if (isReadOnly) return;
+              clearPendingTimer();
+              onRemoveCoverPhoto();
+            }}
+            className="p-1.5 rounded-full bg-black/55 hover:bg-red-500 backdrop-blur-md text-white border border-white/20 shadow-sm cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-black/55"
+            title={isReadOnly ? '此行程已到期／已鎖定，僅可檢視與匯出' : '移除封面照片'}
+          >
+            <Trash2 size={11} />
+          </button>
+        </div>
       </div>
 
       {!isReadOnly && isEditingOffset && (

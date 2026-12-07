@@ -1,7 +1,8 @@
 import { BookingFlight, BookingCarRental, TransitLeg, TransitFareDetails, ScheduleItem, BookingTrain, BookingTicket, Member, Currency } from '../../types';
 import { TransportItemModel, TransportSegmentModel, LocationNode, TransferInfo, TransportType, TransportTicketSummary } from './types';
 import { getTransportMeta } from './TransportIcon';
-import { resolveTransitDetails, getRateForCurrency } from '../../src/utils/splitCost';
+import { resolveTransitDetails } from '../../src/utils/splitCost';
+import { getExchangeRate, isTwdCurrency } from '../../utils/currency';
 
 /**
  * 輔助解析時間 (HH:mm) 差距為可讀字串 (例如 "1h 20m")
@@ -443,13 +444,15 @@ export const transitLegsToTransport = (
     extraContext?.members || []
   );
 
-  const rate = getRateForCurrency(resolvedTransit.currency, extraContext?.currencies || []);
+  const rate = getExchangeRate(resolvedTransit.currency, extraContext?.currencies || []);
+  const isMissingRate = !isTwdCurrency(resolvedTransit.currency) && rate === null;
   const totalTWD =
-    resolvedTransit.currency !== 'TWD' && resolvedTransit.split.sum > 0
+    !isTwdCurrency(resolvedTransit.currency) && rate !== null && resolvedTransit.split.sum > 0
       ? Math.round(resolvedTransit.split.sum * rate)
       : undefined;
   const perPersonTWD =
-    resolvedTransit.currency !== 'TWD' &&
+    !isTwdCurrency(resolvedTransit.currency) &&
+    rate !== null &&
     resolvedTransit.split.exactPerPerson !== null &&
     resolvedTransit.split.exactPerPerson > 0
       ? Math.round(resolvedTransit.split.exactPerPerson * rate)
@@ -469,12 +472,13 @@ export const transitLegsToTransport = (
     ticketSubtotal: resolvedTransit.split.subtotal,
     ticketTotalWithFee: resolvedTransit.split.sum,
     perPerson: resolvedTransit.split.perPerson,
-    peopleCount: resolvedTransit.participantIds.length,
+    peopleCount: resolvedTransit.participantIds.length + resolvedTransit.missingParticipantEntries.length,
     isPotential: resolvedTransit.isPotential,
     passUsed: resolvedTransit.passUsed,
     extraItems: resolvedTransit.extraItems.length > 0 ? resolvedTransit.extraItems : undefined,
     totalTWD,
     perPersonTWD,
+    missingRateCurrency: isMissingRate ? resolvedTransit.currency : undefined,
   };
 
   // 組合座位字串

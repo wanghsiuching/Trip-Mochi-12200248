@@ -7,6 +7,9 @@ import { Avatar } from '../src/avatar/Avatar';
 import { defaultAvatarId, parseAvatarId } from '../src/avatar/avatarSvg';
 import { resolveStayDetails, resolveTransitDetails, formatTicketAmount } from '../src/utils/splitCost';
 import { AutoWrapInput } from './AutoWrapInput';
+import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
+import { convertToTWD, formatMissingRateWarning, formatMissingRatesSummary } from '../utils/currency';
+import { resolveParticipantIds, hasDuplicateMemberName } from '../src/utils/participants';
 
 interface MembersViewProps {
   members: Member[];
@@ -45,6 +48,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const [includePotential, setIncludePotential] = useState(false);
   const potentialClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [form, setForm] = useState<{ id: string; name: string; avatar?: string }>({ id: '', name: '' });
+  const [memberNameError, setMemberNameError] = useState<string>('');
 
   useEffect(() => {
     return () => {
@@ -70,31 +74,96 @@ export const MembersView: React.FC<MembersViewProps> = ({
     }, 240);
   };
 
-  const toTWD = (amount: number, currency: string) => {
-    if (currency === 'TWD') return amount;
-    const rate = currencies.find(c => c.code === currency)?.rate || 1;
-    return amount * rate;
-  };
-
   const calculateMemberCosts = (memberId: string) => {
       const member = members.find(m => m.id === memberId);
-      if (!member) return { totalConfirmed: 0, totalPotentialOnly: 0, totalAll: 0, confirmedBreakdown: [], potentialBreakdown: [], allBreakdown: [] };
+      if (!member) {
+        return {
+          totalConfirmed: 0,
+          totalPotentialOnly: 0,
+          totalAll: 0,
+          missingConfirmedCount: 0,
+          missingPotentialCount: 0,
+          missingCurrencies: [] as string[],
+          confirmedBreakdown: [],
+          potentialBreakdown: [],
+          allBreakdown: [],
+        };
+      }
       
       let totalConfirmed = 0;
       let totalPotentialOnly = 0;
-      const allBreakdown: { id: string, date: string, title: string, amount: number, type: string, isPotential: boolean, category: 'schedule' | 'expense', detail?: string }[] = [];
+      let missingConfirmedCount = 0;
+      let missingPotentialCount = 0;
+      const missingCurrencySet = new Set<string>();
+      const allBreakdown: {
+        id: string;
+        date: string;
+        title: string;
+        amount: number;
+        origAmount?: number;
+        currency?: string;
+        missingRate?: boolean;
+        type: string;
+        isPotential: boolean;
+        category: 'schedule' | 'expense';
+        detail?: string;
+      }[] = [];
 
-      const processItemCost = (id: string, date: string, title: string, type: string, cost: number, currency: string, hasFee: boolean, feePct: number, participants: string[], isPotential: boolean, detail?: string) => {
+      const processItemCost = (
+        id: string,
+        date: string,
+        title: string,
+        type: string,
+        cost: number,
+        currency: string,
+        hasFee: boolean,
+        feePct: number,
+        participants: string[] | undefined,
+        isPotential: boolean,
+        detail?: string,
+        alreadyResolvedParticipants: boolean = false
+      ) => {
           const base = Number(cost) || 0;
-          if (base <= 0) return; // 實付費用為 0 時不計入分攤總計與明細
+          if (base <= 0) return;
 
-          const effectiveParticipants = (participants && participants.length > 0) ? participants : members.map(m => m.id);
-          if (effectiveParticipants.includes(memberId)) {
-              const fee = hasFee ? base * (Number(feePct) || 0) / 100 : 0;
+          let effectiveParticipantIds: string[];
+          if (alreadyResolvedParticipants) {
+            effectiveParticipantIds = Array.isArray(participants) ? participants : [];
+          } else {
+            const hasField = Array.isArray(participants) && participants.length > 0;
+            effectiveParticipantIds = hasField
+              ? resolveParticipantIds(participants, members).participantIds
+              : members.map(m => m.id);
+          }
+
+          if (effectiveParticipantIds.includes(memberId)) {
+              const pct = Number.isFinite(Number(feePct)) ? Number(feePct) : 0;
+              const fee = hasFee ? base * pct / 100 : 0;
               const total = base + fee;
               if (total <= 0) return;
               const perPerson = total;
-              const twdAmount = toTWD(perPerson, currency);
+              const twdAmount = convertToTWD(perPerson, currency, currencies);
+
+              if (twdAmount === null) {
+                  const code = (currency || '外幣').trim().toUpperCase();
+                  missingCurrencySet.add(code);
+                  if (isPotential) missingPotentialCount += 1;
+                  else missingConfirmedCount += 1;
+                  allBreakdown.push({
+                    id,
+                    date,
+                    title,
+                    amount: 0,
+                    origAmount: perPerson,
+                    currency: code,
+                    missingRate: true,
+                    type,
+                    isPotential,
+                    category: 'schedule',
+                    detail,
+                  });
+                  return;
+              }
 
               if (isPotential) {
                   totalPotentialOnly += twdAmount;
@@ -109,7 +178,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
       scheduleItems.forEach(item => {
           if (item.type === 'flight' && item.flightDetails) {
-              processItemCost(item.id, item.date, item.title, '機票', Number(item.flightDetails.cost) || 0, item.flightDetails.currency || 'TWD', item.flightDetails.hasServiceFee || false, Number(item.flightDetails.serviceFeePercentage) || 0, item.flightDetails.participants || [], item.flightDetails.isPotential || false);
+              processItemCost(item.id, item.date, item.title, '機票', Number(item.flightDetails.cost) || 0, item.flightDetails.currency || 'TWD', item.flightDetails.hasServiceFee || false, Number(item.flightDetails.serviceFeePercentage) || 0, item.flightDetails.participants, item.flightDetails.isPotential || false);
           }
           if (item.type === 'stay' && item.stayDetails) {
               const resolvedStay = resolveStayDetails(item.stayDetails, members);
@@ -124,7 +193,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
                       false,
                       0,
                       resolvedStay.participantIds,
-                      resolvedStay.isPotential
+                      resolvedStay.isPotential,
+                      undefined,
+                      true
                   );
               } else {
                   processItemCost(
@@ -136,8 +207,10 @@ export const MembersView: React.FC<MembersViewProps> = ({
                       item.stayDetails.currency || 'TWD',
                       item.stayDetails.hasServiceFee || false,
                       Number(item.stayDetails.serviceFeePercentage) || 0,
-                      item.stayDetails.participants || [],
-                      item.stayDetails.isPotential || false
+                      resolvedStay.participantIds,
+                      item.stayDetails.isPotential || false,
+                      undefined,
+                      true
                   );
               }
           }
@@ -148,11 +221,12 @@ export const MembersView: React.FC<MembersViewProps> = ({
                     const detailParts = [
                       `每張 ${resolvedTransit.currency} ${formatTicketAmount(resolvedTransit.unitPrice)} × ${resolvedTransit.ticketCount} 張`,
                     ];
-                    if (resolvedTransit.feeEnabled && resolvedTransit.feePercentage > 0) {
+                    if (resolvedTransit.feeEnabled && resolvedTransit.feePercentage !== 0) {
                       detailParts.push(`含${resolvedTransit.feePercentage}%手續費`);
                     }
-                    if (resolvedTransit.participantIds.length !== resolvedTransit.ticketCount) {
-                      detailParts.push(`÷ ${resolvedTransit.participantIds.length} 人`);
+                    const totalPeople = resolvedTransit.participantIds.length + resolvedTransit.missingParticipantEntries.length;
+                    if (totalPeople !== resolvedTransit.ticketCount && totalPeople > 0) {
+                      detailParts.push(`÷ ${totalPeople} 人`);
                     }
                     if (resolvedTransit.split.perPerson !== null) {
                       detailParts.push(`每人 ${resolvedTransit.currency} ${formatTicketAmount(resolvedTransit.split.perPerson)}`);
@@ -168,7 +242,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
                       0,
                       resolvedTransit.participantIds,
                       resolvedTransit.isPotential,
-                      detailParts.join(' · ')
+                      detailParts.join(' · '),
+                      true
                     );
                   }
                   if (resolvedTransit.extraItems.length > 0) {
@@ -184,23 +259,25 @@ export const MembersView: React.FC<MembersViewProps> = ({
                           extraItem.hasServiceFee,
                           extraItem.serviceFeePercentage,
                           resolvedTransit.participantIds,
-                          resolvedTransit.isPotential
+                          resolvedTransit.isPotential,
+                          undefined,
+                          true
                         );
                       }
                     });
                   }
               } else if (item.carRental && item.carRental.hasRental) {
-                  processItemCost(item.id, item.date, `${item.title} (租車)`, '交通', Number(item.carRental.rentalCost) || 0, item.carRental.rentalCurrency || 'TWD', item.carRental.hasServiceFee || false, Number(item.carRental.serviceFeePercentage) || 0, item.carRental.participants || [], item.carRental.isPotential || false);
+                  processItemCost(item.id, item.date, `${item.title} (租車)`, '交通', Number(item.carRental.rentalCost) || 0, item.carRental.rentalCurrency || 'TWD', item.carRental.hasServiceFee || false, Number(item.carRental.serviceFeePercentage) || 0, item.carRental.participants, item.carRental.isPotential || false);
                   item.carRental.expenses?.forEach(exp => {
-                      processItemCost(item.id, item.date, `${item.title} (${exp.name})`, '交通', Number(exp.amount) || 0, exp.currency || 'TWD', exp.hasServiceFee || false, Number(exp.serviceFeePercentage) || 0, item.carRental?.participants || [], item.carRental?.isPotential || false);
+                      processItemCost(item.id, item.date, `${item.title} (${exp.name})`, '交通', Number(exp.amount) || 0, exp.currency || 'TWD', exp.hasServiceFee || false, Number(exp.serviceFeePercentage) || 0, item.carRental?.participants, item.carRental?.isPotential || false);
                   });
                   if (!item.carRental.isPotential && item.carRental.estimatedFuelCost) {
-                      processItemCost(item.id, item.date, `${item.title} (油資)`, '油資', Number(item.carRental.estimatedFuelCost) || 0, item.carRental.fuelCurrency || 'TWD', false, 0, item.carRental.participants || [], true);
+                      processItemCost(item.id, item.date, `${item.title} (油資)`, '油資', Number(item.carRental.estimatedFuelCost) || 0, item.carRental.fuelCurrency || 'TWD', false, 0, item.carRental.participants, true);
                   }
               }
           }
           if ((item.type === 'spot' || item.type === 'food') && item.spotDetails && (item.spotDetails.hasTicket || (item.type === 'food' && Number(item.spotDetails.ticketCost) > 0))) {
-               processItemCost(item.id, item.date, item.title, item.type === 'food' ? '餐飲' : '門票', Number(item.spotDetails.ticketCost) || 0, item.spotDetails.currency || 'TWD', item.spotDetails.hasServiceFee || false, Number(item.spotDetails.serviceFeePercentage) || 0, item.spotDetails.participants || [], item.spotDetails.isPotential || false);
+               processItemCost(item.id, item.date, item.title, item.type === 'food' ? '餐飲' : '門票', Number(item.spotDetails.ticketCost) || 0, item.spotDetails.currency || 'TWD', item.spotDetails.hasServiceFee || false, Number(item.spotDetails.serviceFeePercentage) || 0, item.spotDetails.participants, item.spotDetails.isPotential || false);
           }
       });
 
@@ -211,6 +288,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
           totalConfirmed: Math.round(totalConfirmed),
           totalPotentialOnly: Math.round(totalPotentialOnly),
           totalAll: Math.round(totalConfirmed + totalPotentialOnly),
+          missingConfirmedCount,
+          missingPotentialCount,
+          missingCurrencies: Array.from(missingCurrencySet),
           confirmedBreakdown,
           potentialBreakdown,
           allBreakdown
@@ -221,6 +301,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
     if (isReadOnly) return;
     setPendingAction({ type: 'edit', payload: member });
     setPasswordInput('');
+    setMemberNameError('');
     setShowPasswordModal(true);
     setSelectedMemberId(null);
   };
@@ -237,6 +318,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
           name: editMember.name, 
           avatar: parsed ? editMember.avatar : defaultAvatarId(editMember.name || editMember.id)
         });
+        setMemberNameError('');
         setShowMemberModal(true);
       } else if (pendingAction?.type === 'delete') {
         onDelete(pendingAction.payload);
@@ -249,13 +331,24 @@ export const MembersView: React.FC<MembersViewProps> = ({
   };
 
   const handleSaveMember = () => {
-    if (isReadOnly || !form.name.trim()) return;
+    if (isReadOnly) return;
+    const trimmed = form.name.trim();
+    if (!trimmed) {
+      setMemberNameError('請輸入成員姓名');
+      return;
+    }
+    const excludeId = pendingAction?.type === 'edit' ? (pendingAction.payload as Member).id : undefined;
+    if (hasDuplicateMemberName(trimmed, members, excludeId)) {
+      setMemberNameError('成員名稱不可重複，請使用不同姓名');
+      return;
+    }
+    setMemberNameError('');
     const parsed = parseAvatarId(form.avatar);
-    const finalAvatar = parsed ? form.avatar : defaultAvatarId(form.name.trim());
+    const finalAvatar = parsed ? form.avatar : defaultAvatarId(trimmed);
     if (pendingAction?.type === 'edit') {
-      onUpdate({ ...(pendingAction.payload as Member), name: form.name.trim(), avatar: finalAvatar });
+      onUpdate({ ...(pendingAction.payload as Member), name: trimmed, avatar: finalAvatar });
     } else {
-      onAdd(form.name.trim(), finalAvatar);
+      onAdd(trimmed, finalAvatar);
     }
     setShowMemberModal(false);
     setPendingAction(null);
@@ -285,9 +378,22 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const selectedMemberData = selectedMemberId ? members.find(m => m.id === selectedMemberId) : null;
   const financial = selectedMemberId
     ? calculateMemberCosts(selectedMemberId)
-    : { totalConfirmed: 0, totalPotentialOnly: 0, totalAll: 0, confirmedBreakdown: [], potentialBreakdown: [], allBreakdown: [] };
+    : {
+        totalConfirmed: 0,
+        totalPotentialOnly: 0,
+        totalAll: 0,
+        missingConfirmedCount: 0,
+        missingPotentialCount: 0,
+        missingCurrencies: [] as string[],
+        confirmedBreakdown: [],
+        potentialBreakdown: [],
+        allBreakdown: [],
+      };
   const displayedTotal = includePotential ? financial.totalAll : financial.totalConfirmed;
   const displayedBreakdown = includePotential ? financial.allBreakdown : financial.confirmedBreakdown;
+  const displayedMissingCount = includePotential
+    ? financial.missingConfirmedCount + financial.missingPotentialCount
+    : financial.missingConfirmedCount;
 
   return (
     <div className="space-y-6 p-4 lg:p-0 pb-24 lg:pb-0 h-full overflow-y-auto custom-scroll animate-fade-in">
@@ -300,19 +406,29 @@ export const MembersView: React.FC<MembersViewProps> = ({
                 </span>
               </h2>
             </div>
-            {!isReadOnly && (
-              <button 
-                onClick={() => { 
-                  setPendingAction({type: 'add'}); 
-                  setForm({ id: '', name: '', avatar: defaultAvatarId(`member-${Date.now()}`) }); 
-                  setShowMemberModal(true); 
-                }} 
-                className="text-sm bg-sage text-white px-4 py-2 rounded-full shadow-hard-sage active:shadow-none active:translate-y-[4px] transition-all hover:bg-sage-dark font-black border-2 border-white flex items-center gap-1.5"
-              >
-                  <Plus size={16} strokeWidth={3}/> 新增成員
-              </button>
-            )}
+            <button 
+              type="button"
+              disabled={isReadOnly}
+              title={isReadOnly ? TRIP_READONLY_NOTICE : '新增成員'}
+              onClick={() => { 
+                if (isReadOnly) return;
+                setPendingAction({type: 'add'}); 
+                setForm({ id: '', name: '', avatar: defaultAvatarId(`member-${Date.now()}`) }); 
+                setMemberNameError('');
+                setShowMemberModal(true); 
+              }} 
+              className="text-sm bg-sage text-white px-4 py-2 rounded-full shadow-hard-sage active:shadow-none active:translate-y-[4px] transition-all hover:bg-sage-dark font-black border-2 border-white flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none disabled:active:translate-y-0"
+            >
+                <Plus size={16} strokeWidth={3}/> 新增成員
+            </button>
         </div>
+
+        {isReadOnly && (
+          <div className="bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
+            <Lock size={14} className="flex-shrink-0 text-[#9E6A03]" />
+            <span>{TRIP_READONLY_NOTICE}</span>
+          </div>
+        )}
 
         {onOpenAccessModal && (
           <div className="bg-white p-4 rounded-2xl border-2 border-[#D8E2D6] shadow-xs flex items-center justify-between gap-3">
@@ -365,6 +481,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
                             <div className="w-full bg-white rounded-xl p-2 border border-beige-dark text-center shadow-xs">
                                 <p className="text-[9px] font-black text-gray-400 uppercase mb-0.5 tracking-wider">預計分攤總額</p>
                                 <p className="text-sm font-black font-sans tabular-nums text-sage">NT$ {costs.totalConfirmed.toLocaleString()}</p>
+                                {costs.missingConfirmedCount > 0 && (
+                                  <p className="text-[10px] font-bold text-amber-700 mt-0.5 leading-tight">
+                                    {formatMissingRatesSummary(costs.missingConfirmedCount)}
+                                  </p>
+                                )}
                             </div>
                         </div>
                     );
@@ -401,37 +522,40 @@ export const MembersView: React.FC<MembersViewProps> = ({
                                       />
                                     </span>
                                 </div>
-                                {!isReadOnly && (
                                   <button 
                                     type="button"
+                                    disabled={isReadOnly}
                                     aria-label="更換頭像"
-                                    className="absolute -bottom-1 -right-1 bg-sage text-white p-2 rounded-full border-2 border-white shadow-md hover:bg-sage-dark transition-all text-xs flex items-center gap-1 cursor-pointer"
-                                    title="更換頭像"
+                                    className="absolute -bottom-1 -right-1 bg-sage text-white p-2 rounded-full border-2 border-white shadow-md hover:bg-sage-dark transition-all text-xs flex items-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                                    title={isReadOnly ? TRIP_READONLY_NOTICE : '更換頭像'}
                                   >
                                     <Smile size={16} strokeWidth={2.5} />
                                   </button>
-                                )}
                             </div>
                             
                             <div className="flex items-center gap-2 mt-3">
                                <h3 className="text-2xl font-black text-cocoa flex items-center gap-2">{selectedMemberData.name}</h3>
-                               {!isReadOnly && (
-                                 <button onClick={() => handleEditInit(selectedMemberData)} className="p-2 bg-white rounded-xl border border-beige-dark text-gray-400 hover:text-sage transition-colors shadow-sm cursor-pointer" title="編輯成員">
-                                   <Edit2 size={15} />
-                                 </button>
-                               )}
+                               <button
+                                 type="button"
+                                 disabled={isReadOnly}
+                                 onClick={() => handleEditInit(selectedMemberData)}
+                                 className="p-2 bg-white rounded-xl border border-beige-dark text-gray-400 hover:text-sage transition-colors shadow-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                                 title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯成員'}
+                               >
+                                 <Edit2 size={15} />
+                               </button>
                             </div>
 
-                            {!isReadOnly && (
-                              <button 
-                                type="button"
-                                onClick={handleOpenAvatarPickerForSelected}
-                                className="mt-2.5 text-xs font-black text-sage bg-white hover:bg-sage-light/40 px-3.5 py-1.5 rounded-full border border-sage/40 shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                              >
-                                <Sparkles size={14} />
-                                <span>更換頭像</span>
-                              </button>
-                            )}
+                            <button 
+                              type="button"
+                              disabled={isReadOnly}
+                              title={isReadOnly ? TRIP_READONLY_NOTICE : '更換頭像'}
+                              onClick={handleOpenAvatarPickerForSelected}
+                              className="mt-2.5 text-xs font-black text-sage bg-white hover:bg-sage-light/40 px-3.5 py-1.5 rounded-full border border-sage/40 shadow-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100"
+                            >
+                              <Sparkles size={14} />
+                              <span>更換頭像</span>
+                            </button>
                         </div>
 
                         <div className="bg-white p-4 rounded-2xl border-2 border-beige-dark text-center shadow-xs">
@@ -439,6 +563,12 @@ export const MembersView: React.FC<MembersViewProps> = ({
                               {includePotential ? '預計支出總計 (TWD · 含潛在花費)' : '預計支出總計 (TWD)'}
                             </span>
                             <span className="text-3xl font-black text-sage font-sans tabular-nums tracking-tight">NT$ {displayedTotal.toLocaleString()}</span>
+                            {displayedMissingCount > 0 && (
+                              <p className="mt-1.5 text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1 inline-block">
+                                {formatMissingRatesSummary(displayedMissingCount)}
+                                {financial.missingCurrencies.length > 0 ? `（缺 ${financial.missingCurrencies.join('、')} 匯率）` : ''}
+                              </p>
+                            )}
                             {includePotential && financial.totalPotentialOnly > 0 && (
                               <div className="mt-1.5 flex items-center justify-center gap-2 text-[11px] font-bold text-gray-500 font-sans tabular-nums flex-wrap">
                                 <span>已確認 NT$ {financial.totalConfirmed.toLocaleString()}</span>
@@ -511,9 +641,20 @@ export const MembersView: React.FC<MembersViewProps> = ({
                                             )}
                                         </div>
                                         <div className="text-right flex items-center gap-2 flex-shrink-0">
-                                            <span className={`text-sm font-black font-sans tabular-nums tracking-tight ${item.isPotential ? 'text-amber-800' : 'text-cocoa'}`}>
-                                              NT$ {Math.round(item.amount).toLocaleString()}
-                                            </span>
+                                            {item.missingRate ? (
+                                              <div className="text-right">
+                                                <span className="text-xs font-black text-cocoa font-sans tabular-nums block">
+                                                  {item.currency} {formatTicketAmount(item.origAmount || 0)}
+                                                </span>
+                                                <span className="text-[10px] font-bold text-amber-700 block">
+                                                  {formatMissingRateWarning(item.currency)}
+                                                </span>
+                                              </div>
+                                            ) : (
+                                              <span className={`text-sm font-black font-sans tabular-nums tracking-tight ${item.isPotential ? 'text-amber-800' : 'text-cocoa'}`}>
+                                                NT$ {Math.round(item.amount).toLocaleString()}
+                                              </span>
+                                            )}
                                             <ArrowRight size={14} className={item.isPotential ? 'text-amber-400' : 'text-gray-300'}/>
                                         </div>
                                     </div>
@@ -522,19 +663,21 @@ export const MembersView: React.FC<MembersViewProps> = ({
                         </div>
                     </div>
                     
-                    <div className={`pt-3 border-t-2 border-beige-dark flex items-center mt-auto flex-shrink-0 bg-[#FAF8F2] ${isReadOnly ? 'justify-end' : 'justify-between'}`}>
-                        {!isReadOnly && (
-                          <button 
-                              onClick={() => {
-                                  setPendingAction({ type: 'delete', payload: selectedMemberData.id });
-                                  setPasswordInput('');
-                                  setShowPasswordModal(true);
-                              }}
-                              className="text-xs font-bold text-red-400 hover:text-red-600 transition-colors flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 border border-red-200 cursor-pointer"
-                          >
-                              <Trash2 size={13} /> 刪除成員
-                          </button>
-                        )}
+                    <div className="pt-3 border-t-2 border-beige-dark flex items-center justify-between mt-auto flex-shrink-0 bg-[#FAF8F2]">
+                        <button 
+                            type="button"
+                            disabled={isReadOnly}
+                            title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除成員'}
+                            onClick={() => {
+                                if (isReadOnly) return;
+                                setPendingAction({ type: 'delete', payload: selectedMemberData.id });
+                                setPasswordInput('');
+                                setShowPasswordModal(true);
+                            }}
+                            className="text-xs font-bold text-red-400 hover:text-red-600 transition-colors flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 border border-red-200 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                        >
+                            <Trash2 size={13} /> 刪除成員
+                        </button>
                         <button
                             onClick={() => setSelectedMemberId(null)}
                             className="px-6 py-2.5 bg-sage text-white font-black rounded-xl text-xs shadow-sm hover:bg-sage-dark transition-all cursor-pointer"
@@ -620,12 +763,20 @@ export const MembersView: React.FC<MembersViewProps> = ({
                            <label className="text-xs text-gray-400 font-bold ml-1 block">成員姓名</label>
                            <AutoWrapInput 
                                value={form.name} 
-                               onChange={e => setForm({...form, name: e.target.value})} 
+                               onChange={e => {
+                                 setForm({...form, name: e.target.value});
+                                 if (memberNameError) setMemberNameError('');
+                               }} 
                                type="text" 
-                               className="w-full bg-white text-cocoa p-3.5 rounded-2xl outline-none border-2 border-beige-dark font-black text-center text-lg placeholder-gray-300 focus:border-sage shadow-xs"
+                               className={`w-full bg-white text-cocoa p-3.5 rounded-2xl outline-none border-2 font-black text-center text-lg placeholder-gray-300 shadow-xs ${memberNameError ? 'border-red-400 focus:border-red-500' : 'border-beige-dark focus:border-sage'}`}
                                placeholder="請輸入成員名稱"
                                autoFocus
                            />
+                           {memberNameError && (
+                             <p className="text-xs font-bold text-red-500 text-center" role="alert">
+                               {memberNameError}
+                             </p>
+                           )}
                         </div>
                     </div>
                     

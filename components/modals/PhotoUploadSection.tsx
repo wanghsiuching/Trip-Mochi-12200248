@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Upload, Loader2, X, Star, ArrowLeft, ArrowRight, Check, Move } from 'lucide-react';
-import { uploadOrCompressImage, calculateImageBudget, balanceImagesForDocument } from '../../utils/imageService';
+import { Camera, Upload, Loader2, X, Star, ArrowLeft, ArrowRight, Check, Move, AlertCircle } from 'lucide-react';
+import { processImageFilesWithCapacity } from '../../utils/imageService';
 
 interface PhotoUploadSectionProps {
   images: string[];
@@ -36,46 +36,32 @@ export const PhotoUploadSection: React.FC<PhotoUploadSectionProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState('');
+  const [uploadNotice, setUploadNotice] = useState<{ text: string; tone: 'warn' | 'error' } | null>(null);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     setIsUploadingImage(true);
+    setUploadNotice(null);
     onUploadingChange?.(true);
     setUploadProgressText(`1/${files.length}`);
 
     try {
-      const expectedTotal = images.length + files.length;
-      const uploadBudget = calculateImageBudget(expectedTotal);
-      const newImages: string[] = [];
-      let failedCount = 0;
-
-      for (let i = 0; i < files.length; i++) {
-        setUploadProgressText(`${i + 1}/${files.length}`);
-        try {
-          const compressedOrUrl = await uploadOrCompressImage(files[i], tripId, uploadBudget);
-          if (compressedOrUrl) {
-            newImages.push(compressedOrUrl);
-          }
-        } catch (singleErr) {
-          failedCount++;
-          console.warn(`第 ${i + 1} 張圖片處理失敗:`, singleErr);
-        }
+      const result = await processImageFilesWithCapacity(images, files, {
+        maxCount: 10,
+        tripId,
+        onProgress: (current, total) => setUploadProgressText(`${current}/${total}`),
+      });
+      if (result.images.length !== images.length || result.images.some((img, i) => img !== images[i])) {
+        onChangeImages(result.images);
       }
-
-      if (newImages.length > 0) {
-        const combined = [...images, ...newImages];
-        const balanced = await balanceImagesForDocument(combined, 680000);
-        onChangeImages(balanced);
-      }
-
-      if (failedCount > 0) {
-        alert(`有 ${failedCount} 張圖片無法讀取或格式不支援，其餘照片已保留`);
+      if (result.notice) {
+        setUploadNotice({ text: result.notice, tone: result.limitReached ? 'error' : 'warn' });
       }
     } catch (err) {
       console.error('圖片處理失敗', err);
-      alert('圖片處理失敗，請重試');
+      setUploadNotice({ text: '圖片處理失敗，請重試', tone: 'error' });
     } finally {
       setIsUploadingImage(false);
       onUploadingChange?.(false);
@@ -133,6 +119,27 @@ export const PhotoUploadSection: React.FC<PhotoUploadSectionProps> = ({
         className="hidden"
         id={inputId}
       />
+
+      {uploadNotice && (
+        <div
+          className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-bold animate-fade-in ${
+            uploadNotice.tone === 'error'
+              ? 'bg-red-50 border-red-200 text-red-600'
+              : 'bg-amber-50 border-amber-200 text-amber-800'
+          }`}
+        >
+          <AlertCircle size={14} className="flex-shrink-0" />
+          <span className="flex-1">{uploadNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setUploadNotice(null)}
+            className="p-0.5 hover:opacity-70 cursor-pointer"
+            aria-label="關閉提示"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      )}
 
       {/* Uploaded Images List with Reorder Controls */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">

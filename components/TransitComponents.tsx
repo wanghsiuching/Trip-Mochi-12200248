@@ -17,7 +17,7 @@ import {
 import { TimePickerField } from './TimePickerComponents';
 import { AutoWrapInput } from './AutoWrapInput';
 import { Avatar } from '../src/avatar/Avatar';
-import { getExchangeRate, POPULAR_CURRENCIES } from '../utils/currency';
+import { getExchangeRate, getAllowedCurrencyCodes, isTwdCurrency, formatMissingRateWarning } from '../utils/currency';
 import {
   resolveTransitExtraFeeItems,
   resolveTransitUnitFare,
@@ -266,21 +266,28 @@ export const TransitPassBadge: React.FC<{
   const extraItems = getTransitExtraFeeList(fare);
 
   const mainRate = getExchangeRate(currency, currencies);
-  const twdMain = Math.round(totalDiscWithFee * mainRate);
+  const mainMissingRate = !isTwdCurrency(currency) && mainRate === null;
+  const twdMain = mainRate !== null ? Math.round(totalDiscWithFee * mainRate) : null;
 
   let twdExtraTotal = 0;
+  let hasMissingExtraRate = false;
   const extraCalculated = extraItems.map(item => {
     const rate = getExchangeRate(item.currency, currencies);
-    const twd = Math.round(item.totalWithFee * rate);
-    twdExtraTotal += twd;
+    const missingRate = !isTwdCurrency(item.currency) && rate === null;
+    if (missingRate) hasMissingExtraRate = true;
+    const twd = rate !== null ? Math.round(item.totalWithFee * rate) : null;
+    if (twd !== null) {
+      twdExtraTotal += twd;
+    }
     return {
       ...item,
       rate,
+      missingRate,
       twd,
     };
   });
 
-  const grandTotalTWD = twdMain + twdExtraTotal;
+  const grandTotalTWD = twdMain !== null && !hasMissingExtraRate ? twdMain + twdExtraTotal : null;
 
   if (compact) {
     if (numDisc === 0 && numOrig > 0) {
@@ -290,9 +297,9 @@ export const TransitPassBadge: React.FC<{
           <span>實付 0 元 (Pass)</span>
           {extraCalculated.map(item => (
             <span key={item.id} className="text-[9px] text-blue-700 font-bold">
-              +{item.name ? `${item.name}: ` : ''}{item.currency} {Math.round(item.totalWithFee).toLocaleString()}
-              {item.hasServiceFee && item.serviceFeePercentage > 0 && `(含${item.serviceFeePercentage}%)`}
-              {item.currency !== 'TWD' && `(約 NT$${item.twd.toLocaleString()})`}
+              +{item.name ? `${item.name}: ` : ''}{item.currency} {formatTicketAmount(item.totalWithFee)}
+              {item.hasServiceFee && item.serviceFeePercentage !== 0 && `(含${item.serviceFeePercentage}%)`}
+              {!isTwdCurrency(item.currency) && (item.twd !== null ? `(約 NT$${item.twd.toLocaleString()})` : `(缺${item.currency}匯率)`)}
             </span>
           ))}
         </span>
@@ -302,15 +309,19 @@ export const TransitPassBadge: React.FC<{
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300 shadow-sm flex-wrap">
           <Ticket size={10} className="text-amber-700" />
-          <span>{currency} {hasServiceFee ? Math.round(totalDiscWithFee).toLocaleString() : numDisc.toLocaleString()}</span>
-          {currency !== 'TWD' && <span className="text-[9px] text-amber-900/80 font-sans tabular-nums font-bold">(約 NT${twdMain.toLocaleString()})</span>}
-          {hasServiceFee && feePct > 0 && <span className="text-[9px] text-amber-700 font-bold">(含{feePct}%)</span>}
+          <span>{currency} {hasServiceFee ? formatTicketAmount(totalDiscWithFee) : numDisc.toLocaleString()}</span>
+          {!isTwdCurrency(currency) && (
+            twdMain !== null
+              ? <span className="text-[9px] text-amber-900/80 font-sans tabular-nums font-bold">(約 NT${twdMain.toLocaleString()})</span>
+              : <span className="text-[9px] text-amber-800 font-bold">(缺{currency}匯率)</span>
+          )}
+          {hasServiceFee && feePct !== 0 && <span className="text-[9px] text-amber-700 font-bold">(含{feePct}%)</span>}
           {savings > 0 && !hasServiceFee && <span className="text-[9px] text-amber-700 font-bold">(省 {currency} {savings.toLocaleString()})</span>}
           {extraCalculated.map(item => (
             <span key={item.id} className="text-[9px] text-blue-700 font-bold">
-              +{item.name ? `${item.name}: ` : ''}{item.currency} {Math.round(item.totalWithFee).toLocaleString()}
-              {item.hasServiceFee && item.serviceFeePercentage > 0 && `(含${item.serviceFeePercentage}%)`}
-              {item.currency !== 'TWD' && `(約 NT$${item.twd.toLocaleString()})`}
+              +{item.name ? `${item.name}: ` : ''}{item.currency} {formatTicketAmount(item.totalWithFee)}
+              {item.hasServiceFee && item.serviceFeePercentage !== 0 && `(含${item.serviceFeePercentage}%)`}
+              {!isTwdCurrency(item.currency) && (item.twd !== null ? `(約 NT$${item.twd.toLocaleString()})` : `(缺${item.currency}匯率)`)}
             </span>
           ))}
         </span>
@@ -322,9 +333,9 @@ export const TransitPassBadge: React.FC<{
           <Tag size={10} className="text-blue-700" />
           {extraCalculated.map(item => (
             <span key={item.id}>
-              {item.name} {item.currency} {Math.round(item.totalWithFee).toLocaleString()}
-              {item.hasServiceFee && item.serviceFeePercentage > 0 && `(含${item.serviceFeePercentage}%)`}
-              {item.currency !== 'TWD' && `(約 NT$${item.twd.toLocaleString()})`}
+              {item.name} {item.currency} {formatTicketAmount(item.totalWithFee)}
+              {item.hasServiceFee && item.serviceFeePercentage !== 0 && `(含${item.serviceFeePercentage}%)`}
+              {!isTwdCurrency(item.currency) && (item.twd !== null ? `(約 NT$${item.twd.toLocaleString()})` : `(缺${item.currency}匯率)`)}
             </span>
           ))}
         </span>
@@ -363,13 +374,19 @@ export const TransitPassBadge: React.FC<{
                   {currency} {numOrig.toLocaleString()}
                 </span>
                 <span className="text-base font-black text-amber-800 font-sans tabular-nums tracking-tight">
-                  {currency} {hasServiceFee ? Math.round(totalDiscWithFee).toLocaleString() : numDisc.toLocaleString()}
+                  {currency} {hasServiceFee ? formatTicketAmount(totalDiscWithFee) : numDisc.toLocaleString()}
                 </span>
               </div>
-              {currency !== 'TWD' && totalDiscWithFee > 0 && (
-                <span className="text-[10px] font-black text-sage font-sans tabular-nums">
-                  約 NT$ {twdMain.toLocaleString()}
-                </span>
+              {!isTwdCurrency(currency) && totalDiscWithFee > 0 && (
+                twdMain !== null ? (
+                  <span className="text-[10px] font-black text-sage font-sans tabular-nums">
+                    約 NT$ {twdMain.toLocaleString()}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold text-amber-600">
+                    {formatMissingRateWarning(currency)}
+                  </span>
+                )
               )}
             </div>
           ) : numDisc === 0 && numOrig > 0 ? (
@@ -384,12 +401,18 @@ export const TransitPassBadge: React.FC<{
           ) : (
             <div className="flex flex-col items-end">
               <span className="text-base font-black text-cocoa font-sans tabular-nums tracking-tight">
-                {currency} {hasServiceFee ? Math.round(totalDiscWithFee).toLocaleString() : numDisc.toLocaleString()}
+                {currency} {hasServiceFee ? formatTicketAmount(totalDiscWithFee) : numDisc.toLocaleString()}
               </span>
-              {currency !== 'TWD' && totalDiscWithFee > 0 && (
-                <span className="text-[10px] font-black text-sage font-sans tabular-nums">
-                  約 NT$ {twdMain.toLocaleString()}
-                </span>
+              {!isTwdCurrency(currency) && totalDiscWithFee > 0 && (
+                twdMain !== null ? (
+                  <span className="text-[10px] font-black text-sage font-sans tabular-nums">
+                    約 NT$ {twdMain.toLocaleString()}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold text-amber-600">
+                    {formatMissingRateWarning(currency)}
+                  </span>
+                )
               )}
             </div>
           )}
@@ -413,13 +436,17 @@ export const TransitPassBadge: React.FC<{
                 <span className="flex items-center gap-1 font-black">
                   <Tag size={11} className="text-blue-600" />
                   <span>{item.name}:</span>
-                  {item.hasServiceFee && item.serviceFeePercentage > 0 && (
+                  {item.hasServiceFee && item.serviceFeePercentage !== 0 && (
                     <span className="text-[10px] text-blue-600 font-normal">(含{item.serviceFeePercentage}%手續費)</span>
                   )}
                 </span>
                 <span className="font-sans tabular-nums font-black">
-                  {item.currency} {Math.round(item.totalWithFee).toLocaleString()}
-                  {item.currency !== 'TWD' && <span className="text-[10px] text-blue-600 font-normal ml-1">(約 NT${item.twd.toLocaleString()})</span>}
+                  {item.currency} {formatTicketAmount(item.totalWithFee)}
+                  {!isTwdCurrency(item.currency) && (
+                    item.twd !== null
+                      ? <span className="text-[10px] text-blue-600 font-normal ml-1">(約 NT${item.twd.toLocaleString()})</span>
+                      : <span className="text-[10px] text-amber-600 font-bold ml-1">({formatMissingRateWarning(item.currency)})</span>
+                  )}
                 </span>
               </div>
             ))}
@@ -428,10 +455,15 @@ export const TransitPassBadge: React.FC<{
       </div>
 
       {/* Combined Grand Total Converted display if non-TWD or multiple items */}
-      {grandTotalTWD > 0 && (currency !== 'TWD' || extraCalculated.some(e => e.currency !== 'TWD')) && (
+      {grandTotalTWD !== null && grandTotalTWD > 0 && (!isTwdCurrency(currency) || extraCalculated.some(e => !isTwdCurrency(e.currency))) && (
         <div className="pt-1.5 border-t border-dashed border-beige-dark flex items-center justify-between text-xs font-black">
           <span className="text-gray-400 text-[10px] font-bold">交通換算總計 (含各加價與手續費)</span>
           <span className="text-sage font-sans tabular-nums tracking-tight">約 NT$ {grandTotalTWD.toLocaleString()}</span>
+        </div>
+      )}
+      {(mainMissingRate || hasMissingExtraRate) && (
+        <div className="text-[10px] font-bold text-amber-600 text-right">
+          {formatMissingRateWarning(mainMissingRate ? currency : (extraCalculated.find(e => e.missingRate)?.currency || currency))}
         </div>
       )}
 
@@ -1112,6 +1144,7 @@ export const TransitLegEditor: React.FC<{
               <div className="flex gap-1.5 items-center">
                 <input
                   type="number"
+                  step="any"
                   inputMode="decimal"
                   value={fare.originalPrice !== undefined && fare.originalPrice !== null ? fare.originalPrice : ''}
                   onChange={e => {
@@ -1154,7 +1187,7 @@ export const TransitLegEditor: React.FC<{
                   onChange={e => setFare(prev => ({ ...prev, currency: e.target.value }))}
                   className="bg-white p-1 rounded-lg border border-beige-dark text-xs font-bold text-cocoa outline-none cursor-pointer"
                 >
-                  {Array.from(new Set(['TWD', ...currencies.map(c => c.code), ...POPULAR_CURRENCIES.map(c => c.code)])).map(code => (
+                  {getAllowedCurrencyCodes(currencies).map(code => (
                     <option key={code} value={code}>{code}</option>
                   ))}
                 </select>
@@ -1166,6 +1199,7 @@ export const TransitLegEditor: React.FC<{
               <div className="flex gap-1.5 items-center">
                 <input
                   type="number"
+                  step="any"
                   inputMode="decimal"
                   value={fare.discountedPrice !== undefined && fare.discountedPrice !== null ? fare.discountedPrice : ''}
                   onChange={e => {
@@ -1198,7 +1232,7 @@ export const TransitLegEditor: React.FC<{
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-black text-gray-600">誰要分攤</span>
                 <span className={`text-xs font-black font-sans tabular-nums ${peopleCount > 0 ? 'text-sage-dark' : 'text-red-500'}`}>
-                  {peopleCount > 0 ? `已選 ${peopleCount} 人` : '請至少選 1 人'}
+                  {peopleCount > 0 ? `已選 ${peopleCount} 人` : '請至少選一位分攤的人'}
                 </span>
               </div>
               <div className="flex flex-wrap gap-2 mt-2">
@@ -1323,11 +1357,11 @@ export const TransitLegEditor: React.FC<{
                 <div className="flex items-center bg-white px-2 py-0.5 rounded-lg border border-beige-dark shadow-xs">
                   <input
                     type="number"
-                    step="0.1"
+                    step="any"
                     inputMode="decimal"
                     value={fare.serviceFeePercentage !== undefined && fare.serviceFeePercentage !== null ? fare.serviceFeePercentage : ''}
                     onChange={e => setFare(prev => ({ ...prev, serviceFeePercentage: e.target.value }))}
-                    className="w-11 bg-transparent text-xs font-bold outline-none text-right text-cocoa font-sans tabular-nums"
+                    className="w-12 bg-transparent text-xs font-bold outline-none text-right text-cocoa font-sans tabular-nums"
                     placeholder="1.5"
                   />
                   <span className="text-[10px] font-bold text-gray-400 ml-1">%</span>
@@ -1530,6 +1564,8 @@ export const TransitLegEditor: React.FC<{
                           <label className="text-[9px] font-bold text-gray-400">每人金額</label>
                           <input
                             type="number"
+                            step="any"
+                            inputMode="decimal"
                             value={item.amount !== undefined && item.amount !== null ? item.amount : ''}
                             onChange={e => handleUpdateExtraFee(idx, { amount: e.target.value })}
                             placeholder="0"
@@ -1541,7 +1577,7 @@ export const TransitLegEditor: React.FC<{
                           onChange={e => handleUpdateExtraFee(idx, { currency: e.target.value })}
                           className="bg-white px-2.5 py-2 rounded-xl border border-blue-200 text-xs font-black text-blue-700 outline-none cursor-pointer shadow-xs"
                         >
-                          {Array.from(new Set(['TWD', ...currencies.map(c => c.code), ...POPULAR_CURRENCIES.map(c => c.code)])).map(code => (
+                          {getAllowedCurrencyCodes(currencies).map(code => (
                             <option key={code} value={code}>{code}</option>
                           ))}
                         </select>
@@ -1565,9 +1601,11 @@ export const TransitLegEditor: React.FC<{
                             <div className="flex items-center bg-white px-2 py-0.5 rounded-lg border border-blue-200 shadow-xs">
                               <input
                                 type="number"
+                                step="any"
+                                inputMode="decimal"
                                 value={item.serviceFeePercentage !== undefined && item.serviceFeePercentage !== null ? item.serviceFeePercentage : ''}
                                 onChange={e => handleUpdateExtraFee(idx, { serviceFeePercentage: e.target.value })}
-                                className="w-10 bg-transparent text-xs font-bold outline-none text-right text-blue-900 font-sans tabular-nums"
+                                className="w-12 bg-transparent text-xs font-bold outline-none text-right text-blue-900 font-sans tabular-nums"
                                 placeholder="1.5"
                               />
                               <span className="text-[10px] font-bold text-gray-400 ml-1">%</span>
@@ -1578,7 +1616,7 @@ export const TransitLegEditor: React.FC<{
                           <div className="text-right">
                             <span className="text-[9px] text-gray-400 font-bold block leading-none">加價手續費</span>
                             <span className="text-xs font-black text-blue-800 font-sans tabular-nums">
-                              +{itemCurr} {Math.round(itemFeeVal * 100) / 100}
+                              {itemFeeVal >= 0 ? `+${itemCurr}` : itemCurr} {formatTicketAmount(itemFeeVal)}
                             </span>
                           </div>
                         )}
@@ -1619,21 +1657,32 @@ export const TransitLegEditor: React.FC<{
           });
           const mainCurrency = fare.currency || 'TWD';
           const mainRate = getExchangeRate(mainCurrency, currencies);
-          const totalTicketsTWD = Math.round(ticketSplit.sum * mainRate);
+          const missingRates = new Set<string>();
+          if (!isTwdCurrency(mainCurrency) && mainRate === null && hasPriceInput) {
+            missingRates.add(mainCurrency);
+          }
+          const totalTicketsTWD = mainRate !== null ? Math.round(ticketSplit.sum * mainRate) : null;
           const perPersonTicketsTWD =
-            ticketSplit.exactPerPerson !== null ? Math.round(ticketSplit.exactPerPerson * mainRate) : null;
+            mainRate !== null && ticketSplit.exactPerPerson !== null
+              ? Math.round(ticketSplit.exactPerPerson * mainRate)
+              : null;
 
           const extraItems = getTransitExtraFeeList(fare);
           const effectiveSplitPeople = onToggleParticipant ? peopleCount : 1;
           let extraTotalAcrossPeopleTWD = 0;
           let extraPerPersonTWD = 0;
+          let hasMissingExtraRate = false;
           const extraCalculated = extraItems.map(item => {
             const rate = getExchangeRate(item.currency, currencies);
-            const perPersonTwd = Math.round(item.totalWithFee * rate);
+            if (rate === null) {
+              hasMissingExtraRate = true;
+              if (!isTwdCurrency(item.currency)) missingRates.add(item.currency);
+            }
+            const perPersonTwd = rate !== null ? Math.round(item.totalWithFee * rate) : null;
             const totalAcrossPeople = item.totalWithFee * (effectiveSplitPeople > 0 ? effectiveSplitPeople : 1);
-            const totalTwd = Math.round(totalAcrossPeople * rate);
-            extraPerPersonTWD += perPersonTwd;
-            extraTotalAcrossPeopleTWD += totalTwd;
+            const totalTwd = rate !== null ? Math.round(totalAcrossPeople * rate) : null;
+            if (perPersonTwd !== null) extraPerPersonTWD += perPersonTwd;
+            if (totalTwd !== null) extraTotalAcrossPeopleTWD += totalTwd;
             return {
               ...item,
               rate,
@@ -1643,9 +1692,14 @@ export const TransitLegEditor: React.FC<{
             };
           });
 
-          const grandTotalTWD = totalTicketsTWD + extraTotalAcrossPeopleTWD;
+          const grandTotalTWD =
+            totalTicketsTWD !== null && !hasMissingExtraRate
+              ? totalTicketsTWD + extraTotalAcrossPeopleTWD
+              : null;
           const perPersonGrandTWD =
-            perPersonTicketsTWD !== null ? perPersonTicketsTWD + extraPerPersonTWD : null;
+            perPersonTicketsTWD !== null && !hasMissingExtraRate
+              ? perPersonTicketsTWD + extraPerPersonTWD
+              : null;
 
           // 若額外加價項目與主票價同幣別，計算同幣別含加價之每人應付
           const allExtraSameCurrency =
@@ -1741,13 +1795,18 @@ export const TransitLegEditor: React.FC<{
                   </div>
                   <p className="text-[11px] font-bold text-emerald-100/90 mt-1 text-right font-sans tabular-nums">
                     {onToggleParticipant && peopleCount === 0 && (hasPriceInput || extraCalculated.length > 0)
-                      ? '請至少選 1 人'
+                      ? '請至少選一位分攤的人'
                       : hasPriceInput
-                      ? mainCurrency !== 'TWD' && perPersonGrandTWD !== null
+                      ? !isTwdCurrency(mainCurrency) && perPersonGrandTWD !== null && grandTotalTWD !== null
                         ? `每張 ${mainCurrency} ${formatTicketAmount(unitPrice)} × 共 ${effectiveTicketCount} 張 · 每人約 NT$ ${perPersonGrandTWD.toLocaleString('en-US')}（總計約 NT$ ${grandTotalTWD.toLocaleString('en-US')}）`
                         : `每張 ${mainCurrency} ${formatTicketAmount(unitPrice)} × 共 ${effectiveTicketCount} 張`
                       : '輸入每張票價後自動計算'}
                   </p>
+                  {missingRates.size > 0 && (
+                    <p className="text-[11px] font-bold text-amber-200 mt-1 text-right">
+                      {Array.from(missingRates).map(code => formatMissingRateWarning(code)).join(' · ')}
+                    </p>
+                  )}
                 </div>
               </div>
 

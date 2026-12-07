@@ -8,16 +8,16 @@ import {
 } from './adminHelpers';
 
 describe('adminHelpers', () => {
-  it('maps raw legacy and owned trip documents accurately', () => {
-    const legacy = mapRawTripToAdminSummary('OLD001', {
-      name: '北海道舊行程',
+  it('maps raw unowned and owned trip documents accurately', () => {
+    const unowned = mapRawTripToAdminSummary('OLD001', {
+      name: '未綁定行程',
       tripDays: [{ date: '2026-01-01' }, { date: '2026-01-02' }],
     });
-    expect(legacy.ownerUid).toBeNull();
-    expect(legacy.dayCount).toBe(2);
-    expect(legacy.memberCount).toBe(0);
-    expect(legacy.limits.maxDays).toBe(14);
-    expect(legacy.limits.locked).toBe(false);
+    expect(unowned.ownerUid).toBeNull();
+    expect(unowned.dayCount).toBe(2);
+    expect(unowned.memberCount).toBe(0);
+    expect(unowned.limits.maxDays).toBe(14);
+    expect(unowned.limits.locked).toBe(false);
 
     const owned = mapRawTripToAdminSummary('NEW001', {
       name: '東京行',
@@ -32,10 +32,9 @@ describe('adminHelpers', () => {
     expect(owned.limits.locked).toBe(true);
   });
 
-  it('filters legacy and restricted (locked/expired) trips cleanly', () => {
+  it('filters restricted (locked/expired) trips cleanly', () => {
     const now = Date.UTC(2026, 6, 1);
     const items = [
-      mapRawTripToAdminSummary('A1', { name: '舊行程' }),
       mapRawTripToAdminSummary('B2', {
         name: '已鎖定',
         ownerUid: 'u1',
@@ -53,9 +52,8 @@ describe('adminHelpers', () => {
       }),
     ];
 
-    expect(filterAdminTrips(items, 'legacy', now).map((i) => i.id)).toEqual(['A1']);
     expect(filterAdminTrips(items, 'restricted', now).map((i) => i.id)).toEqual(['B2', 'C3']);
-    expect(filterAdminTrips(items, 'all', now)).toHaveLength(4);
+    expect(filterAdminTrips(items, 'all', now)).toHaveLength(3);
   });
 
   it('parses and formats date input values cleanly', () => {
@@ -65,17 +63,17 @@ describe('adminHelpers', () => {
     expect(parseDateInputToEndOfDay('invalid')).toBeNull();
   });
 
-  it('computes owner assignment fields for legacy and transferred trips', () => {
+  it('computes owner assignment fields for unowned and transferred trips', () => {
     const fallback = { maxDays: 14, maxMembers: 10, expiresAt: null, locked: false };
-    const claimed = computeAssignedOwnerFields(
+    const assigned = computeAssignedOwnerFields(
       { tripDays: [{ date: '2026-05-01' }] },
       'uid-new',
       fallback
     );
-    expect(claimed.isLegacyClaim).toBe(true);
-    expect(claimed.memberUids).toEqual(['uid-new']);
-    expect(claimed.memberCount).toBe(1);
-    expect(claimed.dayCount).toBe(1);
+    expect(assigned.previousOwnerUid).toBeNull();
+    expect(assigned.memberUids).toEqual(['uid-new']);
+    expect(assigned.memberCount).toBe(1);
+    expect(assigned.dayCount).toBe(1);
 
     const transferred = computeAssignedOwnerFields(
       {
@@ -88,7 +86,6 @@ describe('adminHelpers', () => {
       fallback,
       true
     );
-    expect(transferred.isLegacyClaim).toBe(false);
     expect(transferred.previousOwnerUid).toBe('uid-old');
     expect(transferred.memberUids).toEqual(['uid-old', 'uid-friend', 'uid-new']);
     expect(transferred.memberCount).toBe(3);

@@ -1,3 +1,7 @@
+import type { Currency, Member } from '../../types';
+import { getExchangeRate } from '../../utils/currency';
+import { resolveParticipantIds } from './participants';
+
 export interface ExpenseSplitInput {
   amount: number;
   currency: string;
@@ -24,11 +28,10 @@ export function computeExpenseSplit(input: ExpenseSplitInput): ExpenseSplitResul
     Number.isFinite(input.amount) && input.amount > 0
       ? Number(input.amount.toFixed(6))
       : 0;
-  const rawPct =
-    Number.isFinite(input.serviceFeePercentage) && input.serviceFeePercentage > 0
-      ? input.serviceFeePercentage
-      : 0;
-  const feeEnabled = Boolean(input.hasServiceFee) && rawPct > 0;
+  const rawPct = Number.isFinite(input.serviceFeePercentage)
+    ? input.serviceFeePercentage
+    : 0;
+  const feeEnabled = Boolean(input.hasServiceFee) && rawPct !== 0;
   const feePercentage = feeEnabled ? rawPct : 0;
   const feeAmount = feeEnabled
     ? Number(((baseAmount * feePercentage) / 100).toFixed(6))
@@ -74,6 +77,94 @@ export function computeExpenseSplit(input: ExpenseSplitInput): ExpenseSplitResul
     perPersonTWD,
   };
 }
+
+export interface MemberExpenseSplitInput {
+  amount: number;
+  currency: string;
+  currencies?: Currency[];
+  hasServiceFee: boolean;
+  serviceFeePercentage: number;
+  participants: string[];
+  members: Member[];
+}
+
+export interface MemberExpenseSplitResult {
+  baseAmount: number;
+  feeEnabled: boolean;
+  feePercentage: number;
+  feeAmount: number;
+  totalWithFee: number;
+  exchangeRate: number | null;
+  missingRate: boolean;
+  totalTWD: number;
+  participantIds: string[];
+  missingEntries: string[];
+  participantCount: number;
+  perPersonOrig: number;
+  perPersonTWD: number;
+}
+
+/**
+ * 依成員列表與行程設定計算費用分攤：
+ * - 參與者為空時 perPersonOrig / perPersonTWD 回傳 0（不回傳 null 或 NaN）
+ * - 同一個人同時以 id 與 name 出現時去重為 1 人
+ * - 找不到匯率時 missingRate = true，totalTWD 與 perPersonTWD 為 0
+ */
+export function computeMemberExpenseSplit(
+  input: MemberExpenseSplitInput
+): MemberExpenseSplitResult {
+  const baseAmount =
+    Number.isFinite(input.amount) && input.amount > 0
+      ? Number(input.amount.toFixed(6))
+      : 0;
+  const rawPct = Number.isFinite(input.serviceFeePercentage)
+    ? input.serviceFeePercentage
+    : 0;
+  const feeEnabled = Boolean(input.hasServiceFee) && rawPct !== 0;
+  const feePercentage = feeEnabled ? rawPct : 0;
+  const feeAmount = feeEnabled
+    ? Number(((baseAmount * feePercentage) / 100).toFixed(6))
+    : 0;
+  const totalWithFee = Number((baseAmount + feeAmount).toFixed(6));
+
+  const rate = getExchangeRate(input.currency, input.currencies || []);
+  const missingRate = rate === null;
+  const totalTWD =
+    missingRate
+      ? 0
+      : rate === 1 && (!input.currency || input.currency.trim().toUpperCase() === 'TWD')
+      ? totalWithFee
+      : Math.round(totalWithFee * rate);
+
+  const resolved = resolveParticipantIds(input.participants, input.members);
+  const participantCount = resolved.totalCount;
+
+  const perPersonOrig =
+    participantCount > 0
+      ? Number((totalWithFee / participantCount).toFixed(6))
+      : 0;
+  const perPersonTWD =
+    participantCount > 0 && !missingRate
+      ? Math.round(totalTWD / participantCount)
+      : 0;
+
+  return {
+    baseAmount,
+    feeEnabled,
+    feePercentage,
+    feeAmount,
+    totalWithFee,
+    exchangeRate: rate,
+    missingRate,
+    totalTWD,
+    participantIds: resolved.participantIds,
+    missingEntries: resolved.missingEntries,
+    participantCount,
+    perPersonOrig,
+    perPersonTWD,
+  };
+}
+
 
 export function formatExpenseAmount(value: number, maxFractionDigits: number = 2): string {
   if (!Number.isFinite(value)) return '0';

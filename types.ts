@@ -279,7 +279,6 @@ export interface SavedTrip {
   name: string;
   date: string;
   ownerUid?: string;
-  isLegacy?: boolean;
 }
 
 export interface Comment {
@@ -669,5 +668,4 @@ export interface TripMeta {
   memberCount?: number;
   dayCount?: number;
   limits?: TripLimits;
-  claimedFromLegacy?: boolean;
 }

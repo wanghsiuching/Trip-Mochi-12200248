@@ -49,36 +49,76 @@ export const POPULAR_CURRENCIES: { code: string; name: string; defaultRate: numb
   { code: 'CNY', name: '人民幣', defaultRate: 4.5 },
 ];
 
+export const isTwdCurrency = (currencyCode?: string): boolean => {
+  if (!currencyCode) return true;
+  const code = currencyCode.trim().toUpperCase();
+  return code === '' || code === 'TWD' || code === 'NT' || code === 'NTD' || code === 'NT$';
+};
+
 /**
  * 取得指定幣別對台幣的匯率。
- * 1. 優先使用該行程設定中的自訂匯率 (customCurrencies)
- * 2. 若行程中未設定，則使用 DEFAULT_RATES 內建的參考匯率
- * 3. 若皆無對應，預設為 1 (TWD)
+ * 僅以「行程設定」中的 customCurrencies 為唯一來源：
+ * 1. TWD / NT / NTD / NT$（或未指定）回傳 1
+ * 2. 行程設定中有設定正數有效匯率時回傳該匯率
+ * 3. 找不到時回傳 null（不套用內建 DEFAULT_RATES，也不悄悄當作 1）
  */
-export const getExchangeRate = (currencyCode?: string, customCurrencies: Currency[] = []): number => {
-  if (!currencyCode) return 1;
-  const code = currencyCode.trim().toUpperCase();
-  if (code === 'TWD' || code === 'NT' || code === 'NTD' || code === 'NT$') return 1;
+export const getExchangeRate = (
+  currencyCode?: string,
+  customCurrencies: Currency[] = []
+): number | null => {
+  if (isTwdCurrency(currencyCode)) return 1;
+  const code = currencyCode!.trim().toUpperCase();
 
   if (Array.isArray(customCurrencies)) {
-    const found = customCurrencies.find(c => c && c.code && c.code.trim().toUpperCase() === code);
-    if (found && typeof found.rate === 'number' && !isNaN(found.rate) && found.rate > 0) {
+    const found = customCurrencies.find((c) => c && c.code && c.code.trim().toUpperCase() === code);
+    if (found && typeof found.rate === 'number' && Number.isFinite(found.rate) && found.rate > 0) {
       return found.rate;
     }
   }
 
-  if (DEFAULT_RATES[code] !== undefined) {
-    return DEFAULT_RATES[code];
-  }
-
-  return 1;
+  return null;
 };
 
 /**
- * 將外幣金額換算為新台幣 (TWD)
+ * 取得下拉選單可用的幣別列表：僅「TWD + 此行程設定中的幣別」（去重）
  */
-export const convertToTWD = (amount: number, currencyCode?: string, customCurrencies: Currency[] = []): number => {
-  const num = Number(amount) || 0;
-  const rate = getExchangeRate(currencyCode, customCurrencies);
-  return num * rate;
+export const getAllowedCurrencyCodes = (customCurrencies: Currency[] = []): string[] => {
+  const seen = new Set<string>(['TWD']);
+  const result: string[] = ['TWD'];
+
+  if (Array.isArray(customCurrencies)) {
+    for (const c of customCurrencies) {
+      if (!c || !c.code) continue;
+      const code = c.code.trim().toUpperCase();
+      if (!code || isTwdCurrency(code) || seen.has(code)) continue;
+      seen.add(code);
+      result.push(code);
+    }
+  }
+
+  return result;
 };
+
+/**
+ * 將外幣金額換算為新台幣 (TWD)；缺匯率時回傳 null
+ */
+export const convertToTWD = (
+  amount: number,
+  currencyCode?: string,
+  customCurrencies: Currency[] = []
+): number | null => {
+  const rate = getExchangeRate(currencyCode, customCurrencies);
+  if (rate === null) return null;
+  const num = Number(amount);
+  return (Number.isFinite(num) ? num : 0) * rate;
+};
+
+export const formatMissingRateWarning = (currencyCode?: string): string => {
+  const code = currencyCode?.trim().toUpperCase() || '外幣';
+  return `找不到 ${code} 的匯率，請到行程設定新增`;
+};
+
+export const formatMissingRatesSummary = (count: number): string => {
+  return `有 ${count} 筆因缺匯率未計入`;
+};
+

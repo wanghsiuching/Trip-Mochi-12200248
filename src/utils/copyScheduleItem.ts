@@ -61,7 +61,7 @@ export function getScheduleItemCostSummary(item: ScheduleItem | null): ScheduleI
       const feePct = Number(item.stayDetails.serviceFeePercentage) || 0;
       const totalPerPerson = base + (hasFee ? (base * feePct) / 100 : 0);
       const breakdownLines: string[] = [];
-      if (hasFee && feePct > 0) {
+      if (hasFee && feePct !== 0) {
         breakdownLines.push(`含稅/手續費 ${feePct}%：每人 ${resolved.currency} ${formatTicketAmount(totalPerPerson)}`);
       }
       if (resolved.participantIds.length > 0) {
@@ -95,7 +95,7 @@ export function getScheduleItemCostSummary(item: ScheduleItem | null): ScheduleI
         : 0;
       const includeInBudget = !item.flightDetails.isPotential;
       const breakdownLines: string[] = [];
-      if (hasFee && feePct > 0) {
+      if (hasFee && feePct !== 0) {
         breakdownLines.push(`基本票價：${curr} ${formatTicketAmount(cost)} · 含手續費 ${feePct}%`);
       }
       if (participantCount > 0) {
@@ -129,7 +129,7 @@ export function getScheduleItemCostSummary(item: ScheduleItem | null): ScheduleI
           breakdownLines.push(
             `票價試算：${resolved.currency} ${formatTicketAmount(resolved.unitPrice)} × ${resolved.ticketCount} 張 = ${resolved.currency} ${formatTicketAmount(resolved.split.subtotal)}`
           );
-          if (resolved.feeEnabled && resolved.feePercentage > 0) {
+          if (resolved.feeEnabled && resolved.feePercentage !== 0) {
             breakdownLines.push(
               `手續費 (${resolved.feePercentage}%)：+${resolved.currency} ${formatTicketAmount(resolved.split.fee)} · 合計 ${resolved.currency} ${formatTicketAmount(resolved.split.sum)}`
             );
@@ -142,7 +142,7 @@ export function getScheduleItemCostSummary(item: ScheduleItem | null): ScheduleI
         }
         extraWithAmount.forEach((extra) => {
           const feeSuffix =
-            extra.hasServiceFee && extra.serviceFeePercentage > 0
+            extra.hasServiceFee && extra.serviceFeePercentage !== 0
               ? `（含 ${extra.serviceFeePercentage}% 手續費）`
               : '';
           breakdownLines.push(
@@ -196,7 +196,7 @@ export function getScheduleItemCostSummary(item: ScheduleItem | null): ScheduleI
         const includeInBudget = !item.carRental.isPotential;
         const breakdownLines: string[] = [];
         if (rentalCost > 0) {
-          const feeSuffix = hasFee && feePct > 0 ? `（含 ${feePct}% 手續費）` : '';
+          const feeSuffix = hasFee && feePct !== 0 ? `（含 ${feePct}% 手續費）` : '';
           breakdownLines.push(`基本租金 (每人)：${rentalCurr} ${formatTicketAmount(baseWithFee)}${feeSuffix}`);
         }
         expenses.forEach((e: any) => {
@@ -253,7 +253,7 @@ export function getScheduleItemCostSummary(item: ScheduleItem | null): ScheduleI
         : 0;
       const includeInBudget = !item.spotDetails.isPotential;
       const breakdownLines: string[] = [];
-      if (hasFee && feePct > 0) {
+      if (hasFee && feePct !== 0) {
         breakdownLines.push(`單人金額：${curr} ${formatTicketAmount(ticketCost)} · 含稅/手續費 ${feePct}%`);
       }
       if (participantCount > 0) {

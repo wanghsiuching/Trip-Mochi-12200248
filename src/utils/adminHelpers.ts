@@ -1,5 +1,5 @@
 import type { TripLimits } from '../../types';
-import { DEFAULT_APP_CONFIG, isLegacyTrip, isTripExpired, parseTimestampMillis } from './tripLimits';
+import { DEFAULT_APP_CONFIG, isTripExpired, parseTimestampMillis } from './tripLimits';
 
 export interface AdminTripSummary {
   id: string;
@@ -9,11 +9,10 @@ export interface AdminTripSummary {
   memberCount: number;
   dayCount: number;
   limits: TripLimits;
-  claimedFromLegacy: boolean;
   createdAt?: unknown;
 }
 
-export type AdminTripFilter = 'all' | 'legacy' | 'restricted';
+export type AdminTripFilter = 'all' | 'restricted';
 
 export function mapRawTripToAdminSummary(id: string, raw: Record<string, unknown>): AdminTripSummary {
   const ownerUid =
@@ -57,7 +56,6 @@ export function mapRawTripToAdminSummary(id: string, raw: Record<string, unknown
     memberCount,
     dayCount,
     limits,
-    claimedFromLegacy: Boolean(raw.claimedFromLegacy),
     createdAt: raw.createdAt,
   };
 }
@@ -67,9 +65,6 @@ export function filterAdminTrips(
   filter: AdminTripFilter,
   nowMs: number = Date.now()
 ): AdminTripSummary[] {
-  if (filter === 'legacy') {
-    return trips.filter((t) => isLegacyTrip({ ownerUid: t.ownerUid }));
-  }
   if (filter === 'restricted') {
     return trips.filter((t) => t.limits.locked || isTripExpired(t.limits, nowMs));
   }
@@ -107,7 +102,6 @@ export function computeAssignedOwnerFields(
   memberCount: number;
   dayCount: number;
   limits: TripLimits;
-  isLegacyClaim: boolean;
 } {
   const previousOwnerUid =
     typeof rawTrip.ownerUid === 'string' && rawTrip.ownerUid.trim() ? rawTrip.ownerUid.trim() : null;
@@ -151,6 +145,5 @@ export function computeAssignedOwnerFields(
     memberCount: memberUids.length,
     dayCount,
     limits,
-    isLegacyClaim: !previousOwnerUid,
   };
 }

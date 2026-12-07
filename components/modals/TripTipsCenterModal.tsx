@@ -2,13 +2,14 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { 
   X, Lightbulb, Search, Plus, Calendar, Compass, Image as ImageIcon, 
   Trash2, Edit3, Pin, Tag, Sparkles, Eye, Upload, CheckCircle2, ChevronRight,
-  ShieldAlert, Train, SunSnow, Ticket, ShoppingBag, Utensils
+  ShieldAlert, Train, SunSnow, Ticket, ShoppingBag, Utensils, AlertCircle
 } from 'lucide-react';
 import { TripDay, TripTipItem } from '../../types';
-import { compressImageToBase64 } from '../../utils/imageService';
+import { processImageFilesWithCapacity } from '../../utils/imageService';
 import { DeleteTipConfirmModal } from './DeleteTipConfirmModal';
 import { DayTipModal } from './DayTipModal';
 import { AutoWrapInput } from '../AutoWrapInput';
+import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
 
 interface TripTipsCenterModalProps {
   isOpen: boolean;
@@ -56,6 +57,7 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
   const [tipCategory, setTipCategory] = useState<TripTipItem['category']>('general');
   const [tipPhotos, setTipPhotos] = useState<string[]>([]);
   const [isCompressing, setIsCompressing] = useState(false);
+  const [imageNotice, setImageNotice] = useState<string | null>(null);
   const [tipToDelete, setTipToDelete] = useState<TripTipItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -165,6 +167,7 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
     setTipContent('');
     setTipCategory('general');
     setTipPhotos([]);
+    setImageNotice(null);
     setIsEditorOpen(true);
   };
 
@@ -176,6 +179,7 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
     setTipContent(tip.content || '');
     setTipCategory(tip.category || 'general');
     setTipPhotos(tip.images ? [...tip.images] : []);
+    setImageNotice(null);
     setIsEditorOpen(true);
   };
 
@@ -219,25 +223,20 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
+    setImageNotice(null);
     setIsCompressing(true);
     try {
-      const newBase64List: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        const compressed = await compressImageToBase64(file, {
-          maxWidth: 1200,
-          quality: 0.78,
-          maxChars: 160000,
-          sharpen: true
-        });
-        if (compressed) {
-          newBase64List.push(compressed);
-        }
+      const result = await processImageFilesWithCapacity(tipPhotos, files, {
+        maxCount: 6,
+        maxTotalChars: 350000,
+      });
+      setTipPhotos(result.images);
+      if (result.notice) {
+        setImageNotice(result.notice);
       }
-      setTipPhotos(prev => [...prev, ...newBase64List]);
     } catch (err) {
       console.error('壓縮相片失敗:', err);
-      alert('上傳相片失敗，請重試');
+      setImageNotice('上傳相片失敗，請重試');
     } finally {
       setIsCompressing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -277,16 +276,16 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-shrink-0">
-            {!isReadOnly && (
-              <button
-                type="button"
-                onClick={openNewGeneralTip}
-                className="hidden sm:inline-flex px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-black text-xs items-center gap-1.5 shadow-hard-sm border-2 border-amber-600 active:translate-y-0.5 active:shadow-none transition-all cursor-pointer"
-              >
-                <Plus size={14} strokeWidth={3} />
-                <span>新增須知</span>
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={isReadOnly}
+              onClick={openNewGeneralTip}
+              title={isReadOnly ? TRIP_READONLY_NOTICE : '新增須知'}
+              className="hidden sm:inline-flex px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-black text-xs items-center gap-1.5 shadow-hard-sm border-2 border-amber-600 active:translate-y-0.5 active:shadow-none transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none"
+            >
+              <Plus size={14} strokeWidth={3} />
+              <span>新增須知</span>
+            </button>
             <button 
               type="button"
               onClick={onClose} 
@@ -299,6 +298,12 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
 
         {/* Search Bar & Tabs */}
         <div className="pt-3 pb-2 space-y-2.5 flex-shrink-0">
+          {isReadOnly && (
+            <div className="bg-[#F6DEDE] border border-[#E5B8B8] rounded-2xl px-3.5 py-2 text-xs font-bold text-[#8A2A2A] flex items-center gap-2">
+              <AlertCircle size={15} className="flex-shrink-0" />
+              <span>{TRIP_READONLY_NOTICE}</span>
+            </div>
+          )}
           {/* Search */}
           <div className="relative">
             <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -487,15 +492,15 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
                 <span className="text-xs font-bold text-gray-500">
                   不限特定日期的全旅程重要提醒（退稅、電壓、通票規則等）
                 </span>
-                {!isReadOnly && (
-                  <button
-                    type="button"
-                    onClick={openNewGeneralTip}
-                    className="sm:hidden px-2.5 py-1 bg-amber-500 text-white rounded-lg text-[11px] font-black flex items-center gap-1"
-                  >
-                    <Plus size={12} /> 新增
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={isReadOnly}
+                  onClick={openNewGeneralTip}
+                  title={isReadOnly ? TRIP_READONLY_NOTICE : '新增須知'}
+                  className="sm:hidden px-2.5 py-1 bg-amber-500 text-white rounded-lg text-[11px] font-black flex items-center gap-1 disabled:opacity-45 disabled:cursor-not-allowed"
+                >
+                  <Plus size={12} /> 新增
+                </button>
               </div>
 
               {filteredGeneralTips.length > 0 ? (
@@ -516,26 +521,26 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
                             {tip.title}
                           </h4>
                         </div>
-                        {!isReadOnly && (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => openEditGeneralTip(tip)}
-                              className="p-1.5 rounded-lg text-gray-400 hover:text-amber-700 hover:bg-amber-50"
-                              title="編輯"
-                            >
-                              <Edit3 size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => handleDeleteGeneralTip(tip, e)}
-                              className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors cursor-pointer"
-                              title="刪除此須知"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        )}
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isReadOnly}
+                            onClick={() => openEditGeneralTip(tip)}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-amber-700 hover:bg-amber-50 disabled:opacity-35 disabled:cursor-not-allowed"
+                            title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯'}
+                          >
+                            <Edit3 size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isReadOnly}
+                            onClick={(e) => handleDeleteGeneralTip(tip, e)}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                            title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除此須知'}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
                       </div>
 
                       {tip.content && (
@@ -573,19 +578,19 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
                     <p className="font-black text-sm text-cocoa">尚無全旅程通用須知</p>
                     <p className="text-xs text-gray-400 mt-0.5">
                       {isReadOnly
-                        ? '目前處於唯讀模式，僅供瀏覽既有提醒內容'
+                        ? TRIP_READONLY_NOTICE
                         : '點擊下方按鈕新增瑞士插頭規格、退稅門檻或緊急連絡資訊'}
                     </p>
                   </div>
-                  {!isReadOnly && (
-                    <button
-                      type="button"
-                      onClick={openNewGeneralTip}
-                      className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-black text-xs inline-flex items-center gap-1.5 shadow-hard-sm"
-                    >
-                      <Plus size={14} /> 新增第一則通用須知
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={isReadOnly}
+                    onClick={openNewGeneralTip}
+                    title={isReadOnly ? TRIP_READONLY_NOTICE : '新增第一則通用須知'}
+                    className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-black text-xs inline-flex items-center gap-1.5 shadow-hard-sm disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none"
+                  >
+                    <Plus size={14} /> 新增第一則通用須知
+                  </button>
                 </div>
               )}
             </div>
@@ -803,6 +808,13 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
                   accept="image/*" 
                   className="hidden" 
                 />
+
+                {imageNotice && (
+                  <div className="flex items-center gap-1.5 p-2 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs font-bold">
+                    <AlertCircle size={14} className="flex-shrink-0" />
+                    <span>{imageNotice}</span>
+                  </div>
+                )}
 
                 {/* Photos Preview Grid */}
                 {tipPhotos.length > 0 ? (

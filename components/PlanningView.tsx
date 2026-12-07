@@ -1,11 +1,12 @@
 
 import React, { useState, useEffect } from 'react';
-import { ClipboardList, Luggage, Heart, FolderClosed, PenTool, Trash2, Link, X, Check, Plus, Edit3, MessageCircle, Send } from 'lucide-react';
+import { ClipboardList, Luggage, Heart, FolderClosed, PenTool, Trash2, Link, X, Check, Plus, Edit3, MessageCircle, Send, Lock } from 'lucide-react';
 import { TodoItem, Member, Comment, TravelDocument } from '../types';
 import { Avatar } from '../src/avatar/Avatar';
 import { DocumentsView } from './DocumentsView';
 import { PackingList } from './PackingList';
 import { AutoWrapInput } from './AutoWrapInput';
+import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 
 interface PlanningViewProps {
   lists: { 
@@ -322,18 +323,25 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                 </div>
             </div>
 
-            {!isReadOnly && (
-              <div className="mb-6 bg-white p-4 rounded-[2rem] shadow-hard-sm border-2 border-beige-dark space-y-3 flex-shrink-0">
+            {isReadOnly && (
+              <div className="mb-4 bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
+                <Lock size={14} className="flex-shrink-0 text-[#9E6A03]" />
+                <span>{TRIP_READONLY_NOTICE}</span>
+              </div>
+            )}
+
+              <div className={`mb-6 bg-white p-4 rounded-[2rem] shadow-hard-sm border-2 border-beige-dark space-y-3 flex-shrink-0 ${isReadOnly ? 'opacity-60' : ''}`}>
                   <div className="flex gap-2 items-start">
                       <div className="flex-1 min-w-0 space-y-2">
                           <AutoWrapInput
                               allowNewlines
+                              disabled={isReadOnly}
                               value={newItem} 
                               onChange={e => setNewItem(e.target.value)} 
-                              placeholder={getPlaceholderText()} 
-                              className="w-full bg-beige/50 text-cocoa rounded-xl px-4 py-3.5 text-base outline-none focus:border-sage border-2 border-beige-dark font-bold placeholder-gray-300 transition-colors min-h-[54px] leading-tight"
+                              placeholder={isReadOnly ? TRIP_READONLY_NOTICE : getPlaceholderText()} 
+                              className="w-full bg-beige/50 text-cocoa rounded-xl px-4 py-3.5 text-base outline-none focus:border-sage border-2 border-beige-dark font-bold placeholder-gray-300 transition-colors min-h-[54px] leading-tight disabled:cursor-not-allowed"
                           />
-                          {showExtraInput && (
+                          {showExtraInput && !isReadOnly && (
                               <div className="space-y-2 animate-scale-in">
                                   <AutoWrapInput 
                                       type="text" 
@@ -357,18 +365,26 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                       </div>
                       <div className="flex flex-col gap-2">
                           <button 
-                              onClick={() => setShowExtraInput(!showExtraInput)}
-                              className={`w-14 h-[54px] flex-shrink-0 flex items-center justify-center rounded-xl border-2 shadow-sm active:scale-95 transition-all ${showExtraInput ? 'bg-cocoa text-white border-cocoa' : 'bg-white text-gray-400 border-beige-dark'}`}
+                              type="button"
+                              disabled={isReadOnly}
+                              title={isReadOnly ? TRIP_READONLY_NOTICE : '補充備註或連結'}
+                              onClick={() => !isReadOnly && setShowExtraInput(!showExtraInput)}
+                              className={`w-14 h-[54px] flex-shrink-0 flex items-center justify-center rounded-xl border-2 shadow-sm active:scale-95 transition-all disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100 ${showExtraInput ? 'bg-cocoa text-white border-cocoa' : 'bg-white text-gray-400 border-beige-dark'}`}
                           >
                               <Edit3 size={20} />
                           </button>
-                          <button onClick={handleAdd} className="w-14 h-[54px] flex-shrink-0 text-white bg-sage rounded-xl border-2 border-sage-dark shadow-hard-sage active:shadow-none active:translate-y-[3px] transition-all text-xl flex items-center justify-center">
+                          <button
+                              type="button"
+                              disabled={isReadOnly}
+                              title={isReadOnly ? TRIP_READONLY_NOTICE : '新增'}
+                              onClick={handleAdd}
+                              className="w-14 h-[54px] flex-shrink-0 text-white bg-sage rounded-xl border-2 border-sage-dark shadow-hard-sage active:shadow-none active:translate-y-[3px] transition-all text-xl flex items-center justify-center disabled:opacity-45 disabled:cursor-not-allowed disabled:active:translate-y-0"
+                          >
                               <Plus size={24} strokeWidth={3} />
                           </button>
                       </div>
                   </div>
               </div>
-            )}
 
             <div className="space-y-3 pb-20 lg:pb-0">
                 {activeListItems.length === 0 && (
@@ -500,17 +516,17 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                     )}
                                 </div>
 
-                                {!isReadOnly && editingId !== item.id && (
+                                {editingId !== item.id && (
                                     <div className="flex gap-1 ml-2 relative z-10 flex-col sm:flex-row">
-                                        {deletingId === item.id ? (
+                                        {deletingId === item.id && !isReadOnly ? (
                                             <div className="flex items-center gap-1 animate-scale-in">
                                                 <button type="button" onMouseDown={(e) => confirmDelete(e, item.id)} className="text-xs bg-red-500 text-white px-3 py-1.5 rounded-full font-bold hover:bg-red-600 shadow-sm border-2 border-red-500">確定?</button>
                                                 <button type="button" onMouseDown={(e) => {e.stopPropagation(); setDeletingId(null)}} className="text-gray-300 p-1.5 rounded-full hover:bg-gray-100"><X size={14} /></button>
                                             </div>
                                         ) : (
                                             <>
-                                                <button type="button" onMouseDown={(e) => startEditing(e, item)} className="text-gray-300 hover:text-sage p-2 rounded-full hover:bg-sage-light transition-colors"><PenTool size={14} /></button>
-                                                <button type="button" onMouseDown={(e) => promptDelete(e, item.id)} className="text-gray-300 hover:text-red-400 p-2 rounded-full hover:bg-red-50 transition-colors"><Trash2 size={14} /></button>
+                                                <button type="button" disabled={isReadOnly} title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯'} onMouseDown={(e) => startEditing(e, item)} className="text-gray-300 hover:text-sage p-2 rounded-full hover:bg-sage-light transition-colors disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:text-gray-300 disabled:hover:bg-transparent"><PenTool size={14} /></button>
+                                                <button type="button" disabled={isReadOnly} title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除'} onMouseDown={(e) => promptDelete(e, item.id)} className="text-gray-300 hover:text-red-400 p-2 rounded-full hover:bg-red-50 transition-colors disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:text-gray-300 disabled:hover:bg-transparent"><Trash2 size={14} /></button>
                                             </>
                                         )}
                                     </div>

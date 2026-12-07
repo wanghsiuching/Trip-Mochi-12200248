@@ -30,11 +30,12 @@ import { PlanningView } from './components/PlanningView';
 import { MembersView } from './components/MembersView';
 import { createTrip, fetchTripSummaryByCode, subscribeToTrip, addTripItem, updateTripField, duplicateTrip, sortScheduleItems, fetchUserTrips, type TripOwnerContext } from './services/tripService';
 import { getCachedTrip, getCachedTripAsync, setCachedTrip, clearCachedTrip } from './utils/tripCache';
-import { getExchangeRate } from './utils/currency';
+import { getExchangeRate, formatMissingRateWarning } from './utils/currency';
 import { uploadOrCompressImage } from './utils/imageService';
-import { resolveStayDetails } from './src/utils/splitCost';
+import { resolveStayDetails, formatTicketAmount } from './src/utils/splitCost';
+import { resolveParticipantIds } from './src/utils/participants';
 import { buildCopiedScheduleItem } from './src/utils/copyScheduleItem';
-import { canAddTripDay, canUserCreateTrip, extractTripMeta, formatTripErrorMessage, getRemainingDaysInfo, getTripReadOnlyReason, isEightCharInviteCode, isLegacyTrip } from './src/utils/tripLimits';
+import { canAddTripDay, canUserCreateTrip, extractTripMeta, formatTripErrorMessage, getRemainingDaysInfo, getTripReadOnlyReason, isEightCharInviteCode, isTripReadOnly, TRIP_READONLY_NOTICE } from './src/utils/tripLimits';
 import { 
   useTripData, 
   useBookingsData, 
@@ -125,6 +126,15 @@ function AuthenticatedApp() {
 
   // Domain Hooks
   const {
+    pocketItems,
+    setPocketItems,
+    handleAddPocketItem,
+    handleUpdatePocketItem,
+    handleDeletePocketItem,
+    handleAddToScheduleFromPocket: handleAddPocketToSchedule
+  } = usePocketItemsData(currentTripId, currentTripMeta?.limits, showLimitNotice);
+
+  const {
     tripDays,
     setTripDays,
     scheduleItems,
@@ -136,7 +146,7 @@ function AuthenticatedApp() {
     confirmDeleteDay: confirmDeleteTripDay,
     handleUpdateDayDetails: handleUpdateTripDayDetails,
     handleSwapLogic: handleSwapTripDaysLogic
-  } = useTripData(currentTripId, currentTripMeta?.limits, showLimitNotice);
+  } = useTripData(currentTripId, currentTripMeta?.limits, showLimitNotice, pocketItems, setPocketItems);
 
   const {
     members,
@@ -145,7 +155,7 @@ function AuthenticatedApp() {
     handleUpdateMember,
     handleDeleteMember,
     getMemberNames
-  } = useMembersData(currentTripId, showLimitNotice);
+  } = useMembersData(currentTripId, showLimitNotice, currentTripMeta?.limits);
 
   const {
     bookingFlights,
@@ -168,7 +178,7 @@ function AuthenticatedApp() {
     handleAddTicket,
     handleUpdateTicket,
     handleDeleteTicket
-  } = useBookingsData(currentTripId);
+  } = useBookingsData(currentTripId, currentTripMeta?.limits, showLimitNotice);
 
   const {
     expenses,
@@ -180,7 +190,7 @@ function AuthenticatedApp() {
     handleDeleteExpense,
     addCurrency,
     removeCurrency
-  } = useExpensesData(currentTripId, showLimitNotice);
+  } = useExpensesData(currentTripId, showLimitNotice, currentTripMeta?.limits);
 
   const {
     journals,
@@ -188,7 +198,7 @@ function AuthenticatedApp() {
     handleAddJournal,
     handleUpdateJournal,
     handleDeleteJournal
-  } = useJournalsData(currentTripId, showLimitNotice);
+  } = useJournalsData(currentTripId, showLimitNotice, currentTripMeta?.limits);
 
   const {
     planningLists,
@@ -200,16 +210,7 @@ function AuthenticatedApp() {
     handleAddDocument,
     handleUpdateDocument,
     handleDeleteDocument
-  } = usePlanningData(currentTripId, members, showLimitNotice);
-
-  const {
-    pocketItems,
-    setPocketItems,
-    handleAddPocketItem,
-    handleUpdatePocketItem,
-    handleDeletePocketItem,
-    handleAddToScheduleFromPocket: handleAddPocketToSchedule
-  } = usePocketItemsData(currentTripId);
+  } = usePlanningData(currentTripId, members, showLimitNotice, currentTripMeta?.limits);
 
   const {
     isAddModalOpen,
@@ -258,7 +259,10 @@ function AuthenticatedApp() {
     () => getTripReadOnlyReason(currentTripMeta?.limits),
     [currentTripMeta?.limits]
   );
-  const isReadOnly = Boolean(readOnlyReason);
+  const isReadOnly = useMemo(
+    () => isTripReadOnly(currentTripMeta),
+    [currentTripMeta]
+  );
   const remainingDaysInfo = useMemo(
     () => getRemainingDaysInfo(currentTripMeta?.limits),
     [currentTripMeta?.limits]
@@ -332,7 +336,7 @@ function AuthenticatedApp() {
 
   const handleSaveDayTip = useCallback((date: string, tipTitle: string, tip: string, tipPhotos: string[]) => {
     if (isReadOnly) {
-      showLimitNotice(readOnlyReason?.title || '目前為唯讀模式，無法修改內容');
+      showLimitNotice(TRIP_READONLY_NOTICE);
       return;
     }
     setTripDays(prev => {
@@ -359,7 +363,7 @@ function AuthenticatedApp() {
 
   const handleUpdateTripTips = useCallback((newTips: TripTipItem[]) => {
     if (isReadOnly) {
-      showLimitNotice(readOnlyReason?.title || '目前為唯讀模式，無法修改內容');
+      showLimitNotice(TRIP_READONLY_NOTICE);
       return;
     }
     setTripTips(newTips);
@@ -373,14 +377,23 @@ function AuthenticatedApp() {
 
   const handleUploadCoverPhoto = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (isReadOnly) {
-      showLimitNotice(readOnlyReason?.title || '目前為唯讀模式，無法修改封面照片');
+      showLimitNotice(TRIP_READONLY_NOTICE);
       return;
     }
     const file = e.target.files?.[0];
     if (!file || !currentTripId) return;
     setIsUploadingCoverPhoto(true);
     try {
-      const urlOrBase64 = await uploadOrCompressImage(file, currentTripId);
+      const wasLargeFile = file.size > 1_500_000;
+      const urlOrBase64 = await uploadOrCompressImage(file, currentTripId, {
+        maxWidth: 1200,
+        quality: 0.78,
+        maxChars: 280000,
+      });
+      if (!urlOrBase64 || urlOrBase64.length > 350000) {
+        showLimitNotice('這個項目照片已達上限，請改選較小的照片');
+        return;
+      }
       setCoverPhoto(urlOrBase64);
       pendingCoverOffsetRef.current = 50;
       setCoverPhotoOffsetY(50);
@@ -392,6 +405,9 @@ function AuthenticatedApp() {
         updateTripField(currentTripId, 'coverPhoto', urlOrBase64),
         updateTripField(currentTripId, 'coverPhotoOffsetY', 50),
       ]);
+      if (wasLargeFile) {
+        showLimitNotice('封面照片太大，已自動縮小', 'success');
+      }
     } catch (err) {
       console.error('Failed to upload cover photo:', err);
       showLimitNotice(formatTripErrorMessage(err, '封面照片上傳失敗'));
@@ -673,14 +689,13 @@ function AuthenticatedApp() {
           setCachedTrip(currentTripId, data);
           if (data && typeof data === 'object') {
             const ownerUid = typeof data.ownerUid === 'string' && data.ownerUid.trim() ? data.ownerUid.trim() : undefined;
-            const legacy = isLegacyTrip(data);
             setSavedTrips(prev => {
               let changed = false;
               const next = prev.map(t => {
                 if (t.id !== currentTripId) return t;
-                if (t.ownerUid !== ownerUid || t.isLegacy !== legacy) {
+                if (t.ownerUid !== ownerUid) {
                   changed = true;
-                  return { ...t, ownerUid, isLegacy: legacy };
+                  return { ...t, ownerUid };
                 }
                 return t;
               });
@@ -699,7 +714,7 @@ function AuthenticatedApp() {
 
   const handleRenameTrip = useCallback(async (newName: string) => {
       if (isReadOnly) {
-          showLimitNotice(readOnlyReason?.title || '目前為唯讀模式，無法重新命名行程');
+          showLimitNotice(TRIP_READONLY_NOTICE);
           return;
       }
       const trimmed = newName.trim();
@@ -730,7 +745,7 @@ function AuthenticatedApp() {
         incrementLocalTripsCreated();
         const today = new Date().toISOString().split('T')[0];
         setSavedTrips(prev => [
-          { id: newId, name: customName, date: today, ownerUid: ownerContext?.uid, isLegacy: false },
+          { id: newId, name: customName, date: today, ownerUid: ownerContext?.uid },
           ...prev.filter(t => t.id !== newId),
         ]);
         openTrip(newId, customName);
@@ -777,7 +792,6 @@ function AuthenticatedApp() {
             name: resolvedName,
             date: firstDate,
             ownerUid: typeof tripSummary.ownerUid === 'string' ? tripSummary.ownerUid : undefined,
-            isLegacy: isLegacyTrip(tripSummary),
           },
           ...prev.filter(t => t.id !== targetTripId),
         ]);
@@ -785,7 +799,7 @@ function AuthenticatedApp() {
         if (joinedViaInvite) {
           showLimitNotice(
             joinedViaInvite.alreadyMember
-              ? `歡迎回到「${resolvedName}」`
+              ? '你已經是這個行程的成員了'
               : `成功加入「${resolvedName}」！`,
             'success'
           );
@@ -899,7 +913,7 @@ function AuthenticatedApp() {
         if (snapshotData) {
           setCachedTrip(newId, { ...snapshotData, id: newId, name: newName, ownerUid: ownerContext?.uid });
         }
-        setSavedTrips(prev => [{ id: newId, name: newName, date: today, ownerUid: ownerContext?.uid, isLegacy: false }, ...prev]);
+        setSavedTrips(prev => [{ id: newId, name: newName, date: today, ownerUid: ownerContext?.uid }, ...prev]);
         setIsSettingsModalOpen(false);
         setBackupCreatedCode(newId);
     } catch(e) {
@@ -1009,12 +1023,16 @@ function AuthenticatedApp() {
     setIsDeleteDayModalOpen(false);
   };
   
-  const handleUpdateDayDetails = (newDate: string, newLoc: string, newFruit: string) => { 
-    if (isReadOnly) return;
-    handleUpdateTripDayDetails(selectedDate, newDate, newLoc, newFruit, (updatedDate) => {
+  const handleUpdateDayDetails = (newDate: string, newLoc: string, newFruit: string) => {
+    if (isReadOnly) {
+      showLimitNotice(TRIP_READONLY_NOTICE);
+      return;
+    }
+    const ok = handleUpdateTripDayDetails(selectedDate, newDate, newLoc, newFruit, (updatedDate) => {
       setSelectedDate(updatedDate || newDate);
       setIsEditDayModalOpen(false);
     });
+    if (!ok) return;
   };
 
   // --- Enhanced Reordering Logic: Long Press -> Released -> Click Target to Swap ---
@@ -1066,6 +1084,12 @@ function AuthenticatedApp() {
     // If this click is fired within 600ms of long press triggering (e.g. touch release synthetic click), ignore it!
     const elapsedSinceLongPress = Date.now() - longPressTriggeredAtRef.current;
     if (elapsedSinceLongPress < 600) {
+        return;
+    }
+
+    if (isReadOnly) {
+        if (swappingFromIndex !== null) setSwappingFromIndex(null);
+        setSelectedDate(dateStr);
         return;
     }
 
@@ -1260,7 +1284,8 @@ function AuthenticatedApp() {
       )}
       {limitNotice && (
         <div
-          className={`fixed bottom-8 left-1/2 -translate-x-1/2 z-[65] text-white text-xs font-black px-4 py-2.5 rounded-full shadow-lg border-2 border-white flex items-center gap-2 animate-fade-in whitespace-nowrap max-w-[90vw] truncate ${
+          role="alert"
+          className={`fixed bottom-8 left-1/2 -translate-x-1/2 z-[250] text-white text-xs font-black px-4 py-2.5 rounded-full shadow-lg border-2 border-white flex items-center gap-2 animate-fade-in whitespace-nowrap max-w-[90vw] truncate ${
             limitNotice.tone === 'success' ? 'bg-[#2D4A3A]' : 'bg-[#8A2A2A]'
           }`}
         >
@@ -1375,31 +1400,34 @@ function AuthenticatedApp() {
                 </span>
               )}
             </button>
-            {!isReadOnly && (
-              <>
-                <input
-                  ref={coverPhotoInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleUploadCoverPhoto}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  disabled={isUploadingCoverPhoto}
-                  onClick={() => coverPhotoInputRef.current?.click()}
-                  className="text-xs font-black text-cocoa bg-white hover:bg-sage/10 px-3 py-1.5 rounded-xl border-2 border-beige-dark hover:border-sage flex items-center gap-1.5 shadow-hard-sm transition-all active:scale-95 cursor-pointer disabled:opacity-60"
-                  title={coverPhoto ? '更換行程封面照片' : '上傳行程封面照片'}
-                >
-                  {isUploadingCoverPhoto ? (
-                    <Loader2 size={13} className="animate-spin text-sage" />
-                  ) : (
-                    <Camera size={13} strokeWidth={2.5} className="text-sage" />
-                  )}
-                  <span>{coverPhoto ? '更換封面' : '封面照片'}</span>
-                </button>
-              </>
-            )}
+            <input
+              ref={coverPhotoInputRef}
+              type="file"
+              accept="image/*"
+              disabled={isReadOnly}
+              onChange={handleUploadCoverPhoto}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={isReadOnly || isUploadingCoverPhoto}
+              onClick={() => {
+                if (isReadOnly) {
+                  showLimitNotice(TRIP_READONLY_NOTICE);
+                  return;
+                }
+                coverPhotoInputRef.current?.click();
+              }}
+              className="text-xs font-black text-cocoa bg-white hover:bg-sage/10 px-3 py-1.5 rounded-xl border-2 border-beige-dark hover:border-sage flex items-center gap-1.5 shadow-hard-sm transition-all active:scale-95 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              title={isReadOnly ? TRIP_READONLY_NOTICE : (coverPhoto ? '更換行程封面照片' : '上傳行程封面照片')}
+            >
+              {isUploadingCoverPhoto ? (
+                <Loader2 size={13} className="animate-spin text-sage" />
+              ) : (
+                <Camera size={13} strokeWidth={2.5} className="text-sage" />
+              )}
+              <span>{coverPhoto ? '更換封面' : '封面照片'}</span>
+            </button>
             {isTripLoading && (
               <span className="text-[11px] font-bold text-sage bg-white/90 border border-sage/30 px-2.5 py-1 rounded-xl flex items-center gap-1.5 shadow-sm">
                 <Loader2 size={12} className="animate-spin text-sage" /> 同步手帳中...
@@ -1408,18 +1436,20 @@ function AuthenticatedApp() {
           </div>
 
 
-          {!isTripLoading && isReadOnly && readOnlyReason && (
+          {!isTripLoading && isReadOnly && (
             <div className="mt-3 bg-[#FBF2F2] border-2 border-[#E5B8B8] rounded-2xl px-3.5 py-3 flex items-start gap-2.5 shadow-2xs">
               <div className="w-7 h-7 rounded-xl bg-[#8A2A2A] text-white flex items-center justify-center flex-shrink-0 mt-0.5">
                 <Lock size={14} strokeWidth={2.5} />
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-black text-[#8A2A2A]">
-                  唯讀模式・{readOnlyReason.title}
+                  {TRIP_READONLY_NOTICE}
                 </p>
-                <p className="text-[11px] font-bold text-[#6E4545] leading-snug mt-0.5">
-                  {readOnlyReason.description}
-                </p>
+                {readOnlyReason && (
+                  <p className="text-[11px] font-bold text-[#6E4545] leading-snug mt-0.5">
+                    {readOnlyReason.title}：{readOnlyReason.description}
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -1453,12 +1483,12 @@ function AuthenticatedApp() {
                         type="button"
                         disabled={isReadOnly}
                         onClick={() => !isReadOnly && setIsEditDayModalOpen(true)} 
-                        className={`text-xs sm:text-sm font-black text-cocoa flex items-center gap-1 transition-colors whitespace-nowrap flex-shrink-0 ${isReadOnly ? 'cursor-default' : 'hover:text-sage cursor-pointer'}`}
-                        title={isReadOnly ? '唯讀模式' : '編輯行程日期與地點'}
+                        className={`text-xs sm:text-sm font-black text-cocoa flex items-center gap-1 transition-colors whitespace-nowrap flex-shrink-0 disabled:opacity-55 disabled:cursor-not-allowed ${isReadOnly ? '' : 'hover:text-sage cursor-pointer'}`}
+                        title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯行程日期與地點'}
                       >
                         <CalendarCheck size={14} className="text-sage flex-shrink-0" />
                         <span className="whitespace-nowrap">行程日期</span>
-                        {!isReadOnly && <Edit3 size={10} className="text-gray-300 flex-shrink-0" />}
+                        <Edit3 size={10} className="text-gray-300 flex-shrink-0" />
                       </button>
                       <button
                         type="button"
@@ -1485,17 +1515,24 @@ function AuthenticatedApp() {
                         type="button"
                         disabled={isReadOnly}
                         onClick={() => !isReadOnly && setIsEditDayModalOpen(true)} 
-                        className={`text-[10px] sm:text-[11px] font-bold px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full border bg-white border-[#E0E5D5] text-cocoa flex items-center gap-1 shadow-2xs transition-colors whitespace-nowrap flex-shrink-0 ${isReadOnly ? 'cursor-default' : 'hover:border-sage cursor-pointer'}`}
-                        title={`${currentFruit} ${currentLocation || '行程地點'}`}
+                        className={`text-[10px] sm:text-[11px] font-bold px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full border bg-white border-[#E0E5D5] text-cocoa flex items-center gap-1 shadow-2xs transition-colors whitespace-nowrap flex-shrink-0 disabled:opacity-60 disabled:cursor-not-allowed ${isReadOnly ? '' : 'hover:border-sage cursor-pointer'}`}
+                        title={isReadOnly ? TRIP_READONLY_NOTICE : `${currentFruit} ${currentLocation || '行程地點'}`}
                       >
                         <span className="whitespace-nowrap">{currentFruit} {currentLocation || '行程地點'}</span>
                       </button>
-                      {!isReadOnly && tripDays.length > 1 && (
+                      {tripDays.length > 1 && (
                         <button 
                           type="button"
-                          onClick={() => setIsDeleteDayModalOpen(true)} 
-                          className="w-6 h-6 rounded-full bg-red-50 hover:bg-red-100 text-red-500 border border-red-200 flex items-center justify-center flex-shrink-0 transition-colors shadow-2xs active:scale-95 cursor-pointer" 
-                          title="刪除此天"
+                          disabled={isReadOnly}
+                          onClick={() => {
+                            if (isReadOnly) {
+                              showLimitNotice(TRIP_READONLY_NOTICE);
+                              return;
+                            }
+                            setIsDeleteDayModalOpen(true);
+                          }} 
+                          className="w-6 h-6 rounded-full bg-red-50 hover:bg-red-100 text-red-500 border border-red-200 flex items-center justify-center flex-shrink-0 transition-colors shadow-2xs active:scale-95 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed" 
+                          title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除此天'}
                         >
                           <Trash2 size={11} />
                         </button>
@@ -1523,12 +1560,13 @@ function AuthenticatedApp() {
                           <div 
                               key={date.date} 
                               data-day-index={idx}
-                              onTouchStart={(e) => handleDayTouchStart(idx, e)}
-                              onTouchMove={handleDayTouchMove}
-                              onTouchEnd={handleDayTouchEnd}
-                              onTouchCancel={handleDayTouchEnd}
-                              onMouseDown={(e) => handleDayTouchStart(idx, e)}
-                              onMouseUp={handleDayTouchEnd}
+                              data-draggable={!isReadOnly}
+                              onTouchStart={isReadOnly ? undefined : (e) => handleDayTouchStart(idx, e)}
+                              onTouchMove={isReadOnly ? undefined : handleDayTouchMove}
+                              onTouchEnd={isReadOnly ? undefined : handleDayTouchEnd}
+                              onTouchCancel={isReadOnly ? undefined : handleDayTouchEnd}
+                              onMouseDown={isReadOnly ? undefined : (e) => handleDayTouchStart(idx, e)}
+                              onMouseUp={isReadOnly ? undefined : handleDayTouchEnd}
                               onContextMenu={(e) => e.preventDefault()}
                               onClick={() => handleDayItemClick(idx, date.date)}
                               style={{ WebkitTouchCallout: 'none', userSelect: 'none' }}
@@ -1551,15 +1589,15 @@ function AuthenticatedApp() {
                      })}
                      <button
                        type="button"
+                       disabled={isReadOnly || !dayLimitCheck.allowed}
                        onClick={() => {
                          if (isReadOnly) {
-                           showLimitNotice(readOnlyReason?.description || '目前為唯讀模式，無法新增天數');
+                           showLimitNotice(TRIP_READONLY_NOTICE);
                            return;
                          }
                          handleAddDay();
                        }}
-                       aria-disabled={isReadOnly || !dayLimitCheck.allowed}
-                       title={isReadOnly ? '唯讀模式無法新增天數' : (dayLimitCheck.allowed ? '新增一天' : dayLimitCheck.reason)}
+                       title={isReadOnly ? TRIP_READONLY_NOTICE : (dayLimitCheck.allowed ? '新增一天' : dayLimitCheck.reason)}
                        className={`flex-shrink-0 flex flex-col items-center justify-center w-[3.75rem] min-w-[3.75rem] h-16 rounded-2xl border-2 border-dashed snap-center transition-colors ${
                          isReadOnly || !dayLimitCheck.allowed
                            ? 'border-gray-200 text-gray-300 bg-gray-50/70 opacity-60 cursor-not-allowed'
@@ -1573,7 +1611,7 @@ function AuthenticatedApp() {
                  <div className="mt-2 flex flex-col sm:flex-row sm:justify-between sm:items-center px-1 gap-2">
                     <div className="flex items-center gap-1.5 text-[10px] font-bold text-gray-400">
                         <span className="w-1.5 h-1.5 rounded-full bg-sage/80 flex-shrink-0"></span>
-                        <span>{isReadOnly ? '唯讀模式：僅供瀏覽與匯出 PDF' : (swappingFromIndex !== null ? '點擊其他日期來完成對調' : '長按日期方塊後釋放，再點擊目標可對調')}</span>
+                        <span>{isReadOnly ? TRIP_READONLY_NOTICE : (swappingFromIndex !== null ? '點擊其他日期來完成對調' : '長按日期方塊後釋放，再點擊目標可對調')}</span>
                     </div>
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                         <button 
@@ -1825,46 +1863,76 @@ function AuthenticatedApp() {
                                             </h3>
                                          </div>
                                     </div>
-                                    {!isReadOnly && (
-                                      <div className="flex items-center gap-1 flex-shrink-0 self-start">
+                                    <div className="flex items-center gap-1 flex-shrink-0 self-start">
+                                      <button
+                                        type="button"
+                                        disabled={isReadOnly}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          if (isReadOnly) {
+                                            showLimitNotice(TRIP_READONLY_NOTICE);
+                                            return;
+                                          }
+                                          handleRequestCopyItem(item);
+                                        }}
+                                        title={isReadOnly ? TRIP_READONLY_NOTICE : '複製此行程到其他日期'}
+                                        className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#8A7D70] hover:bg-sage hover:text-white active:scale-90 hover:border-sage shadow-2xs transition-all disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-[#FAF8F2] disabled:hover:text-[#8A7D70] disabled:hover:border-[#E6E1D3]"
+                                      >
+                                        <Copy size={12} strokeWidth={2.5} />
+                                      </button>
+                                      {index > 0 && (
                                         <button
                                           type="button"
-                                          onClick={(e) => { e.stopPropagation(); handleRequestCopyItem(item); }}
-                                          title="複製此行程到其他日期"
-                                          className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#8A7D70] hover:bg-sage hover:text-white active:scale-90 hover:border-sage shadow-2xs transition-all"
+                                          disabled={isReadOnly}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (isReadOnly) {
+                                              showLimitNotice(TRIP_READONLY_NOTICE);
+                                              return;
+                                            }
+                                            handleRequestMoveItem(index, 'up');
+                                          }}
+                                          title={isReadOnly ? TRIP_READONLY_NOTICE : '向上調換順序'}
+                                          className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#8A7D70] hover:bg-sage hover:text-white active:scale-90 hover:border-sage shadow-2xs transition-all disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-[#FAF8F2] disabled:hover:text-[#8A7D70] disabled:hover:border-[#E6E1D3]"
                                         >
-                                          <Copy size={12} strokeWidth={2.5} />
+                                          <ChevronUp size={12} strokeWidth={2.5} />
                                         </button>
-                                        {index > 0 && (
-                                          <button 
-                                            type="button"
-                                            onClick={(e) => { e.stopPropagation(); handleRequestMoveItem(index, 'up'); }} 
-                                            title="向上調換順序"
-                                            className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#8A7D70] hover:bg-sage hover:text-white active:scale-90 hover:border-sage shadow-2xs transition-all"
-                                          >
-                                            <ChevronUp size={12} strokeWidth={2.5} />
-                                          </button>
-                                        )}
-                                        {index < currentDayScheduleItems.length - 1 && (
-                                          <button 
-                                            type="button"
-                                            onClick={(e) => { e.stopPropagation(); handleRequestMoveItem(index, 'down'); }} 
-                                            title="向下調換順序"
-                                            className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#8A7D70] hover:bg-sage hover:text-white active:scale-90 hover:border-sage shadow-2xs transition-all"
-                                          >
-                                            <ChevronDown size={12} strokeWidth={2.5} />
-                                          </button>
-                                        )}
-                                        <button 
+                                      )}
+                                      {index < currentDayScheduleItems.length - 1 && (
+                                        <button
                                           type="button"
-                                          onClick={(e) => { e.stopPropagation(); setItemToDelete(item.id); }} 
-                                          title="刪除此項目"
-                                          className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#B3A697] hover:text-red-500 hover:bg-red-50 hover:border-red-200 transition-all active:scale-90 shadow-2xs"
+                                          disabled={isReadOnly}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (isReadOnly) {
+                                              showLimitNotice(TRIP_READONLY_NOTICE);
+                                              return;
+                                            }
+                                            handleRequestMoveItem(index, 'down');
+                                          }}
+                                          title={isReadOnly ? TRIP_READONLY_NOTICE : '向下調換順序'}
+                                          className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#8A7D70] hover:bg-sage hover:text-white active:scale-90 hover:border-sage shadow-2xs transition-all disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-[#FAF8F2] disabled:hover:text-[#8A7D70] disabled:hover:border-[#E6E1D3]"
                                         >
-                                          <Trash2 size={12} strokeWidth={2.5} />
+                                          <ChevronDown size={12} strokeWidth={2.5} />
                                         </button>
-                                      </div>
-                                    )}
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={isReadOnly}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          if (isReadOnly) {
+                                            showLimitNotice(TRIP_READONLY_NOTICE);
+                                            return;
+                                          }
+                                          setItemToDelete(item.id);
+                                        }}
+                                        title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除此項目'}
+                                        className="p-1.5 rounded-full border border-[#E6E1D3] bg-[#FAF8F2] text-[#B3A697] hover:text-red-500 hover:bg-red-50 hover:border-red-200 transition-all active:scale-90 shadow-2xs disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-[#FAF8F2] disabled:hover:text-[#B3A697] disabled:hover:border-[#E6E1D3]"
+                                      >
+                                        <Trash2 size={12} strokeWidth={2.5} />
+                                      </button>
+                                    </div>
                                 </div>
                                 {!isUnassignedLocation && (
                                   <div className="pt-2.5 border-t border-[#F2ECE0] flex items-center justify-between gap-2 w-full">
@@ -1991,6 +2059,7 @@ function AuthenticatedApp() {
                                         const baseFeePct = Number(item.carRental.serviceFeePercentage) || 0;
                                         const baseWithFee = baseRental + (item.carRental.hasServiceFee ? (baseRental * baseFeePct / 100) : 0);
                                         let extrasTotal = 0;
+                                        let missingConversionCurrency: string | null = null;
                                         item.carRental.expenses?.forEach(exp => {
                                             const amt = Number(exp.amount) || 0;
                                             const feePct = Number(exp.serviceFeePercentage) || 0;
@@ -2000,15 +2069,23 @@ function AuthenticatedApp() {
                                                 extrasTotal += expWithFee;
                                             } else {
                                                 const expRate = getExchangeRate(expCurrency, currencies);
-                                                extrasTotal += (expWithFee * expRate) / (rentalRate || 1);
+                                                if (expRate !== null && rentalRate !== null) {
+                                                    extrasTotal += (expWithFee * expRate) / rentalRate;
+                                                } else if (expWithFee > 0) {
+                                                    missingConversionCurrency = expRate === null ? expCurrency : rentalCurrency;
+                                                }
                                             }
                                         });
                                         const perPersonTotal = baseWithFee + extrasTotal;
-                                        const participantCount = (item.carRental.participants && item.carRental.participants.length > 0)
-                                            ? item.carRental.participants.length
+                                        const resolvedRentalParticipants = (item.carRental.participants && item.carRental.participants.length > 0)
+                                            ? resolveParticipantIds(item.carRental.participants, members)
+                                            : null;
+                                        const participantCount = resolvedRentalParticipants
+                                            ? (resolvedRentalParticipants.totalCount > 0 ? resolvedRentalParticipants.totalCount : 1)
                                             : (members.length > 0 ? members.length : 1);
                                         const grandTotal = perPersonTotal * participantCount;
-                                        const hasAnyFee = Boolean(item.carRental.hasServiceFee && baseFeePct > 0) || Boolean(item.carRental.expenses?.some(e => e.hasServiceFee && Number(e.serviceFeePercentage) > 0));
+                                        const hasAnyFee = Boolean(item.carRental.hasServiceFee && baseFeePct !== 0) || Boolean(item.carRental.expenses?.some(e => e.hasServiceFee && Number(e.serviceFeePercentage) !== 0));
+                                        const missingWarningCode = missingConversionCurrency || (rentalRate === null && (perPersonTotal > 0 || grandTotal > 0) ? rentalCurrency : null);
                                         return (
                                             <div className="bg-blue-50/30 p-3.5 sm:p-4 rounded-2xl border border-blue-100/50 space-y-3">
                                                 <div className="flex justify-between items-center border-b border-blue-100/50 pb-2">
@@ -2040,7 +2117,7 @@ function AuthenticatedApp() {
                                                                 <span>每人預估油資</span>
                                                             </div>
                                                             <span className="text-[15px] sm:text-base font-black text-orange-700 font-sans tabular-nums tracking-tight">
-                                                                {item.carRental.fuelCurrency} {Number(item.carRental.estimatedFuelCost).toLocaleString()}
+                                                                {item.carRental.fuelCurrency} {formatTicketAmount(Number(item.carRental.estimatedFuelCost))}
                                                             </span>
                                                         </div>
                                                     )}
@@ -2048,7 +2125,7 @@ function AuthenticatedApp() {
                                                 <div className="pt-2 mt-1 border-t border-dashed border-blue-200/60 space-y-1.5">
                                                     <div className="flex justify-between items-center text-xs sm:text-sm font-bold text-gray-500">
                                                         <span>基本租金 (每人)</span>
-                                                        <span className="text-sm sm:text-[15px] font-black text-cocoa font-sans tabular-nums tracking-tight">{rentalCurrency} {Math.round(baseWithFee).toLocaleString()}</span>
+                                                        <span className="text-sm sm:text-[15px] font-black text-cocoa font-sans tabular-nums tracking-tight">{rentalCurrency} {formatTicketAmount(baseWithFee)}</span>
                                                     </div>
                                                     {item.carRental.expenses?.map((exp, idx) => {
                                                         const expAmt = Number(exp.amount) || 0;
@@ -2057,10 +2134,15 @@ function AuthenticatedApp() {
                                                         return (
                                                             <div key={idx} className="flex justify-between items-center text-xs sm:text-sm font-bold text-gray-500">
                                                                 <span>• {exp.name} (每人)</span>
-                                                                <span className="text-sm sm:text-[15px] font-black text-cocoa font-sans tabular-nums tracking-tight">{exp.currency || rentalCurrency} {Math.round(expTotal).toLocaleString()}</span>
+                                                                <span className="text-sm sm:text-[15px] font-black text-cocoa font-sans tabular-nums tracking-tight">{exp.currency || rentalCurrency} {formatTicketAmount(expTotal)}</span>
                                                             </div>
                                                         );
                                                     })}
+                                                    {missingWarningCode && (
+                                                        <div className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
+                                                            {formatMissingRateWarning(missingWarningCode)}
+                                                        </div>
+                                                    )}
                                                     <div className="flex justify-between items-center text-sm sm:text-base font-black text-blue-600 pt-2 border-t border-blue-100 mt-1.5 gap-2">
                                                         <div className="flex flex-col">
                                                             <span className="flex items-center gap-1.5 flex-wrap">
@@ -2069,11 +2151,11 @@ function AuthenticatedApp() {
                                                             </span>
                                                             {participantCount > 1 && (
                                                                 <span className="text-xs font-bold text-blue-500/85 font-sans tabular-nums tracking-tight">
-                                                                    每人 {rentalCurrency} {Math.round(perPersonTotal).toLocaleString()} × {participantCount} 人
+                                                                    每人 {rentalCurrency} {formatTicketAmount(perPersonTotal)} × {participantCount} 人
                                                                 </span>
                                                             )}
                                                         </div>
-                                                        <span className="text-base sm:text-lg font-black font-sans tabular-nums tracking-tight whitespace-nowrap">{rentalCurrency} {Math.round(grandTotal).toLocaleString()}</span>
+                                                        <span className="text-base sm:text-lg font-black font-sans tabular-nums tracking-tight whitespace-nowrap">{rentalCurrency} {formatTicketAmount(grandTotal)}</span>
                                                     </div>
                                                 </div>
                                             </div>
@@ -2088,11 +2170,11 @@ function AuthenticatedApp() {
                                                 <div className="flex items-center gap-2 flex-wrap">
                                                     <Ticket size={14} className="text-sage"/>
                                                     <span className="text-xs font-bold text-cocoa font-sans">{item.type === 'food' ? '餐飲支出' : '預訂門票'}</span>
-                                                    {item.spotDetails.hasServiceFee && feePct > 0 && (
+                                                    {item.spotDetails.hasServiceFee && feePct !== 0 && (
                                                         <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">含稅/手續費 {feePct}%</span>
                                                     )}
                                                 </div>
-                                                <span className="text-sm font-black text-sage font-sans tabular-nums">{item.spotDetails.currency || 'TWD'} {Math.round(totalCost).toLocaleString()}</span>
+                                                <span className="text-sm font-black text-sage font-sans tabular-nums">{item.spotDetails.currency || 'TWD'} {formatTicketAmount(totalCost)}</span>
                                             </div>
                                         );
                                     })()}
@@ -2144,20 +2226,27 @@ function AuthenticatedApp() {
                   </div>
                   )}
                </div>
-               {!isReadOnly && (
-                 <button 
-                   onClick={() => { setEditingItem(null); setIsAddModalOpen(true); }} 
-                   className="fixed right-5 bg-cocoa text-white shadow-hard-sage hover:bg-cocoa/90 active:translate-y-1 active:shadow-none z-[45] flex items-center gap-2 px-4 py-3 rounded-[2rem] border-2 border-cocoa cursor-pointer transition-transform"
-                   style={{ bottom: 'calc(max(0.5rem, env(safe-area-inset-bottom, 0px)) + 4.75rem)' }}
-                   title="新增行程項目"
-                 >
-                   <Plus size={20} strokeWidth={3} />
-                   <span className="font-bold tracking-widest text-base">新增</span>
-                 </button>
-               )}
+               <button
+                 type="button"
+                 disabled={isReadOnly}
+                 onClick={() => {
+                   if (isReadOnly) {
+                     showLimitNotice(TRIP_READONLY_NOTICE);
+                     return;
+                   }
+                   setEditingItem(null);
+                   setIsAddModalOpen(true);
+                 }}
+                 className="fixed right-5 bg-cocoa text-white shadow-hard-sage hover:bg-cocoa/90 active:translate-y-1 active:shadow-none z-[45] flex items-center gap-2 px-4 py-3 rounded-[2rem] border-2 border-cocoa cursor-pointer transition-transform disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none disabled:hover:bg-cocoa"
+                 style={{ bottom: 'calc(max(0.5rem, env(safe-area-inset-bottom, 0px)) + 4.75rem)' }}
+                 title={isReadOnly ? TRIP_READONLY_NOTICE : '新增行程項目'}
+               >
+                 <Plus size={20} strokeWidth={3} />
+                 <span className="font-bold tracking-widest text-base">新增</span>
+               </button>
             </div>
           )}
-          {activeTab === 'bookings' && (<BookingsView tripId={currentTripId} isReadOnly={isReadOnly} onOpenLightbox={(images, index) => setLightboxState({ images, index })} flights={bookingFlights} accommodations={bookingAccommodations} carRentals={bookingCarRentals} tickets={bookingTickets} currencies={currencies} members={members} onAddFlight={handleAddFlight} onUpdateFlight={handleUpdateFlight} onDeleteFlight={handleDeleteFlight} onAddAccommodation={(a) => addTripItem(currentTripId, 'accommodations', a)} onUpdateAccommodation={(a) => updateTripField(currentTripId, 'accommodations', bookingAccommodations.map(x => x.id === a.id ? a : x))} onDeleteAccommodation={(id) => updateTripField(currentTripId, 'accommodations', bookingAccommodations.filter(x => x.id !== id))} onAddCar={handleAddCar} onUpdateCar={handleUpdateCar} onDeleteCar={handleDeleteCar} onAddTicket={(t) => addTripItem(currentTripId, 'tickets', t)} onUpdateTicket={(t) => updateTripField(currentTripId, 'tickets', bookingTickets.map(x => x.id === t.id ? t : x))} onDeleteTicket={(id) => updateTripField(currentTripId, 'tickets', bookingTickets.filter(x => x.id !== id))} />)}
+          {activeTab === 'bookings' && (<BookingsView tripId={currentTripId} isReadOnly={isReadOnly} onOpenLightbox={(images, index) => setLightboxState({ images, index })} flights={bookingFlights} accommodations={bookingAccommodations} carRentals={bookingCarRentals} tickets={bookingTickets} currencies={currencies} members={members} onAddFlight={handleAddFlight} onUpdateFlight={handleUpdateFlight} onDeleteFlight={handleDeleteFlight} onAddAccommodation={handleAddAccommodation} onUpdateAccommodation={handleUpdateAccommodation} onDeleteAccommodation={handleDeleteAccommodation} onAddCar={handleAddCar} onUpdateCar={handleUpdateCar} onDeleteCar={handleDeleteCar} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} onDeleteTicket={handleDeleteTicket} />)}
           {activeTab === 'expense' && (<ExpensesView tripId={currentTripId} isReadOnly={isReadOnly} onOpenLightbox={(images, index) => setLightboxState({ images, index })} expenses={expenses} members={members} currencies={currencies} onAdd={handleAddExpense} onUpdate={handleUpdateExpense} onDelete={handleDeleteExpense} onShowToast={(m, t) => { if (t === 'error') showLimitNotice(m); }} highlightId={highlightExpenseId} />)}
           {activeTab === 'journal' && (<JournalView journals={journals} members={members} onAdd={handleAddJournal} onUpdate={handleUpdateJournal} onDelete={handleDeleteJournal} tripId={currentTripId} isReadOnly={isReadOnly} />)}
           {activeTab === 'planning' && (
@@ -2206,7 +2295,8 @@ function AuthenticatedApp() {
           currencies={currencies} 
           members={members} 
           currentDate={selectedDate} 
-          tripId={currentTripId} 
+          tripId={currentTripId}
+          isReadOnly={isReadOnly}
         />
         <ScheduleDetailModal 
           isOpen={!!viewingItem} 
@@ -2232,6 +2322,7 @@ function AuthenticatedApp() {
           initialLocation={currentLocation} 
           initialFruit={currentFruit} 
           existingTripDays={tripDays}
+          isReadOnly={isReadOnly}
         />
         <DeleteDayConfirmModal isOpen={isDeleteDayModalOpen} onClose={() => setIsDeleteDayModalOpen(false)} onConfirm={confirmDeleteDay} date={selectedDate} />
         <TripSettingsModal 
@@ -2381,7 +2472,8 @@ function AuthenticatedApp() {
         />
         {limitNotice && (
           <div
-            className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-[65] text-white text-xs font-black px-4 py-2.5 rounded-full shadow-lg border-2 border-white flex items-center gap-2 animate-fade-in whitespace-nowrap max-w-[90vw] truncate ${
+            role="alert"
+            className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-[250] text-white text-xs font-black px-4 py-2.5 rounded-full shadow-lg border-2 border-white flex items-center gap-2 animate-fade-in whitespace-nowrap max-w-[90vw] truncate ${
               limitNotice.tone === 'success' ? 'bg-[#2D4A3A]' : 'bg-[#8A2A2A]'
             }`}
           >

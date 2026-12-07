@@ -1,15 +1,27 @@
 import { useState } from 'react';
-import { Journal } from '../types';
+import { Journal, TripLimits } from '../types';
 import { saveJournalItem, deleteJournalItem } from '../services/tripService';
-import { formatTripErrorMessage } from '../src/utils/tripLimits';
+import { formatTripErrorMessage, isTripReadOnly, TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 
 export const useJournalsData = (
   currentTripId: string,
-  onError?: (message: string) => void
+  onError?: (message: string) => void,
+  tripLimits?: TripLimits | null
 ) => {
   const [journals, setJournals] = useState<Journal[]>([]);
 
+  const ensureEditable = (): boolean => {
+    if (isTripReadOnly({ limits: tripLimits })) {
+      onError?.(TRIP_READONLY_NOTICE);
+      return false;
+    }
+    return true;
+  };
+
   const handleAddJournal = async (newJournal: Journal): Promise<void> => {
+    if (!ensureEditable()) {
+      throw new Error(TRIP_READONLY_NOTICE);
+    }
     setJournals(prev => [newJournal, ...prev.filter(j => j.id !== newJournal.id)]);
     try {
       await saveJournalItem(currentTripId, newJournal);
@@ -20,6 +32,9 @@ export const useJournalsData = (
   };
 
   const handleUpdateJournal = async (updated: Journal): Promise<void> => {
+    if (!ensureEditable()) {
+      throw new Error(TRIP_READONLY_NOTICE);
+    }
     setJournals(prev => prev.map(j => j.id === updated.id ? updated : j));
     try {
       await saveJournalItem(currentTripId, updated);
@@ -30,6 +45,7 @@ export const useJournalsData = (
   };
 
   const handleDeleteJournal = (id: number) => {
+    if (!ensureEditable()) return;
     setJournals(prev => prev.filter(j => j.id !== id));
     deleteJournalItem(currentTripId, id).catch(err => {
       console.error("Failed to delete journal:", err);

@@ -16,6 +16,7 @@ import { TransportItemModel, TransportSegmentModel } from './types';
 import { defaultMapProvider } from './MapProvider';
 import { getTransportMeta } from './TransportIcon';
 import { formatTicketAmount } from '../../src/utils/splitCost';
+import { formatMissingRateWarning } from '../../utils/currency';
 
 interface TransportDetailsProps {
   item: TransportItemModel;
@@ -275,7 +276,7 @@ export const TransportDetails: React.FC<TransportDetailsProps> = ({
                     共 {item.ticketSummary.ticketCount} 張
                   </span>
                 </div>
-                {item.ticketSummary.hasServiceFee && item.ticketSummary.feeAmount > 0 && (
+                {item.ticketSummary.hasServiceFee && item.ticketSummary.feeAmount !== 0 && (
                   <div className="flex justify-between items-center text-[11px] font-bold text-[#6E6455]">
                     <span>＋ 手續費 ({item.ticketSummary.serviceFeePercentage}%)</span>
                     <span className="font-sans tabular-nums font-black text-[#2D2A26]">
@@ -294,6 +295,11 @@ export const TransportDetails: React.FC<TransportDetailsProps> = ({
                     )}
                   </span>
                 </div>
+                {item.ticketSummary.missingRateCurrency && (
+                  <div className="text-[10px] font-bold text-amber-700 text-right">
+                    {formatMissingRateWarning(item.ticketSummary.missingRateCurrency)}
+                  </div>
+                )}
               </>
             ) : item.ticketSummary.passUsed === 'pass_free' ? (
               <div className="flex justify-between items-center text-[11px] font-bold text-[#2E5A44]">
@@ -308,7 +314,7 @@ export const TransportDetails: React.FC<TransportDetailsProps> = ({
                   <div key={extra.id} className="flex justify-between items-center text-[11px] font-bold text-blue-800">
                     <span>
                       • {extra.name}（每人）
-                      {extra.hasServiceFee && extra.serviceFeePercentage > 0 && (
+                      {extra.hasServiceFee && extra.serviceFeePercentage !== 0 && (
                         <span className="text-[10px] text-blue-600 font-normal ml-1">(含{extra.serviceFeePercentage}%)</span>
                       )}
                     </span>

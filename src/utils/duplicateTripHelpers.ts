@@ -269,7 +269,6 @@ export function buildDuplicateTripPayload(
   delete baseRoot.memberCount;
   delete baseRoot.limits;
   delete baseRoot.claimedAt;
-  delete baseRoot.claimedFromLegacy;
 
   const dayCount = Array.isArray(baseRoot.tripDays) && baseRoot.tripDays.length > 0
     ? baseRoot.tripDays.length

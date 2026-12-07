@@ -22,7 +22,7 @@ import {
   removeTripAccessMember,
   toggleTripInviteActive,
 } from '../../services/inviteService';
-import { getRemainingDaysInfo } from '../../utils/tripLimits';
+import { getRemainingDaysInfo, TRIP_READONLY_NOTICE } from '../../utils/tripLimits';
 
 interface TripAccessModalProps {
   isOpen: boolean;
@@ -117,7 +117,7 @@ export const TripAccessModal: React.FC<TripAccessModalProps> = ({
   const activeInvites = invites.filter((inv) => inv.active);
   const inactiveInvites = invites.filter((inv) => !inv.active);
   const primaryActiveInvite = activeInvites[0] || null;
-  const isLegacyTrip = !ownerUid;
+  const hasMissingOwner = !ownerUid;
 
   const handleGenerateInvite = async (regenerate: boolean) => {
     if (!canManage || busyAction) return;
@@ -159,6 +159,7 @@ export const TripAccessModal: React.FC<TripAccessModalProps> = ({
   };
 
   const handleExecuteRemoveMember = async (deactivateCodes: boolean) => {
+    if (isReadOnly) return;
     if (!confirmRemoveMember || busyAction) return;
     setBusyAction(`remove-${confirmRemoveMember.uid}`);
     setErrorMsg(null);
@@ -284,14 +285,14 @@ export const TripAccessModal: React.FC<TripAccessModalProps> = ({
             </div>
           )}
 
-          {isLegacyTrip && (
+          {hasMissingOwner && (
             <div className="rounded-2xl bg-[#FFF8EA] border border-[#E7D4AF] px-4 py-3 text-xs font-bold text-[#6E5322]">
-              此行程尚未認領擁有者，請先從首頁或頂部提示完成「認領行程」後再產生 8 碼邀請碼。
+              此行程尚未綁定擁有者，請聯絡管理員協助設定擁有者後再產生 8 碼邀請碼。
             </div>
           )}
 
           {/* Owner / Admin Invite Code Section */}
-          {canManage && !isLegacyTrip && (
+          {canManage && !hasMissingOwner && (
             <div className="bg-white border-2 border-[#E5DFD5] rounded-2xl p-4 space-y-3 shadow-xs">
               <div className="flex items-center justify-between gap-2">
                 <h4 className="text-sm font-black text-[#4A3B32] flex items-center gap-1.5">
@@ -454,9 +455,9 @@ export const TripAccessModal: React.FC<TripAccessModalProps> = ({
               </span>
             </div>
 
-            {isReadOnly && canManage && (
+            {isReadOnly && (
               <p className="text-[11px] font-bold text-[#8A2A2A] bg-[#F6DEDE]/60 border border-[#E5B8B8] rounded-xl px-3 py-2">
-                目前行程為唯讀狀態，無法移除帳號成員；您仍可停用現有邀請碼。
+                {TRIP_READONLY_NOTICE}{canManage ? '（無法移除帳號成員，您仍可停用現有邀請碼。）' : ''}
               </p>
             )}
 
@@ -507,14 +508,16 @@ export const TripAccessModal: React.FC<TripAccessModalProps> = ({
                           )}
                         </div>
 
-                        {canManage && !isOwnerRow && !isReadOnly && (
+                        {canManage && !isOwnerRow && (
                           <button
                             type="button"
-                            disabled={!!busyAction}
-                            onClick={() =>
-                              setConfirmRemoveMember(isConfirming ? null : member)
-                            }
-                            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white border border-[#E5B8B8] text-[#8A2A2A] text-xs font-black flex items-center gap-1 hover:bg-[#F6DEDE]/50 cursor-pointer flex-shrink-0 disabled:opacity-50"
+                            disabled={isReadOnly || !!busyAction}
+                            title={isReadOnly ? TRIP_READONLY_NOTICE : '移除成員'}
+                            onClick={() => {
+                              if (isReadOnly) return;
+                              setConfirmRemoveMember(isConfirming ? null : member);
+                            }}
+                            className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white border border-[#E5B8B8] text-[#8A2A2A] text-xs font-black flex items-center gap-1 hover:bg-[#F6DEDE]/50 cursor-pointer flex-shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
                           >
                             <UserMinus size={13} />
                             <span>移除</span>

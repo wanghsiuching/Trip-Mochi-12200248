@@ -14,7 +14,10 @@ import { bookingFlightToTransport } from './transport/adapters';
 import { Lightbox } from './Lightbox';
 import { AutoWrapInput } from './AutoWrapInput';
 import { Avatar } from '../src/avatar/Avatar';
-import { formatTripErrorMessage } from '../src/utils/tripLimits';
+import { formatTripErrorMessage, TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
+import { getExchangeRate as getUnifiedExchangeRate, getAllowedCurrencyCodes, isTwdCurrency, formatMissingRateWarning } from '../utils/currency';
+import { resolveParticipantIds } from '../src/utils/participants';
+import { formatTicketAmount } from '../src/utils/splitCost';
 
 interface BookingsViewProps {
   tripId?: string;
@@ -124,27 +127,34 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
       return cost + (cost * Number(feePct) / 100);
   };
 
-  // Helper for Exchange Rate
-  const getExchangeRate = (code: string) => currencies.find(c => c.code === code)?.rate || 1;
+  // Helper for Exchange Rate (from trip settings only)
+  const getExchangeRate = (code: string) => getUnifiedExchangeRate(code, currencies);
 
   const CostPreview = ({ cost, currency, hasFee, feePct }: any) => {
-      const total = calculateTotal(Number(cost) || 0, hasFee, Number(feePct) || 0);
+      const numericCost = Number(cost) || 0;
+      if (!cost || numericCost <= 0) return null;
+      const total = calculateTotal(numericCost, hasFee, Number(feePct) || 0);
       const rate = getExchangeRate(currency);
-      const twd = Math.round(total * rate);
-
-      if (!cost || Number(cost) <= 0) return null;
+      const isTwd = isTwdCurrency(currency);
+      const twd = rate !== null ? Math.round(total * rate) : null;
 
       return (
           <div className="mt-2 bg-gray-50 p-3 rounded-xl border border-dashed border-gray-200 space-y-1">
               <div className="flex justify-between items-center">
                   <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">總計 (含稅)</span>
-                  <span className="text-sm font-black text-cocoa font-sans tabular-nums tracking-tight">{currency} {Math.round(total).toLocaleString()}</span>
+                  <span className="text-sm font-black text-cocoa font-sans tabular-nums tracking-tight">{currency} {formatTicketAmount(total)}</span>
               </div>
-              {currency !== 'TWD' && (
-                  <div className="flex justify-between items-center border-t border-gray-100 pt-1">
-                      <span className="text-[10px] font-black text-sage uppercase tracking-widest">約台幣 (TWD)</span>
-                      <span className="text-sm font-black text-sage font-sans tabular-nums tracking-tight">${twd.toLocaleString()}</span>
-                  </div>
+              {!isTwd && (
+                  twd !== null ? (
+                      <div className="flex justify-between items-center border-t border-gray-100 pt-1">
+                          <span className="text-[10px] font-black text-sage uppercase tracking-widest">約台幣 (TWD)</span>
+                          <span className="text-sm font-black text-sage font-sans tabular-nums tracking-tight">${twd.toLocaleString()}</span>
+                      </div>
+                  ) : (
+                      <div className="border-t border-gray-100 pt-1 text-[10px] font-bold text-amber-600">
+                          {formatMissingRateWarning(currency)}
+                      </div>
+                  )
               )}
           </div>
       );
@@ -241,7 +251,11 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   };
 
   const saveFlight = async () => {
-      if (!editingFlight || isSaving || isUploadingPhoto) return;
+      if (isReadOnly || !editingFlight || isSaving || isUploadingPhoto) return;
+      if ((Number(editingFlight.cost) || 0) > 0 && (!editingFlight.participants || editingFlight.participants.length === 0)) {
+          setSaveError('請至少選一位分攤的人');
+          return;
+      }
       setIsSaving(true);
       setSaveError(null);
       try {
@@ -269,7 +283,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   };
 
   const deleteFlight = async () => {
-      if (!editingFlight || isSaving) return;
+      if (isReadOnly || !editingFlight || isSaving) return;
       if (window.confirm('確定刪除此航班？')) {
           setIsSaving(true);
           setSaveError(null);
@@ -369,7 +383,11 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   };
 
   const saveAcc = async () => {
-      if (!editingAcc || isSaving || isUploadingPhoto) return;
+      if (isReadOnly || !editingAcc || isSaving || isUploadingPhoto) return;
+      if ((Number(editingAcc.cost) || 0) > 0 && (!editingAcc.participants || editingAcc.participants.length === 0)) {
+          setSaveError('請至少選一位分攤的人');
+          return;
+      }
       setIsSaving(true);
       setSaveError(null);
       try {
@@ -468,7 +486,11 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   };
 
   const saveCar = async () => {
-      if (!editingCar || isSaving || isUploadingPhoto) return;
+      if (isReadOnly || !editingCar || isSaving || isUploadingPhoto) return;
+      if ((Number(editingCar.price) || 0) > 0 && (!editingCar.participants || editingCar.participants.length === 0)) {
+          setSaveError('請至少選一位分攤的人');
+          return;
+      }
       setIsSaving(true);
       setSaveError(null);
       try {
@@ -487,7 +509,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   };
 
   const deleteCar = async () => {
-      if (!editingCar || isSaving) return;
+      if (isReadOnly || !editingCar || isSaving) return;
       if (window.confirm('確定刪除此租車紀錄？')) {
           setIsSaving(true);
           setSaveError(null);
@@ -540,19 +562,24 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
         </div>
 
         <div className="px-4 pb-20 lg:p-0 lg:pb-0 min-h-[50vh]">
+            {isReadOnly && (
+              <div className="mb-4 rounded-2xl bg-[#F6DEDE] border border-[#E5B8B8] px-4 py-2.5 text-xs font-bold text-[#8A2A2A]">
+                {TRIP_READONLY_NOTICE}
+              </div>
+            )}
             {subTab === 'flight' && (
                 <div className="space-y-4 animate-scale-in">
-                    {!isReadOnly && (
-                      <div className="mb-4">
-                          <button 
-                              type="button"
-                              onClick={() => openFlightEdit()} 
-                              className="w-full py-3 rounded-2xl border-2 border-dashed border-gray-300 text-gray-400 font-black hover:bg-white hover:border-sage transition-all flex items-center justify-center gap-2 cursor-pointer"
-                          >
-                              <Plus size={16}/> 新增機票
-                          </button>
-                      </div>
-                    )}
+                    <div className="mb-4">
+                        <button 
+                            type="button"
+                            disabled={isReadOnly}
+                            onClick={() => openFlightEdit()} 
+                            title={isReadOnly ? TRIP_READONLY_NOTICE : '新增機票'}
+                            className="w-full py-3 rounded-2xl border-2 border-dashed border-gray-300 text-gray-400 font-black hover:bg-white hover:border-sage transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:border-gray-300"
+                        >
+                            <Plus size={16}/> 新增機票
+                        </button>
+                    </div>
 
                     {flights.length > 0 && (
                         <div className="space-y-4">
@@ -593,13 +620,17 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
             {/* Accommodation Tab */}
             {subTab === 'hotel' && (
                 <div className="animate-scale-in">
-                    {!isReadOnly && (
-                      <div className="mb-4">
-                          <button onClick={() => openAccEdit()} className="w-full py-3 rounded-2xl border-2 border-dashed border-gray-300 text-gray-400 font-black hover:bg-white hover:border-sage transition-all flex items-center justify-center gap-2 cursor-pointer">
-                              <Plus size={16}/> 新增住宿
-                          </button>
-                      </div>
-                    )}
+                    <div className="mb-4">
+                        <button
+                          type="button"
+                          disabled={isReadOnly}
+                          onClick={() => openAccEdit()}
+                          title={isReadOnly ? TRIP_READONLY_NOTICE : '新增住宿'}
+                          className="w-full py-3 rounded-2xl border-2 border-dashed border-gray-300 text-gray-400 font-black hover:bg-white hover:border-sage transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:border-gray-300"
+                        >
+                            <Plus size={16}/> 新增住宿
+                        </button>
+                    </div>
 
                     {accommodations.length === 0 ? (
                         <div className="text-center py-16 bg-white rounded-[2.5rem] border-2 border-dashed border-gray-300">
@@ -614,7 +645,10 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                     {accommodations.map(acc => {
                         const stayNights = calculateStayNights(acc.checkInDate, acc.checkOutDate, acc.nights);
                         const totalCost = calculateTotal(acc.cost, acc.hasServiceFee, acc.serviceFeePercentage);
-                        const perPerson = Math.round(totalCost / (acc.participants.length || 1));
+                        const accResolvedParts = resolveParticipantIds(acc.participants, members);
+                        const accSplitCount = accResolvedParts.totalCount;
+                        const perPerson = accSplitCount > 0 ? Math.round(totalCost / accSplitCount) : 0;
+                        const accRate = getExchangeRate(acc.currency);
                         const checkInDisplay = new Date(acc.checkInDate).toLocaleDateString('zh-TW', {month:'numeric', day:'numeric'}) + ' ' + new Date(acc.checkInDate).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
                         const checkOutDisplay = new Date(acc.checkOutDate).toLocaleDateString('zh-TW', {month:'numeric', day:'numeric'}) + ' ' + new Date(acc.checkOutDate).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
                         const hasAddress = !!(acc.address && acc.address.trim());
@@ -667,9 +701,13 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                         )}
                                     </div>
                                     <div className="sm:text-right">
-                                        <div className="text-2xl font-black text-cocoa font-sans tabular-nums tracking-tight">{acc.currency} {totalCost.toLocaleString()}</div>
-                                        {acc.currency !== 'TWD' && (
-                                            <div className="text-xs font-bold text-sage font-sans tabular-nums tracking-tight">≈ NT$ {Math.round(totalCost * getExchangeRate(acc.currency)).toLocaleString()}</div>
+                                        <div className="text-2xl font-black text-cocoa font-sans tabular-nums tracking-tight">{acc.currency} {formatTicketAmount(totalCost)}</div>
+                                        {!isTwdCurrency(acc.currency) && (
+                                            accRate !== null ? (
+                                                <div className="text-xs font-bold text-sage font-sans tabular-nums tracking-tight">≈ NT$ {Math.round(totalCost * accRate).toLocaleString()}</div>
+                                            ) : (
+                                                <div className="text-[11px] font-bold text-amber-600">{formatMissingRateWarning(acc.currency)}</div>
+                                            )
                                         )}
                                         <div className="text-[10px] font-bold text-gray-400">總金額 {acc.hasServiceFee ? `(含稅 ${acc.serviceFeePercentage}%)` : '(含稅)'}</div>
                                     </div>
@@ -750,11 +788,13 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                                 </div>
                                             )}
                                         </div>
-                                        <span className="text-[10px] font-bold text-gray-400">{acc.participants.length} 人分攤</span>
+                                        <span className="text-[10px] font-bold text-gray-400">{accSplitCount} 人分攤</span>
                                     </div>
                                     <div className="text-right">
                                         <div className="text-[10px] font-bold text-gray-400 uppercase">每人分攤金額</div>
-                                        <div className="text-base sm:text-lg font-black text-sage font-sans tabular-nums tracking-tight">{acc.currency} {perPerson.toLocaleString()}</div>
+                                        <div className="text-base sm:text-lg font-black text-sage font-sans tabular-nums tracking-tight">
+                                            {accSplitCount > 0 ? `${acc.currency} ${perPerson.toLocaleString()}` : '—'}
+                                        </div>
                                     </div>
                                 </div>
 
@@ -771,16 +811,17 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
             {/* Car Rental Tab */}
             {subTab === 'car' && (
                <div className="animate-scale-in">
-                   {!isReadOnly && (
-                     <div className="mb-4">
-                          <button 
-                              onClick={() => openCarEdit()}
-                              className="w-full py-3 rounded-2xl border-2 border-dashed border-gray-300 text-gray-400 font-black hover:bg-white hover:border-sage transition-all flex items-center justify-center gap-2 cursor-pointer"
-                          >
-                              <Plus size={16}/> 新增租車
-                          </button>
-                     </div>
-                   )}
+                   <div className="mb-4">
+                        <button 
+                            type="button"
+                            disabled={isReadOnly}
+                            onClick={() => openCarEdit()}
+                            title={isReadOnly ? TRIP_READONLY_NOTICE : '新增租車'}
+                            className="w-full py-3 rounded-2xl border-2 border-dashed border-gray-300 text-gray-400 font-black hover:bg-white hover:border-sage transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:border-gray-300"
+                        >
+                            <Plus size={16}/> 新增租車
+                        </button>
+                   </div>
 
                    {carRentals.length === 0 && (
                        <div className="text-center py-24 bg-gray-50 rounded-3xl border-2 border-dashed border-gray-300 flex flex-col items-center justify-center">
@@ -811,11 +852,9 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                         <span className="bg-white text-blue-500 px-3 py-1 rounded-full text-xs font-black shadow-sm border border-blue-100">{car.platform || '租車'}</span>
                                         <div className="text-[10px] font-bold text-gray-400 mt-1 uppercase tracking-wider">{car.carModel}</div>
                                     </div>
-                                    {!isReadOnly && (
-                                      <button onClick={() => openCarEdit(car)} className="w-8 h-8 rounded-full bg-white border-2 border-beige-dark text-gray-400 flex items-center justify-center hover:bg-blue-500 hover:border-blue-500 hover:text-white transition-all shadow-sm flex-shrink-0 cursor-pointer" title="編輯租車">
-                                          <PenTool size={14}/>
-                                      </button>
-                                    )}
+                                    <button type="button" disabled={isReadOnly} onClick={() => openCarEdit(car)} className="w-8 h-8 rounded-full bg-white border-2 border-beige-dark text-gray-400 flex items-center justify-center hover:bg-blue-500 hover:border-blue-500 hover:text-white transition-all shadow-sm flex-shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:border-beige-dark disabled:hover:text-gray-400" title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯租車'}>
+                                        <PenTool size={14}/>
+                                    </button>
                                 </div>
                             </div>
 
@@ -899,9 +938,17 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                     </div>
                                     <div className="text-right">
                                         <div className="text-[10px] font-bold text-gray-400 uppercase">每人分攤 (含稅)</div>
-                                        <div className="text-base sm:text-lg font-black text-cocoa font-sans tabular-nums tracking-tight">
-                                            {car.currency} {Math.round(calculateTotal(car.price, car.hasServiceFee, car.serviceFeePercentage) / (car.participants?.length || 1)).toLocaleString()}
-                                        </div>
+                                        {(() => {
+                                            const carResolved = resolveParticipantIds(car.participants, members);
+                                            if (carResolved.totalCount === 0) {
+                                                return <div className="text-base sm:text-lg font-black text-cocoa font-sans tabular-nums tracking-tight">—</div>;
+                                            }
+                                            return (
+                                                <div className="text-base sm:text-lg font-black text-cocoa font-sans tabular-nums tracking-tight">
+                                                    {car.currency} {Math.round(calculateTotal(car.price, car.hasServiceFee, car.serviceFeePercentage) / carResolved.totalCount).toLocaleString()}
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
                                 </div>
 
@@ -1186,11 +1233,11 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                             <div className="flex gap-2">
                                <div className="flex-[2]">
                                   <label className="text-[10px] font-bold text-gray-400 block mb-1">總金額</label>
-                                  <input type="number" value={editingFlight.cost || ''} onChange={e => setEditingFlight({...editingFlight, cost: Number(e.target.value)})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark outline-none font-bold text-cocoa text-sm" placeholder="0"/>
+                                  <input type="number" step="any" inputMode="decimal" value={editingFlight.cost || ''} onChange={e => setEditingFlight({...editingFlight, cost: Number(e.target.value)})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark outline-none font-bold text-cocoa text-sm" placeholder="0"/>
                                </div>
                                <div className="flex-1">
                                   <label className="text-[10px] font-bold text-gray-400 block mb-1">幣別</label>
-                                  <select value={editingFlight.currency} onChange={e => setEditingFlight({...editingFlight, currency: e.target.value})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark outline-none font-bold text-cocoa text-sm"><option value="TWD">TWD</option>{currencies.map(c => <option key={c.code} value={c.code}>{c.code}</option>)}</select>
+                                  <select value={editingFlight.currency} onChange={e => setEditingFlight({...editingFlight, currency: e.target.value})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark outline-none font-bold text-cocoa text-sm">{getAllowedCurrencyCodes(currencies).map(code => <option key={code} value={code}>{code}</option>)}</select>
                                </div>
                             </div>
                             
@@ -1202,7 +1249,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                     colorClass="bg-cyan-400" 
                                 />
                                 {editingFlight.hasServiceFee && (
-                                   <div className="flex items-center gap-2 bg-white px-2 py-1 rounded border border-beige-dark"><input type="number" value={editingFlight.serviceFeePercentage || ''} onChange={(e) => setEditingFlight({...editingFlight, serviceFeePercentage: Number(e.target.value)})} placeholder="%" className="w-10 bg-transparent text-xs font-bold text-center outline-none text-cocoa border-b border-gray-200"/>                                        <span className="text-xs text-gray-400 font-bold">%</span>
+                                   <div className="flex items-center gap-2 bg-white px-2 py-1 rounded border border-beige-dark"><input type="number" step="any" inputMode="decimal" value={editingFlight.serviceFeePercentage || ''} onChange={(e) => setEditingFlight({...editingFlight, serviceFeePercentage: Number(e.target.value)})} placeholder="%" className="w-12 bg-transparent text-xs font-bold text-center outline-none text-cocoa border-b border-gray-200"/>                                        <span className="text-xs text-gray-400 font-bold">%</span>
                                    </div>
                                 )}
                             </div>
@@ -1328,11 +1375,11 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                             <div className="flex gap-2">
                                <div className="flex-[2]">
                                   <label className="text-[10px] font-bold text-gray-400 block mb-1">總金額</label>
-                                  <input type="number" value={editingAcc.cost || ''} onChange={e => setEditingAcc({...editingAcc, cost: Number(e.target.value)})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark outline-none font-bold text-cocoa text-sm" placeholder="0"/>
+                                  <input type="number" step="any" inputMode="decimal" value={editingAcc.cost || ''} onChange={e => setEditingAcc({...editingAcc, cost: Number(e.target.value)})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark outline-none font-bold text-cocoa text-sm" placeholder="0"/>
                                </div>
                                <div className="flex-1">
                                   <label className="text-[10px] font-bold text-gray-400 block mb-1">幣別</label>
-                                  <select value={editingAcc.currency} onChange={e => setEditingAcc({...editingAcc, currency: e.target.value})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark outline-none font-bold text-cocoa text-sm"><option value="TWD">TWD</option>{currencies.map(c => <option key={c.code} value={c.code}>{c.code}</option>)}</select>
+                                  <select value={editingAcc.currency} onChange={e => setEditingAcc({...editingAcc, currency: e.target.value})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark outline-none font-bold text-cocoa text-sm">{getAllowedCurrencyCodes(currencies).map(code => <option key={code} value={code}>{code}</option>)}</select>
                                </div>
                             </div>
                             <div className="flex items-center justify-between">
@@ -1344,7 +1391,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                 />
                                 {editingAcc.hasServiceFee && (
                                     <div className="flex items-center gap-1">
-                                        <input type="number" value={editingAcc.serviceFeePercentage || ''} onChange={(e) => setEditingAcc({...editingAcc, serviceFeePercentage: Number(e.target.value)})} placeholder="%" className="w-12 bg-transparent text-xs font-bold text-center outline-none text-cocoa border-b border-gray-300"/>
+                                        <input type="number" step="any" inputMode="decimal" value={editingAcc.serviceFeePercentage || ''} onChange={(e) => setEditingAcc({...editingAcc, serviceFeePercentage: Number(e.target.value)})} placeholder="%" className="w-12 bg-transparent text-xs font-bold text-center outline-none text-cocoa border-b border-gray-300"/>
                                         <span className="text-xs text-gray-400 font-bold">%</span>
                                     </div>
                                 )}
@@ -1487,11 +1534,11 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                             <div className="flex gap-2">
                                <div className="flex-[2]">
                                   <label className="text-[10px] font-bold text-gray-400 block mb-1">總金額</label>
-                                  <input type="number" value={editingCar.price || ''} onChange={e => setEditingCar({...editingCar, price: Number(e.target.value)})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark outline-none font-bold text-cocoa text-sm" placeholder="0"/>
+                                  <input type="number" step="any" inputMode="decimal" value={editingCar.price || ''} onChange={e => setEditingCar({...editingCar, price: Number(e.target.value)})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark outline-none font-bold text-cocoa text-sm" placeholder="0"/>
                                </div>
                                <div className="flex-1">
                                   <label className="text-[10px] font-bold text-gray-400 block mb-1">幣別</label>
-                                  <select value={editingCar.currency} onChange={e => setEditingCar({...editingCar, currency: e.target.value})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark outline-none font-bold text-cocoa text-sm"><option value="TWD">TWD</option>{currencies.map(c => <option key={c.code} value={c.code}>{c.code}</option>)}</select>
+                                  <select value={editingCar.currency} onChange={e => setEditingCar({...editingCar, currency: e.target.value})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark outline-none font-bold text-cocoa text-sm">{getAllowedCurrencyCodes(currencies).map(code => <option key={code} value={code}>{code}</option>)}</select>
                                </div>
                             </div>
 

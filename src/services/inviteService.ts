@@ -202,6 +202,76 @@ export async function removeTripAccessMember(params: {
   }
 }
 
+export function isFirestorePermissionError(err: unknown): boolean {
+  const rawCode =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  const msg = err instanceof Error ? err.message.toLowerCase() : '';
+  return (
+    rawCode.includes('permission-denied') ||
+    msg.includes('missing or insufficient permissions') ||
+    msg.includes('permission-denied')
+  );
+}
+
+export function validateInviteStatus(
+  data: Record<string, unknown>,
+  nowMs: number = Date.now()
+): string | null {
+  const tripId = typeof data.tripId === 'string' ? data.tripId.trim().toUpperCase() : '';
+  if (!tripId) {
+    return '邀請碼資料異常，請向行程擁有者索取新的邀請碼。';
+  }
+  if (data.active !== true) {
+    return '此邀請碼已停用，請向行程擁有者索取新的邀請碼。';
+  }
+  const expMs = parseTimestampMillis(data.expiresAt);
+  if (expMs !== null && nowMs >= expMs) {
+    return '此邀請碼已過期，請向行程擁有者索取新的邀請碼。';
+  }
+  const maxUses = typeof data.maxUses === 'number' ? data.maxUses : 1;
+  const usedCount = typeof data.usedCount === 'number' ? data.usedCount : 0;
+  if (usedCount >= maxUses) {
+    return '此邀請碼已額滿（已達使用次數上限），請向行程擁有者索取新的邀請碼。';
+  }
+  return null;
+}
+
+export function validateTripJoinLimits(
+  tripData: Record<string, unknown>,
+  uid: string,
+  nowMs: number = Date.now()
+): { alreadyMember: boolean; errorMessage: string | null } {
+  const memberUids = Array.isArray(tripData.memberUids)
+    ? tripData.memberUids.filter((id): id is string => typeof id === 'string')
+    : [];
+  if (uid && memberUids.includes(uid)) {
+    return { alreadyMember: true, errorMessage: null };
+  }
+
+  const limits =
+    tripData.limits && typeof tripData.limits === 'object'
+      ? (tripData.limits as Record<string, unknown>)
+      : undefined;
+
+  if (limits?.locked === true) {
+    return { alreadyMember: false, errorMessage: '此行程已鎖定為唯讀，無法加入新成員。' };
+  }
+  const tripExpMs = parseTimestampMillis(limits?.expiresAt);
+  if (tripExpMs !== null && nowMs >= tripExpMs) {
+    return { alreadyMember: false, errorMessage: '此行程已到期（唯讀），無法加入新成員。' };
+  }
+  const maxMembers = typeof limits?.maxMembers === 'number' ? limits.maxMembers : 0;
+  const memberCount =
+    typeof tripData.memberCount === 'number' ? tripData.memberCount : memberUids.length;
+  if (maxMembers > 0 && memberCount >= maxMembers) {
+    return { alreadyMember: false, errorMessage: '此行程人數已達上限，無法再加入新成員。' };
+  }
+
+  return { alreadyMember: false, errorMessage: null };
+}
+
 export async function joinTripWithInviteCode(
   rawCode: string,
   member: TripOwnerContext
@@ -216,7 +286,16 @@ export async function joinTripWithInviteCode(
 
   let tripId = '';
   try {
-    const inviteSnap = await getDoc(doc(db, 'invites', cleanCode));
+    let inviteSnap;
+    try {
+      inviteSnap = await getDoc(doc(db, 'invites', cleanCode));
+    } catch (inviteReadErr) {
+      if (isFirestorePermissionError(inviteReadErr)) {
+        throw new Error('無法讀取此邀請碼：邀請碼可能已停用、已額滿或已過期，或您的帳號尚未通過審核。');
+      }
+      throw inviteReadErr;
+    }
+
     if (!inviteSnap.exists()) {
       throw new Error('找不到此 8 碼邀請碼，請向行程擁有者確認是否輸入正確。');
     }
@@ -224,22 +303,35 @@ export async function joinTripWithInviteCode(
     const data = inviteSnap.data() as Record<string, unknown>;
     tripId = typeof data.tripId === 'string' ? data.tripId.trim().toUpperCase() : '';
     if (!tripId) {
-      throw new Error('邀請碼資料異常，請請擁有者重新產生邀請碼。');
+      throw new Error('邀請碼資料異常，請向行程擁有者索取新的邀請碼。');
     }
 
-    if (data.active !== true) {
-      throw new Error('此邀請碼已停用，請向行程擁有者索取新的邀請碼。');
+    // Check existing membership before validating/writing so members never trigger redundant writes
+    try {
+      const existingTripSnap = await getDoc(doc(db, 'trips', tripId));
+      if (!existingTripSnap.exists()) {
+        throw new Error('此邀請碼對應的行程已不存在。');
+      }
+      const tripCheck = validateTripJoinLimits(
+        existingTripSnap.data() as Record<string, unknown>,
+        member.uid
+      );
+      if (tripCheck.alreadyMember) {
+        return { tripId, alreadyMember: true };
+      }
+      if (tripCheck.errorMessage) {
+        throw new Error(tripCheck.errorMessage);
+      }
+    } catch (tripReadErr) {
+      if (!isFirestorePermissionError(tripReadErr)) {
+        throw tripReadErr;
+      }
+      // Non-members cannot read trips/{tripId} before joining; continue to invite check and atomic batch write
     }
 
-    const expMs = parseTimestampMillis(data.expiresAt);
-    if (expMs !== null && Date.now() >= expMs) {
-      throw new Error('此邀請碼已過期，請向行程擁有者索取新的邀請碼。');
-    }
-
-    const maxUses = typeof data.maxUses === 'number' ? data.maxUses : 1;
-    const usedCount = typeof data.usedCount === 'number' ? data.usedCount : 0;
-    if (usedCount >= maxUses) {
-      throw new Error('此邀請碼已達使用次數上限，請向擁有者索取新的邀請碼。');
+    const inviteError = validateInviteStatus(data);
+    if (inviteError) {
+      throw new Error(inviteError);
     }
 
     const batch = writeBatch(db);
@@ -262,29 +354,58 @@ export async function joinTripWithInviteCode(
     await batch.commit();
     return { tripId, alreadyMember: false };
   } catch (err) {
-    const rawCodeErr =
-      typeof err === 'object' && err !== null && 'code' in err
-        ? String((err as { code?: unknown }).code || '')
-        : '';
-    const msgErr = err instanceof Error ? err.message.toLowerCase() : '';
-    const isPermError =
-      rawCodeErr.includes('permission-denied') ||
-      msgErr.includes('missing or insufficient permissions') ||
-      msgErr.includes('permission-denied');
+    const isPermError = isFirestorePermissionError(err);
 
     if (isPermError && tripId) {
       try {
         const existingTripSnap = await getDoc(doc(db, 'trips', tripId));
         if (existingTripSnap.exists()) {
-          return { tripId, alreadyMember: true };
+          const tripCheck = validateTripJoinLimits(
+            existingTripSnap.data() as Record<string, unknown>,
+            member.uid
+          );
+          if (tripCheck.alreadyMember) {
+            return { tripId, alreadyMember: true };
+          }
+          if (tripCheck.errorMessage) {
+            throw new Error(tripCheck.errorMessage);
+          }
         }
-      } catch {
-        // Not a member yet; fall through to friendly error message
+      } catch (recheckTripErr) {
+        if (recheckTripErr instanceof Error && !isFirestorePermissionError(recheckTripErr)) {
+          throw recheckTripErr;
+        }
       }
-      throw new Error('無法加入行程：可能已達人數上限、行程已到期鎖定（唯讀），或您的帳號尚未啟用。');
+
+      try {
+        const latestInviteSnap = await getDoc(doc(db, 'invites', cleanCode));
+        if (!latestInviteSnap.exists()) {
+          throw new Error('此邀請碼已失效或不存在，請向行程擁有者索取新的邀請碼。');
+        }
+        const latestInviteErr = validateInviteStatus(
+          latestInviteSnap.data() as Record<string, unknown>
+        );
+        if (latestInviteErr) {
+          throw new Error(latestInviteErr);
+        }
+      } catch (recheckInviteErr) {
+        if (recheckInviteErr instanceof Error && !isFirestorePermissionError(recheckInviteErr)) {
+          throw recheckInviteErr;
+        }
+      }
+
+      throw new Error(
+        '無法加入行程：可能邀請碼已停用、已額滿或已過期，或是行程人數已達上限、已鎖定／已到期（唯讀）。'
+      );
     }
 
-    if (err instanceof Error && !isPermError) {
+    if (isPermError) {
+      throw new Error(
+        '無法加入行程：邀請碼可能已停用、已額滿或已過期，或您的帳號尚未通過審核。'
+      );
+    }
+
+    if (err instanceof Error && !err.message.toLowerCase().includes('firebase')) {
       throw err;
     }
     throw new Error(formatTripErrorMessage(err, '加入行程失敗，請稍後再試'));

@@ -11,7 +11,6 @@ import {
   getRemainingDaysInfo,
   getTripReadOnlyReason,
   isEightCharInviteCode,
-  isLegacyTrip,
   isTripExpired,
   isTripReadOnly,
   normalizeAppConfig,
@@ -52,12 +51,6 @@ describe('tripLimits', () => {
     expect(unlimited.expiresAtDate).toBeNull();
   });
 
-  it('detects legacy trips without ownerUid', () => {
-    expect(isLegacyTrip({})).toBe(true);
-    expect(isLegacyTrip({ ownerUid: '' })).toBe(true);
-    expect(isLegacyTrip({ ownerUid: '   ' })).toBe(true);
-    expect(isLegacyTrip({ ownerUid: 'uid-123' })).toBe(false);
-  });
 
   it('parses timestamps and detects expiration / read-only correctly', () => {
     const past = { seconds: 1700000000, nanoseconds: 0 };

@@ -17,6 +17,7 @@ import {
 import { ExportPdfModal } from './ExportPdfModal';
 import { exportTripToPdfFile, TripExportData } from '../../utils/pdfExport';
 import { AutoWrapInput } from '../AutoWrapInput';
+import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
 
 export const TripSettingsModal = ({ 
     isOpen, onClose, currencies, onAddCurrency, onRemoveCurrency, onDuplicate,
@@ -123,6 +124,7 @@ export const TripSettingsModal = ({
     };
 
     const handleAddCurrency = () => {
+        if (isReadOnly) return;
         if (newCurrencyCode && newCurrencyRate) {
             onAddCurrency({ code: newCurrencyCode.toUpperCase(), rate: Number(newCurrencyRate) });
             setNewCurrencyCode('');
@@ -131,6 +133,7 @@ export const TripSettingsModal = ({
     };
 
     const handleSaveTripName = async () => {
+        if (isReadOnly) return;
         const trimmed = editedTripName.trim();
         if (!trimmed || !onRenameTrip || isSavingName || trimmed === (tripName || '').trim()) return;
         setIsSavingName(true);
@@ -173,7 +176,8 @@ export const TripSettingsModal = ({
                 <div className="overflow-y-auto custom-scroll flex-1 min-h-0 py-4 pr-1 space-y-6">
                     {isReadOnly && (
                         <div className="bg-[#F6DEDE] border border-[#E5B8B8] rounded-2xl px-4 py-3 text-xs font-bold text-[#8A2A2A] leading-relaxed">
-                            {readOnlyReasonTitle || '此行程目前為唯讀模式'}，無法更改標題或匯率設定，仍可匯出 PDF 保存紀錄。
+                            <span className="font-black block">{TRIP_READONLY_NOTICE}</span>
+                            {readOnlyReasonTitle && <span className="text-[11px] opacity-90 block mt-0.5">{readOnlyReasonTitle}，仍可匯出 PDF 或複製備份保存紀錄。</span>}
                         </div>
                     )}
 

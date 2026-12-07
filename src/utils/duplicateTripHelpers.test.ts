@@ -179,7 +179,6 @@ describe('duplicateTripHelpers', () => {
         ownerUid: 'old-owner',
         memberUids: ['old-owner', 'friend-1'],
         memberCount: 2,
-        claimedFromLegacy: true,
         tripDays: [{ date: '2026-10-01', location: 'D1' }, { date: '2026-10-02', location: 'D2' }],
         limits: { maxDays: 30, maxMembers: 20, expiresAt: null, locked: true },
       },
@@ -196,7 +195,6 @@ describe('duplicateTripHelpers', () => {
     expect(rootDoc.memberUids).toEqual(['new-owner']);
     expect(rootDoc.memberCount).toBe(1);
     expect(rootDoc.dayCount).toBe(2);
-    expect(rootDoc.claimedFromLegacy).toBeUndefined();
     expect(rootDoc.limits).toEqual({ maxDays: 14, maxMembers: 10, expiresAt: null, locked: false });
   });
 });

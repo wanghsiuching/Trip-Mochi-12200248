@@ -1,32 +1,231 @@
 import { useState } from 'react';
-import { TripDay, ScheduleItem, TripLimits } from '../types';
-import { canAddTripDay, formatTripErrorMessage } from '../src/utils/tripLimits';
-import { 
-  saveScheduleItem, 
-  deleteScheduleItem, 
-  updateTripField, 
-  sortScheduleItems, 
-  reorderScheduleItems, 
+import type { Dispatch, SetStateAction } from 'react';
+import { TripDay, ScheduleItem, PocketItem, TripLimits } from '../types';
+import { canAddTripDay, formatTripErrorMessage, isTripReadOnly, TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
+import {
+  addDaysToIsoDate,
+  DUPLICATE_DATE_MESSAGE,
+  INVALID_DATE_MESSAGE,
+  isDuplicateTripDate,
+  isValidIsoDate
+} from '../src/utils/dateValidation';
+import {
+  saveScheduleItem,
+  deleteScheduleItem,
+  updateTripField,
+  sortScheduleItems,
+  reorderScheduleItems,
   updateTripDaysAndSchedule,
   updateTripDayDateAndDetails
 } from '../services/tripService';
 
+export type PlanResult<T> =
+  | ({ ok: true } & T)
+  | { ok: false; reason: string };
+
+export function planAddTripDay(params: {
+  tripDays: TripDay[];
+  tripLimits?: TripLimits | null;
+}): PlanResult<{ newDate: string; newDays: TripDay[] }> {
+  const { tripDays, tripLimits } = params;
+  if (isTripReadOnly({ limits: tripLimits })) {
+    return { ok: false, reason: TRIP_READONLY_NOTICE };
+  }
+  if (tripDays.length === 0) {
+    return { ok: false, reason: INVALID_DATE_MESSAGE };
+  }
+  const check = canAddTripDay(tripDays.length, tripLimits);
+  if (!check.allowed) {
+    return { ok: false, reason: check.reason || TRIP_READONLY_NOTICE };
+  }
+
+  const sortedByDate = [...tripDays].sort((a, b) => a.date.localeCompare(b.date));
+  const latestDay = sortedByDate[sortedByDate.length - 1];
+  if (!isValidIsoDate(latestDay?.date)) {
+    return { ok: false, reason: INVALID_DATE_MESSAGE };
+  }
+
+  let dateStr = addDaysToIsoDate(latestDay.date, 1);
+  let guard = 0;
+  while (dateStr && tripDays.some(d => d.date === dateStr) && guard < 3660) {
+    dateStr = addDaysToIsoDate(dateStr, 1);
+    guard++;
+  }
+
+  if (!dateStr || !isValidIsoDate(dateStr) || tripDays.some(d => d.date === dateStr)) {
+    return { ok: false, reason: INVALID_DATE_MESSAGE };
+  }
+
+  const newDays = [
+    ...tripDays,
+    { date: dateStr, location: latestDay.location || '自由行程', fruit: latestDay.fruit || '🍎' }
+  ].sort((a, b) => a.date.localeCompare(b.date));
+
+  return { ok: true, newDate: dateStr, newDays };
+}
+
+export function planUpdateTripDayDetails(params: {
+  selectedDate: string;
+  newDate: string;
+  newLoc: string;
+  newFruit: string;
+  tripDays: TripDay[];
+  scheduleItems: ScheduleItem[];
+  pocketItems?: PocketItem[];
+  tripLimits?: TripLimits | null;
+}): PlanResult<{
+  newDays: TripDay[];
+  newSchedule: ScheduleItem[];
+  newPocketItems: PocketItem[];
+}> {
+  const {
+    selectedDate,
+    newDate,
+    newLoc,
+    newFruit,
+    tripDays,
+    scheduleItems,
+    pocketItems = [],
+    tripLimits
+  } = params;
+
+  if (isTripReadOnly({ limits: tripLimits })) {
+    return { ok: false, reason: TRIP_READONLY_NOTICE };
+  }
+
+  const normalizedDate = typeof newDate === 'string' ? newDate.trim() : '';
+  if (!isValidIsoDate(normalizedDate)) {
+    return { ok: false, reason: INVALID_DATE_MESSAGE };
+  }
+
+  if (isDuplicateTripDate(normalizedDate, selectedDate, tripDays)) {
+    return { ok: false, reason: DUPLICATE_DATE_MESSAGE };
+  }
+
+  const newDays = tripDays
+    .map(d => (d.date === selectedDate ? { ...d, date: normalizedDate, location: newLoc, fruit: newFruit } : d))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const newSchedule = scheduleItems.map(item =>
+    item.date === selectedDate ? { ...item, date: normalizedDate } : item
+  );
+
+  const newPocketItems = pocketItems.map(p =>
+    p.assignedDate === selectedDate ? { ...p, assignedDate: normalizedDate } : p
+  );
+
+  return { ok: true, newDays, newSchedule, newPocketItems };
+}
+
+export function planSwapTripDays(params: {
+  idx1: number;
+  idx2: number;
+  tripDays: TripDay[];
+  scheduleItems: ScheduleItem[];
+  pocketItems?: PocketItem[];
+  tripLimits?: TripLimits | null;
+}): PlanResult<{
+  date1: string;
+  date2: string;
+  newTripDays: TripDay[];
+  updatedScheduleItems: ScheduleItem[];
+  swappedScheduleItems: ScheduleItem[];
+  updatedPocketItems: PocketItem[];
+  swappedPocketItems: PocketItem[];
+}> {
+  const { idx1, idx2, tripDays, scheduleItems, pocketItems = [], tripLimits } = params;
+
+  if (isTripReadOnly({ limits: tripLimits })) {
+    return { ok: false, reason: TRIP_READONLY_NOTICE };
+  }
+  if (
+    idx1 === idx2 ||
+    idx1 < 0 ||
+    idx2 < 0 ||
+    idx1 >= tripDays.length ||
+    idx2 >= tripDays.length
+  ) {
+    return { ok: false, reason: '無效的日期互換索引' };
+  }
+
+  const newTripDays = [...tripDays];
+  const day1 = { ...newTripDays[idx1] };
+  const day2 = { ...newTripDays[idx2] };
+  const date1 = day1.date;
+  const date2 = day2.date;
+
+  // Swap logical contents (locations, tips, fruit) while keeping calendar dates anchored at their positions
+  newTripDays[idx1] = { ...day2, date: date1 };
+  newTripDays[idx2] = { ...day1, date: date2 };
+
+  // Keep schedule items' relative order intact while syncing each card's date to follow its swapped day
+  const updatedScheduleItems = scheduleItems.map(item => {
+    if (item.date === date1) return { ...item, date: date2 };
+    if (item.date === date2) return { ...item, date: date1 };
+    return item;
+  });
+
+  const swappedScheduleItems = updatedScheduleItems.filter(
+    item => item.date === date1 || item.date === date2
+  );
+
+  const swappedPocketItems: PocketItem[] = [];
+  const updatedPocketItems = pocketItems.map(p => {
+    if (p.assignedDate === date1) {
+      const updated = { ...p, assignedDate: date2 };
+      swappedPocketItems.push(updated);
+      return updated;
+    }
+    if (p.assignedDate === date2) {
+      const updated = { ...p, assignedDate: date1 };
+      swappedPocketItems.push(updated);
+      return updated;
+    }
+    return p;
+  });
+
+  return {
+    ok: true,
+    date1,
+    date2,
+    newTripDays,
+    updatedScheduleItems,
+    swappedScheduleItems,
+    updatedPocketItems,
+    swappedPocketItems
+  };
+}
+
 export const useTripData = (
   currentTripId: string,
   tripLimits?: TripLimits | null,
-  onLimitBlocked?: (message: string) => void
+  onLimitBlocked?: (message: string) => void,
+  pocketItems: PocketItem[] = [],
+  setPocketItems?: Dispatch<SetStateAction<PocketItem[]>>
 ) => {
   const [tripDays, setTripDays] = useState<TripDay[]>([]);
   const [scheduleItems, setScheduleItems] = useState<ScheduleItem[]>([]);
 
+  const ensureEditable = (): boolean => {
+    if (isTripReadOnly({ limits: tripLimits })) {
+      onLimitBlocked?.(TRIP_READONLY_NOTICE);
+      return false;
+    }
+    return true;
+  };
+
   const handleSaveItem = async (
-    itemData: Omit<ScheduleItem, 'id'>, 
-    editingItem: ScheduleItem | null, 
+    itemData: Omit<ScheduleItem, 'id'>,
+    editingItem: ScheduleItem | null,
     onSaved?: () => void
   ): Promise<void> => {
+    if (!ensureEditable()) {
+      throw new Error(TRIP_READONLY_NOTICE);
+    }
+
     if (editingItem) {
-      const fullItem: ScheduleItem = { 
-        ...itemData, 
+      const fullItem: ScheduleItem = {
+        ...itemData,
         id: editingItem.id,
         order: editingItem.order !== undefined ? editingItem.order : 0
       };
@@ -40,11 +239,11 @@ export const useTripData = (
       }
     } else {
       const sameDayItems = scheduleItems.filter(i => i.date === itemData.date);
-      const nextOrder = sameDayItems.length > 0 
-        ? Math.max(...sameDayItems.map(i => (typeof i.order === 'number' ? i.order : 0)), -1) + 1 
+      const nextOrder = sameDayItems.length > 0
+        ? Math.max(...sameDayItems.map(i => (typeof i.order === 'number' ? i.order : 0)), -1) + 1
         : 0;
-      const newItem: ScheduleItem = { 
-        ...itemData, 
+      const newItem: ScheduleItem = {
+        ...itemData,
         id: Date.now().toString(),
         order: nextOrder
       };
@@ -67,6 +266,10 @@ export const useTripData = (
     coords: { lat: number; lng: number },
     confirmed: boolean = true
   ): Promise<void> => {
+    if (!ensureEditable()) {
+      throw new Error(TRIP_READONLY_NOTICE);
+    }
+
     const target = scheduleItems.find(i => String(i.id) === String(itemId));
     if (!target) return;
 
@@ -77,7 +280,7 @@ export const useTripData = (
       gps: { lat: String(coords.lat), lng: String(coords.lng) },
       locationSource: 'manual_map',
       locationConfirmed: confirmed,
-    };
+    } as ScheduleItem;
 
     // 樂觀更新前端狀態，即時反映地圖繪製
     setScheduleItems(prev => prev.map(item => String(item.id) === String(itemId) ? updatedItem : item));
@@ -92,6 +295,7 @@ export const useTripData = (
 
   const confirmDeleteItem = (itemToDelete: string | null, onDeleted?: () => void) => {
     if (!itemToDelete) return;
+    if (!ensureEditable()) return;
     const targetId = String(itemToDelete);
     // Optimistic local state update
     setScheduleItems(prev => prev.filter(item => String(item.id) !== targetId));
@@ -104,12 +308,14 @@ export const useTripData = (
   };
 
   const handleMoveItem = (
-    index: number, 
-    direction: 'up' | 'down', 
+    index: number,
+    direction: 'up' | 'down',
     selectedDate: string,
     currentId?: string,
     targetId?: string
   ) => {
+    if (!ensureEditable()) return;
+
     // 1. Separate other days from selected date
     const otherDaysItems = scheduleItems.filter(i => i.date !== selectedDate);
     const currentDayRaw = scheduleItems.filter(i => i.date === selectedDate);
@@ -165,136 +371,141 @@ export const useTripData = (
     });
   };
 
-  const handleAddDay = () => {
-    if (tripDays.length === 0) return;
-    const check = canAddTripDay(tripDays.length, tripLimits);
-    if (!check.allowed) {
-      if (check.reason && onLimitBlocked) {
-        onLimitBlocked(check.reason);
-      }
-      return;
+  const handleAddDay = (): boolean => {
+    const plan = planAddTripDay({ tripDays, tripLimits });
+    if (plan.ok === false) {
+      onLimitBlocked?.(plan.reason);
+      return false;
     }
-    const sortedByDate = [...tripDays].sort((a, b) => a.date.localeCompare(b.date));
-    const latestDay = sortedByDate[sortedByDate.length - 1];
-    
-    // Find the next available non-conflicting date
-    const candidate = new Date(latestDay.date);
-    let dateStr = '';
-    do {
-      candidate.setDate(candidate.getDate() + 1);
-      dateStr = candidate.toISOString().split('T')[0];
-    } while (tripDays.some(d => d.date === dateStr));
-    
-    const newDays = [
-      ...tripDays, 
-      { date: dateStr, location: latestDay.location || '自由行程', fruit: latestDay.fruit || '🍎' }
-    ].sort((a, b) => a.date.localeCompare(b.date));
+
+    setTripDays(plan.newDays);
+    updateTripField(currentTripId, 'tripDays', plan.newDays).catch(err => {
+      console.error(err);
+      onLimitBlocked?.(formatTripErrorMessage(err));
+    });
+    return true;
+  };
+
+  const confirmDeleteDay = (
+    selectedDate: string,
+    onDeleted?: (newSelectedDate: string) => void
+  ) => {
+    if (!ensureEditable()) return;
+    if (tripDays.length <= 1) return;
+
+    const newDays = tripDays.filter(d => d.date !== selectedDate);
+    const deletedIds = scheduleItems
+      .filter(item => item.date === selectedDate && item?.id)
+      .map(item => String(item.id));
+    const newSchedule = scheduleItems.filter(item => item.date !== selectedDate);
 
     setTripDays(newDays);
-    updateTripField(currentTripId, 'tripDays', newDays).catch(err => {
+    setScheduleItems(newSchedule);
+    if (onDeleted) {
+      if (!newDays.find(d => d.date === selectedDate)) {
+        onDeleted(newDays[0].date);
+      }
+    }
+    updateTripDaysAndSchedule(currentTripId, newDays, [], deletedIds, {
+      scheduleOrderIds: newSchedule.map(i => String(i.id))
+    }).catch(err => {
       console.error(err);
       onLimitBlocked?.(formatTripErrorMessage(err));
     });
   };
 
-  const confirmDeleteDay = (
-    selectedDate: string, 
-    onDeleted?: (newSelectedDate: string) => void
-  ) => {
-    if (tripDays.length > 1) {
-      const newDays = tripDays.filter(d => d.date !== selectedDate);
-      const newSchedule = scheduleItems.filter(item => item.date !== selectedDate);
-      setTripDays(newDays);
-      setScheduleItems(newSchedule);
-      if (onDeleted) {
-        if (!newDays.find(d => d.date === selectedDate)) {
-          onDeleted(newDays[0].date);
-        }
-      }
-      updateTripDaysAndSchedule(currentTripId, newDays, newSchedule).catch(err => {
-        console.error(err);
-        onLimitBlocked?.(formatTripErrorMessage(err));
-      });
-    }
-  };
-
   const handleUpdateDayDetails = (
-    selectedDate: string, 
-    newDate: string, 
-    newLoc: string, 
-    newFruit: string, 
+    selectedDate: string,
+    newDate: string,
+    newLoc: string,
+    newFruit: string,
     onUpdated?: (updatedDate: string) => void
-  ) => {
-    // Prevent duplicate date collision
-    if (newDate !== selectedDate && tripDays.some(d => d.date === newDate)) {
-      console.warn('防呆阻擋：已存在該日期卡片', newDate);
-      return;
+  ): boolean => {
+    const plan = planUpdateTripDayDetails({
+      selectedDate,
+      newDate,
+      newLoc,
+      newFruit,
+      tripDays,
+      scheduleItems,
+      pocketItems,
+      tripLimits
+    });
+    if (plan.ok === false) {
+      onLimitBlocked?.(plan.reason);
+      return false;
     }
-    
-    const newDays = tripDays.map(d => 
-      d.date === selectedDate ? { ...d, date: newDate, location: newLoc, fruit: newFruit } : d
-    ).sort((a, b) => a.date.localeCompare(b.date));
 
-    const newSchedule = scheduleItems.map(item => 
-      item.date === selectedDate ? { ...item, date: newDate } : item
-    );
-
-    setTripDays(newDays);
-    setScheduleItems(newSchedule);
-    if (onUpdated) onUpdated(newDate);
+    const normalizedDate = newDate.trim();
+    setTripDays(plan.newDays);
+    setScheduleItems(plan.newSchedule);
+    if (setPocketItems && normalizedDate !== selectedDate) {
+      setPocketItems(plan.newPocketItems);
+    }
+    if (onUpdated) onUpdated(normalizedDate);
 
     updateTripDayDateAndDetails(
-      currentTripId, 
-      selectedDate, 
-      newDate, 
-      newLoc, 
-      newFruit, 
-      tripDays, 
-      scheduleItems
+      currentTripId,
+      selectedDate,
+      normalizedDate,
+      newLoc,
+      newFruit,
+      tripDays,
+      scheduleItems,
+      pocketItems
     ).catch(err => {
       console.error('Failed to atomically update trip day details:', err);
       onLimitBlocked?.(formatTripErrorMessage(err));
     });
+    return true;
   };
 
   const handleSwapLogic = (
-    idx1: number, 
-    idx2: number, 
+    idx1: number,
+    idx2: number,
     onSwapped?: (newSelectedDate: string) => void
-  ) => {
-    if (idx1 === idx2) return;
-
-    const newTripDays = [...tripDays];
-    const day1 = { ...newTripDays[idx1] };
-    const day2 = { ...newTripDays[idx2] };
-    
-    const date1 = day1.date;
-    const date2 = day2.date;
-
-    // Swap logical contents (locations) but keep the original dates at their respective positions
-    newTripDays[idx1] = { ...day2, date: date1 };
-    newTripDays[idx2] = { ...day1, date: date2 };
-
-    // Update all schedule items to follow their day contents to the new date
-    const updatedScheduleItems = scheduleItems.map(item => {
-      if (item.date === date1) return { ...item, date: date2 };
-      if (item.date === date2) return { ...item, date: date1 };
-      return item;
+  ): boolean => {
+    const plan = planSwapTripDays({
+      idx1,
+      idx2,
+      tripDays,
+      scheduleItems,
+      pocketItems,
+      tripLimits
     });
+    if (plan.ok === false) {
+      if (isTripReadOnly({ limits: tripLimits })) {
+        onLimitBlocked?.(plan.reason);
+      }
+      return false;
+    }
 
     // Instant optimistic update (0ms latency for user)
-    setTripDays(newTripDays);
-    setScheduleItems(updatedScheduleItems);
-    
-    if (onSwapped) onSwapped(date2);
+    setTripDays(plan.newTripDays);
+    setScheduleItems(plan.updatedScheduleItems);
+    if (setPocketItems && plan.swappedPocketItems.length > 0) {
+      setPocketItems(plan.updatedPocketItems);
+    }
+
+    if (onSwapped) onSwapped(plan.date2);
 
     if (window.navigator.vibrate) window.navigator.vibrate([30, 50, 30]);
 
-    // Atomic coordinated background update
-    updateTripDaysAndSchedule(currentTripId, newTripDays, updatedScheduleItems).catch(err => {
+    // Atomic coordinated background update (only affected days' items, never deletes omitted cards)
+    updateTripDaysAndSchedule(
+      currentTripId,
+      plan.newTripDays,
+      plan.swappedScheduleItems,
+      [],
+      {
+        scheduleOrderIds: plan.updatedScheduleItems.map(i => String(i.id)),
+        pocketItemsToUpdate: plan.swappedPocketItems
+      }
+    ).catch(err => {
       console.error(err);
       onLimitBlocked?.(formatTripErrorMessage(err));
     });
+    return true;
   };
 
   return {

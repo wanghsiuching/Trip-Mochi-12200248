@@ -3,9 +3,10 @@ import { PenTool, Trash2, X, Feather, Send, Check, AlertCircle, Camera, Image as
 import { Journal, Member, Comment } from '../types';
 import { DateTimePickerField } from './TimePickerComponents';
 import { Avatar } from '../src/avatar/Avatar';
-import { compressImageToBase64, uploadOrCompressImage } from '../utils/imageService';
+import { uploadOrCompressImage, calculateImageBudget, balanceImagesForDocument, MAX_DOCUMENT_IMAGE_CHARS } from '../utils/imageService';
 import { Lightbox } from './Lightbox';
 import { AutoWrapInput } from './AutoWrapInput';
+import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 
 interface FormImageItem {
   id: string;
@@ -96,11 +97,19 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
     if (!files || files.length === 0) return;
 
     setUploadError(null);
+    const MAX_JOURNAL_IMAGES = 30;
     const currentCount = formImages.length;
-    const remaining = 30 - currentCount;
-    if (remaining <= 0) return;
+    const remaining = MAX_JOURNAL_IMAGES - currentCount;
+    if (remaining <= 0) {
+      setUploadError(`這個項目照片已達上限（最多 ${MAX_JOURNAL_IMAGES} 張）`);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
 
-    const filesToUpload = Array.from(files).slice(0, remaining);
+    const fileArray = Array.from(files) as File[];
+    const filesToUpload = fileArray.slice(0, remaining);
+    const overshotCount = fileArray.length - filesToUpload.length;
+    const budget = calculateImageBudget(currentCount + filesToUpload.length);
 
     // 1. Create immediate preview placeholders
     const newItems: FormImageItem[] = filesToUpload.map((file, idx) => {
@@ -126,12 +135,19 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
     }
 
     // 2. Compress each file using Stepped Downsampling and Psycho-Visual WebP Engine
+    let hasLargeFile = false;
+    let failedCount = 0;
+    const compressedUrlById = new Map<string, string>();
     const compressionPromises = filesToUpload.map(async (file, idx) => {
       const targetItem = newItems[idx];
       try {
-        const compressedOrUrl = await uploadOrCompressImage(file, tripId);
+        if (file.size > 1_500_000) {
+          hasLargeFile = true;
+        }
+        const compressedOrUrl = await uploadOrCompressImage(file, tripId, budget);
 
         if (compressedOrUrl && (compressedOrUrl.startsWith('data:image/') || compressedOrUrl.startsWith('http'))) {
+          compressedUrlById.set(targetItem.id, compressedOrUrl);
           setFormImages(prev =>
             prev.map(item =>
               item.id === targetItem.id
@@ -143,13 +159,39 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
           throw new Error('圖片格式無法解碼');
         }
       } catch (error: any) {
+        failedCount++;
         console.error(`Error processing journal image #${idx + 1}:`, error);
-        setUploadError(`第 ${idx + 1} 張圖片「${file.name || '照片'}」處理失敗，已自動跳過`);
         setFormImages(prev => prev.filter(item => item.id !== targetItem.id));
       }
     });
 
     await Promise.allSettled(compressionPromises);
+
+    const existingReadyUrls = formImages
+      .filter(item => item.isReady && item.url)
+      .map(item => item.url);
+    const allReadyUrls = [...existingReadyUrls, ...Array.from(compressedUrlById.values())];
+    const totalChars = allReadyUrls.reduce(
+      (sum, url) => sum + (url.startsWith('data:image/') ? url.length : 0),
+      0
+    );
+
+    const noticeParts: string[] = [];
+    if (overshotCount > 0 || totalChars > MAX_DOCUMENT_IMAGE_CHARS) {
+      noticeParts.push(
+        totalChars > MAX_DOCUMENT_IMAGE_CHARS
+          ? '照片總容量已接近上限，儲存時將自動再壓縮或請減少部分照片'
+          : `這個項目照片已達上限（最多 ${MAX_JOURNAL_IMAGES} 張）`
+      );
+    } else if (hasLargeFile) {
+      noticeParts.push('照片太大，已自動縮小');
+    }
+    if (failedCount > 0) {
+      noticeParts.push(`有 ${failedCount} 張照片處理失敗，已自動跳過`);
+    }
+    if (noticeParts.length > 0) {
+      setUploadError(noticeParts.join('；'));
+    }
   };
 
   const handleRemoveFormImage = (idToRemove: string) => {
@@ -157,6 +199,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
   };
 
   const handleSave = async () => {
+    if (isReadOnly) return;
     if ((!form.content && formImages.length === 0) || isSaving) return;
 
     if (formImages.some(img => !img.isReady)) {
@@ -168,10 +211,22 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
     setUploadError(null);
 
     try {
-      // Filter only valid base64 / http images
-      const finalPhotos = formImages
+      // Filter only valid base64 / http images and balance below Firestore 1MB
+      const rawPhotos = formImages
         .filter(img => img.isReady && img.url && (img.url.startsWith('data:image/') || img.url.startsWith('http')))
         .map(img => img.url);
+      const finalPhotos = rawPhotos.length > 0
+        ? await balanceImagesForDocument(rawPhotos, MAX_DOCUMENT_IMAGE_CHARS)
+        : [];
+      const totalPhotoChars = finalPhotos.reduce(
+        (sum, url) => sum + (url.startsWith('data:image/') ? url.length : 0),
+        0
+      );
+      if (totalPhotoChars > MAX_DOCUMENT_IMAGE_CHARS) {
+        setUploadError('這個項目照片已達上限，請移除部分照片後再儲存');
+        setIsSaving(false);
+        return;
+      }
 
       const journalPayload = {
         content: form.content.trim(),
@@ -201,6 +256,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
   };
 
   const confirmDelete = () => {
+      if (isReadOnly) return;
       if (deletingId) {
           onDelete(deletingId);
           setDeletingId(null);
@@ -218,6 +274,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
 
   const submitInlineComment = (e: React.MouseEvent | React.KeyboardEvent, journal: Journal) => {
       e.stopPropagation();
+      if (isReadOnly) return;
       const text = commentDrafts[journal.id];
       if (!text || !text.trim()) return;
 
@@ -237,6 +294,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
 
   // --- Comment Actions ---
   const startEditComment = (journalId: number, comment: Comment) => {
+      if (isReadOnly) return;
       setDeletingComment(null);
       setEditingComment({ itemId: journalId, commentId: comment.id, text: comment.text });
   };
@@ -246,7 +304,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
   };
 
   const saveEditComment = (journal: Journal) => {
-      if (!editingComment) return;
+      if (isReadOnly || !editingComment) return;
       const updatedComments = journal.comments?.map(c => 
           c.id === editingComment.commentId ? { ...c, text: editingComment.text } : c
       );
@@ -255,12 +313,13 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
   };
 
   const promptDeleteComment = (journalId: number, commentId: string) => {
+      if (isReadOnly) return;
       setEditingComment(null);
       setDeletingComment({ itemId: journalId, commentId });
   };
 
   const confirmDeleteComment = (journal: Journal) => {
-      if (!deletingComment) return;
+      if (isReadOnly || !deletingComment) return;
       const updatedComments = journal.comments?.filter(c => c.id !== deletingComment.commentId);
       onUpdate({ ...journal, comments: updatedComments });
       setDeletingComment(null);
@@ -291,14 +350,24 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
             <h2 className="text-xl font-black text-cocoa">旅行日誌</h2>
             <p className="text-[10px] text-gray-400 font-bold">紀錄旅途中的每一個精彩瞬間與照片回憶</p>
         </div>
-        {!isReadOnly && (
-          <button onClick={openAdd} className="text-xs bg-sage text-white px-4 py-2 rounded-full shadow-hard-sm-sage active:shadow-none active:translate-y-[3px] transition-all hover:bg-sage-dark font-black border-2 border-white flex items-center gap-1.5">
-            <PenTool size={14} /> 寫日誌
-          </button>
-        )}
+        <button
+          type="button"
+          disabled={isReadOnly}
+          title={isReadOnly ? TRIP_READONLY_NOTICE : '寫日誌'}
+          onClick={openAdd}
+          className="text-xs bg-sage text-white px-4 py-2 rounded-full shadow-hard-sm-sage active:shadow-none active:translate-y-[3px] transition-all hover:bg-sage-dark font-black border-2 border-white flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed disabled:active:translate-y-0"
+        >
+          <PenTool size={14} /> 寫日誌
+        </button>
       </div>
 
       <div className="p-4 space-y-10 min-h-[50vh] pb-32">
+        {isReadOnly && (
+          <div className="bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
+            <AlertCircle size={15} className="flex-shrink-0 text-[#9E6A03]" />
+            <span>{TRIP_READONLY_NOTICE}</span>
+          </div>
+        )}
         {!journals.length && (
             <div className="flex flex-col items-center justify-center py-20 text-gray-400 bg-white rounded-[2.5rem] border-4 border-dashed border-beige-dark">
                 <div className="w-24 h-24 bg-sage-light rounded-full flex items-center justify-center mb-4">
@@ -348,12 +417,10 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
                                          {journalTime && <span className="text-[10px] text-gray-400 font-bold">{journalTime}</span>}
                                      </div>
                                 </div>
-                                {!isReadOnly && (
                                   <div className="flex gap-1">
-                                      <button onClick={(e) => { e.stopPropagation(); openEdit(journal); }} className="text-gray-300 hover:text-sage p-2 bg-[#F9FAFB] rounded-full hover:bg-sage-light transition-colors" title="編輯日誌"><PenTool size={14}/></button>
-                                      <button onClick={(e) => { e.stopPropagation(); setDeletingId(journal.id); }} className="text-gray-300 hover:text-red-400 p-2 bg-[#F9FAFB] rounded-full hover:bg-red-50 transition-colors" title="刪除日誌"><Trash2 size={14}/></button>
+                                      <button type="button" disabled={isReadOnly} onClick={(e) => { e.stopPropagation(); openEdit(journal); }} className="text-gray-300 hover:text-sage p-2 bg-[#F9FAFB] rounded-full hover:bg-sage-light transition-colors disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:text-gray-300 disabled:hover:bg-[#F9FAFB]" title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯日誌'}><PenTool size={14}/></button>
+                                      <button type="button" disabled={isReadOnly} onClick={(e) => { e.stopPropagation(); if (!isReadOnly) setDeletingId(journal.id); }} className="text-gray-300 hover:text-red-400 p-2 bg-[#F9FAFB] rounded-full hover:bg-red-50 transition-colors disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:text-gray-300 disabled:hover:bg-[#F9FAFB]" title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除日誌'}><Trash2 size={14}/></button>
                                   </div>
-                                )}
                             </div>
 
                             {/* Journal Text Content */}

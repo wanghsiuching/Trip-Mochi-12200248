@@ -28,12 +28,14 @@ import {
   BookUser,
   Info,
   Clock,
-  Users
+  Users,
+  AlertCircle
 } from 'lucide-react';
 import { TravelDocument, DocumentCategory, Member } from '../types';
 import { Avatar } from '../src/avatar/Avatar';
-import { compressImageToBase64, uploadOrCompressImage } from '../utils/imageService';
+import { processImageFilesWithCapacity } from '../utils/imageService';
 import { Lightbox } from './Lightbox';
+import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 
 interface DocumentsViewProps {
   documents: TravelDocument[];
@@ -260,6 +262,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
   const handleDelete = (e: React.MouseEvent, id: string | number) => {
     e.stopPropagation();
+    if (isReadOnly) return;
     onDeleteDocument(id);
     setDeletingId(null);
     if (viewingDoc?.id === id) setViewingDoc(null);
@@ -267,6 +270,12 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
   return (
     <div className="w-full space-y-4 animate-scale-in">
+      {isReadOnly && (
+        <div className="bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
+          <AlertCircle size={15} className="flex-shrink-0 text-[#9E6A03]" />
+          <span>{TRIP_READONLY_NOTICE}</span>
+        </div>
+      )}
       {/* Category Pills Filter */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
         <button
@@ -316,20 +325,22 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
           <div className="font-black text-cocoa text-base">尚無入境資料或文件</div>
           <p className="text-xs font-bold text-gray-400 max-w-xs mx-auto">
             {isReadOnly
-              ? '目前處於唯讀模式，僅供瀏覽已儲存的文件與圖檔。'
+              ? TRIP_READONLY_NOTICE
               : '點擊下方「新增資料」上傳護照、簽證、保單或訂房確認，自動追蹤到期日確保行程順暢！'}
           </p>
-          {!isReadOnly && (
             <button
+              type="button"
+              disabled={isReadOnly}
+              title={isReadOnly ? TRIP_READONLY_NOTICE : '新增資料'}
               onClick={() => {
+                if (isReadOnly) return;
                 setEditingDoc(null);
                 setIsAddModalOpen(true);
               }}
-              className="inline-flex items-center gap-2 bg-cocoa text-white px-5 py-2.5 rounded-full border-2 border-cocoa text-xs font-black shadow-hard-sm hover:bg-cocoa/90 transition-all active:scale-95"
+              className="inline-flex items-center gap-2 bg-cocoa text-white px-5 py-2.5 rounded-full border-2 border-cocoa text-xs font-black shadow-hard-sm hover:bg-cocoa/90 transition-all active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100"
             >
               <Plus size={16} strokeWidth={3} /> 新增資料
             </button>
-          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-20 lg:pb-6">
@@ -433,9 +444,8 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                       {hasPhotos ? `📷 ${doc.images!.length} 張檔案` : '📄 無圖檔'}
                     </span>
 
-                    {!isReadOnly && (
                       <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                        {deletingId === doc.id ? (
+                        {deletingId === doc.id && !isReadOnly ? (
                           <div className="flex items-center gap-1 animate-scale-in">
                             <button
                               type="button"
@@ -456,31 +466,34 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                           <>
                             <button
                               type="button"
+                              disabled={isReadOnly}
                               onClick={(e) => {
                                 e.stopPropagation();
+                                if (isReadOnly) return;
                                 setEditingDoc(doc);
                                 setIsAddModalOpen(true);
                               }}
-                              className="p-1.5 text-gray-400 hover:text-sage hover:bg-sage-light rounded-lg transition-colors"
-                              title="編輯"
+                              className="p-1.5 text-gray-400 hover:text-sage hover:bg-sage-light rounded-lg transition-colors disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:text-gray-400 disabled:hover:bg-transparent"
+                              title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯'}
                             >
                               <Edit3 size={14} />
                             </button>
                             <button
                               type="button"
+                              disabled={isReadOnly}
                               onClick={(e) => {
                                 e.stopPropagation();
+                                if (isReadOnly) return;
                                 setDeletingId(doc.id);
                               }}
-                              className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                              title="刪除"
+                              className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:text-gray-400 disabled:hover:bg-transparent"
+                              title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除'}
                             >
                               <Trash2 size={14} />
                             </button>
                           </>
                         )}
                       </div>
-                    )}
                   </div>
                 </div>
               </div>
@@ -488,25 +501,27 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
           })}
 
           {/* Add New Document Card in Grid */}
-          {!isReadOnly && (
             <button
+              type="button"
+              disabled={isReadOnly}
+              title={isReadOnly ? TRIP_READONLY_NOTICE : '新增資料'}
               onClick={() => {
+                if (isReadOnly) return;
                 setEditingDoc(null);
                 setIsAddModalOpen(true);
               }}
-              className="bg-white/60 hover:bg-white rounded-[2rem] border-2 border-dashed border-beige-dark hover:border-cocoa p-6 flex flex-col items-center justify-center gap-2 text-cocoa transition-all min-h-[180px] active:scale-95 group shadow-sm hover:shadow-hard-sm"
+              className="bg-white/60 hover:bg-white rounded-[2rem] border-2 border-dashed border-beige-dark hover:border-cocoa p-6 flex flex-col items-center justify-center gap-2 text-cocoa transition-all min-h-[180px] active:scale-95 group shadow-sm hover:shadow-hard-sm disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100"
             >
               <div className="w-12 h-12 rounded-full bg-sage-light group-hover:bg-sage text-sage group-hover:text-white flex items-center justify-center transition-all border border-sage/30">
                 <Plus size={24} strokeWidth={2.5} />
               </div>
               <span className="text-xs font-black">新增資料</span>
             </button>
-          )}
         </div>
       )}
 
       {/* Add / Edit Document Modal */}
-      {isAddModalOpen && (
+      {isAddModalOpen && !isReadOnly && (
         <DocumentModal
           isOpen={isAddModalOpen}
           initialData={editingDoc}
@@ -517,6 +532,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
             setEditingDoc(null);
           }}
           onSave={(docData) => {
+            if (isReadOnly) return;
             if (editingDoc) {
               onUpdateDocument(editingDoc.id, docData);
             } else {
@@ -588,6 +604,7 @@ const DocumentModal: React.FC<DocumentModalProps> = ({
   const [note, setNote] = useState(initialData?.note || '');
   const [images, setImages] = useState<string[]>(initialData?.images || []);
   const [isCompressing, setIsCompressing] = useState(false);
+  const [imageNotice, setImageNotice] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -604,18 +621,17 @@ const DocumentModal: React.FC<DocumentModalProps> = ({
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
+    setImageNotice(null);
     setIsCompressing(true);
     try {
-      const newImagesList: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        const compressedOrUrl = await uploadOrCompressImage(file, tripId);
-        newImagesList.push(compressedOrUrl);
+      const result = await processImageFilesWithCapacity(images, files, { tripId });
+      setImages(result.images);
+      if (result.notice) {
+        setImageNotice(result.notice);
       }
-      setImages((prev) => [...prev, ...newImagesList]);
     } catch (err) {
       console.error('Image compression failed:', err);
-      alert('圖片處理失敗，請嘗試其他格式');
+      setImageNotice('圖片處理失敗，請嘗試其他格式');
     } finally {
       setIsCompressing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -772,6 +788,13 @@ const DocumentModal: React.FC<DocumentModalProps> = ({
                 </span>
               )}
             </div>
+
+            {imageNotice && (
+              <div className="mb-2 flex items-center gap-1.5 p-2 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs font-bold">
+                <AlertCircle size={14} className="flex-shrink-0" />
+                <span>{imageNotice}</span>
+              </div>
+            )}
 
             {images.length === 0 ? (
               <button
@@ -979,31 +1002,42 @@ const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
         </div>
 
         {/* Modal Bottom Actions */}
-        <div className="p-4 sm:p-5 bg-beige border-t-2 border-beige-dark flex gap-3 flex-shrink-0">
-          {isReadOnly ? (
+        <div className="p-4 sm:p-5 bg-beige border-t-2 border-beige-dark space-y-2.5 flex-shrink-0">
+          {isReadOnly && (
+            <div className="bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
+              <AlertCircle size={14} className="flex-shrink-0 text-[#9E6A03]" />
+              <span>{TRIP_READONLY_NOTICE}</span>
+            </div>
+          )}
+          <div className="flex gap-3">
             <button
               type="button"
-              onClick={onClose}
-              className="flex-1 bg-white hover:bg-beige-light text-cocoa py-3 rounded-2xl border-2 border-beige-dark font-black text-sm flex items-center justify-center cursor-pointer"
+              disabled={isReadOnly}
+              title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除'}
+              onClick={onDelete}
+              className="px-4 py-3 bg-red-50 text-red-600 rounded-2xl border-2 border-red-200 font-black text-xs hover:bg-red-100 flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100"
             >
-              唯讀模式（關閉）
+              <Trash2 size={15} /> 刪除
             </button>
-          ) : (
-            <>
+            <button
+              type="button"
+              disabled={isReadOnly}
+              title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯資料'}
+              onClick={onEdit}
+              className="flex-1 bg-sage hover:bg-sage-dark text-white py-3 rounded-2xl border-2 border-sage-dark font-black text-sm shadow-hard-sage flex items-center justify-center gap-2 active:translate-y-0.5 active:shadow-none disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none"
+            >
+              <Edit3 size={16} /> 編輯資料
+            </button>
+            {isReadOnly && (
               <button
-                onClick={onDelete}
-                className="px-4 py-3 bg-red-50 text-red-600 rounded-2xl border-2 border-red-200 font-black text-xs hover:bg-red-100 flex items-center justify-center gap-1.5 active:scale-95"
+                type="button"
+                onClick={onClose}
+                className="px-4 py-3 bg-white hover:bg-beige-light text-cocoa rounded-2xl border-2 border-beige-dark font-black text-xs flex items-center justify-center cursor-pointer"
               >
-                <Trash2 size={15} /> 刪除
+                關閉
               </button>
-              <button
-                onClick={onEdit}
-                className="flex-1 bg-sage hover:bg-sage-dark text-white py-3 rounded-2xl border-2 border-sage-dark font-black text-sm shadow-hard-sage flex items-center justify-center gap-2 active:translate-y-0.5 active:shadow-none"
-              >
-                <Edit3 size={16} /> 編輯資料
-              </button>
-            </>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </div>

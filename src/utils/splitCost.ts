@@ -1,4 +1,5 @@
-import type { Currency, Member, StayDetails, TransitFareDetails, TransitLeg, TransitPassType } from '../../types';
+import type { Member, StayDetails, TransitFareDetails, TransitLeg, TransitPassType } from '../../types';
+import { resolveParticipantIds } from './participants';
 
 export interface SplitInput {
   total: number;        // 訂單總價
@@ -26,7 +27,7 @@ export const DEFAULT_STAY_FEE_RATE = 0.015;
  */
 export function splitCost(input: SplitInput): SplitResult {
   const total = Number.isFinite(input.total) && input.total > 0 ? input.total : 0;
-  const feeRate = Number.isFinite(input.feeRate) && input.feeRate > 0 ? input.feeRate : 0;
+  const feeRate = Number.isFinite(input.feeRate) ? input.feeRate : 0;
   const people = Number.isFinite(input.people) && input.people > 0 ? Math.floor(input.people) : 0;
   const nights = Number.isFinite(input.nights) && input.nights > 0 ? Math.floor(input.nights) : 0;
 
@@ -69,6 +70,8 @@ export interface ResolvedStayDetails {
   includeInBudget: boolean;
   isPotential: boolean;
   participantIds: string[];
+  missingParticipantEntries: string[];
+  hasDeletedMembers: boolean;
   payerNames: string[];
   // 新格式計算結果
   totalAmount?: number;
@@ -109,26 +112,22 @@ export function resolveStayDetails(
       ? stayDetails.participants
       : [];
 
-    const participantIds = members
-      .filter((m) => rawPayers.includes(m.name) || rawPayers.includes(m.id))
-      .map((m) => m.id);
-
-    const payerNames = rawPayers.map(
-      (p) => members.find((m) => m.id === p || m.name === p)?.name || p
-    );
+    const resolvedPayers = resolveParticipantIds(rawPayers, members);
 
     const feeEnabled =
       typeof stayDetails.feeEnabled === 'boolean'
         ? stayDetails.feeEnabled
         : Boolean(stayDetails.hasServiceFee);
     const feeRate =
-      typeof stayDetails.feeRate === 'number' ? stayDetails.feeRate : DEFAULT_STAY_FEE_RATE;
+      typeof stayDetails.feeRate === 'number' && Number.isFinite(stayDetails.feeRate)
+        ? stayDetails.feeRate
+        : DEFAULT_STAY_FEE_RATE;
 
     const split = splitCost({
       total: stayDetails.totalAmount!,
       feeEnabled,
       feeRate,
-      people: rawPayers.length,
+      people: resolvedPayers.totalCount,
       nights,
     });
 
@@ -138,8 +137,10 @@ export function resolveStayDetails(
       nights,
       includeInBudget,
       isPotential,
-      participantIds: participantIds.length > 0 ? participantIds : rawPayers,
-      payerNames,
+      participantIds: resolvedPayers.participantIds,
+      missingParticipantEntries: resolvedPayers.missingEntries,
+      hasDeletedMembers: resolvedPayers.hasDeletedMembers,
+      payerNames: resolvedPayers.participantNames,
       totalAmount: stayDetails.totalAmount,
       feeEnabled,
       feeRate,
@@ -155,12 +156,10 @@ export function resolveStayDetails(
   const legacyPerPerson =
     legacyCost + (legacyHasServiceFee ? (legacyCost * legacyServiceFeePercentage) / 100 : 0);
 
-  const legacyParticipantIds = Array.isArray(stayDetails?.participants)
+  const rawLegacyParticipants = Array.isArray(stayDetails?.participants)
     ? stayDetails!.participants!
     : [];
-  const legacyPayerNames = legacyParticipantIds.map(
-    (id) => members.find((m) => m.id === id || m.name === id)?.name || id
-  );
+  const resolvedLegacy = resolveParticipantIds(rawLegacyParticipants, members);
 
   return {
     isLegacy: Boolean(stayDetails && legacyCost > 0 && stayDetails.totalAmount === undefined),
@@ -168,8 +167,10 @@ export function resolveStayDetails(
     nights,
     includeInBudget,
     isPotential,
-    participantIds: legacyParticipantIds,
-    payerNames: legacyPayerNames,
+    participantIds: resolvedLegacy.participantIds,
+    missingParticipantEntries: resolvedLegacy.missingEntries,
+    hasDeletedMembers: resolvedLegacy.hasDeletedMembers,
+    payerNames: resolvedLegacy.participantNames,
     feeEnabled: legacyHasServiceFee,
     feeRate: legacyServiceFeePercentage / 100,
     perPerson: legacyCost > 0 ? legacyPerPerson : null,
@@ -223,6 +224,8 @@ export interface ResolvedTransitDetails {
   split: SplitTicketResult;
   extraItems: ResolvedTransitExtraItem[];
   participantIds: string[];
+  missingParticipantEntries: string[];
+  hasDeletedMembers: boolean;
   participantNames: string[];
   includeInBudget: boolean;
   isPotential: boolean;
@@ -246,7 +249,7 @@ export function splitTicketCost(input: SplitTicketInput): SplitTicketResult {
   const unitPrice = Number.isFinite(input.unitPrice) && input.unitPrice > 0 ? input.unitPrice : 0;
   const ticketCount =
     Number.isFinite(input.ticketCount) && input.ticketCount > 0 ? Math.floor(input.ticketCount) : 0;
-  const feeRate = Number.isFinite(input.feeRate) && input.feeRate > 0 ? input.feeRate : 0;
+  const feeRate = Number.isFinite(input.feeRate) ? input.feeRate : 0;
   const people = Number.isFinite(input.people) && input.people > 0 ? Math.floor(input.people) : 0;
 
   const subtotal = Number((unitPrice * ticketCount).toFixed(6));
@@ -279,8 +282,10 @@ export function resolveTransitExtraFeeItems(fare?: TransitFareDetails): Resolved
       const curr = item.currency || fare.currency || 'TWD';
       const name = item.name?.trim() || `加價項目 #${idx + 1}`;
       const hasFee = Boolean(item.hasServiceFee);
-      const feePct = Number(item.serviceFeePercentage) || 0;
-      const feeAmt = hasFee && amt > 0 ? (amt * feePct) / 100 : 0;
+      const feePct = Number.isFinite(Number(item.serviceFeePercentage))
+        ? Number(item.serviceFeePercentage)
+        : 0;
+      const feeAmt = hasFee ? (amt * feePct) / 100 : 0;
       const totalWithFee = amt + feeAmt;
       if (amt > 0 || (item.name && item.name.trim().length > 0)) {
         list.push({
@@ -300,8 +305,10 @@ export function resolveTransitExtraFeeItems(fare?: TransitFareDetails): Resolved
     const curr = fare.seatReservationFeeCurrency || fare.currency || 'TWD';
     const name = fare.extraFeeName?.trim() || '交通加價';
     const hasFee = Boolean(fare.extraFeeHasServiceFee);
-    const feePct = Number(fare.extraFeeServiceFeePercentage) || 0;
-    const feeAmt = hasFee && amt > 0 ? (amt * feePct) / 100 : 0;
+    const feePct = Number.isFinite(Number(fare.extraFeeServiceFeePercentage))
+      ? Number(fare.extraFeeServiceFeePercentage)
+      : 0;
+    const feeAmt = hasFee ? (amt * feePct) / 100 : 0;
     const totalWithFee = amt + feeAmt;
     if (amt > 0 || (fare.extraFeeName && fare.extraFeeName.trim().length > 0)) {
       list.push({
@@ -380,27 +387,13 @@ export function resolveTransitDetails(
       : !(transitDetails?.isPotential ?? false);
   const isPotential = !includeInBudget;
 
-  const rawParticipants = Array.isArray(transitDetails?.participants)
-    ? transitDetails!.participants!
-    : [];
-
-  let participantIds: string[];
-  if (rawParticipants.length > 0) {
-    if (members.length > 0) {
-      const matched = members
-        .filter((m) => rawParticipants.includes(m.id) || rawParticipants.includes(m.name))
-        .map((m) => m.id);
-      participantIds = matched.length > 0 ? matched : rawParticipants;
-    } else {
-      participantIds = rawParticipants;
-    }
-  } else {
-    participantIds = members.map((m) => m.id);
-  }
-
-  const participantNames = participantIds.map(
-    (id) => members.find((m) => m.id === id || m.name === id)?.name || id
-  );
+  const hasParticipantsField = Array.isArray(transitDetails?.participants);
+  const resolvedParticipants = hasParticipantsField
+    ? resolveParticipantIds(transitDetails!.participants!, members)
+    : resolveParticipantIds(
+        members.map((m) => m.id),
+        members
+      );
 
   const hasCustomTicketCount =
     fare?.ticketCount !== undefined &&
@@ -408,7 +401,7 @@ export function resolveTransitDetails(
     String(fare.ticketCount).trim() !== '' &&
     !Number.isNaN(Number(fare.ticketCount));
 
-  const peopleCount = participantIds.length;
+  const peopleCount = resolvedParticipants.totalCount;
   const ticketCount = hasCustomTicketCount
     ? Math.max(0, Math.floor(Number(fare!.ticketCount)))
     : peopleCount > 0
@@ -416,7 +409,8 @@ export function resolveTransitDetails(
     : 1;
 
   const feeEnabled = Boolean(fare?.hasServiceFee);
-  const feePercentage = feeEnabled ? Math.max(0, Number(fare?.serviceFeePercentage) || 0) : 0;
+  const rawFeePct = Number(fare?.serviceFeePercentage);
+  const feePercentage = feeEnabled && Number.isFinite(rawFeePct) ? rawFeePct : 0;
   const feeRate = feePercentage / 100;
 
   const split = splitTicketCost({
@@ -441,15 +435,13 @@ export function resolveTransitDetails(
     feeRate,
     split,
     extraItems,
-    participantIds,
-    participantNames,
+    participantIds: resolvedParticipants.participantIds,
+    missingParticipantEntries: resolvedParticipants.missingEntries,
+    hasDeletedMembers: resolvedParticipants.hasDeletedMembers,
+    participantNames: resolvedParticipants.participantNames,
     includeInBudget,
     isPotential,
   };
 }
 
-export function getRateForCurrency(code: string, currencies: Currency[] = []): number {
-  if (!code || code === 'TWD') return 1;
-  return currencies.find((c) => c.code === code)?.rate || 1;
-}
 

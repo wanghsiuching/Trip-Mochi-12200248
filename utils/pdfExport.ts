@@ -12,9 +12,10 @@ import {
   TodoItem,
   TravelDocument
 } from '../types';
-import { getExchangeRate } from './currency';
+import { getExchangeRate, convertToTWD, formatMissingRatesSummary } from './currency';
 import { avatarSvg, defaultAvatarId, parseAvatarId } from '../src/avatar/avatarSvg';
 import { resolveStayDetails, resolveTransitDetails } from '../src/utils/splitCost';
+import { resolveParticipantIds } from '../src/utils/participants';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 
@@ -57,7 +58,8 @@ const escapeHtml = (str?: string | number | null): string => {
  * 格式化數字為千分位
  */
 const formatNumber = (num: number): string => {
-  return Math.round(num).toLocaleString('zh-TW');
+  if (!Number.isFinite(num)) return '0';
+  return (Math.round(num * 100) / 100).toLocaleString('zh-TW', { maximumFractionDigits: 2 });
 };
 
 /**
@@ -97,12 +99,18 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
     other: { label: '購物與其他', twd: 0, count: 0, color: '#db2777' },
   };
 
+  let missingExpenseRateCount = 0;
+
   expenses.forEach(exp => {
     const amt = Number(exp.amount) || 0;
     const curr = (exp.currency || 'TWD').toUpperCase();
     currencyTotals[curr] = (currencyTotals[curr] || 0) + amt;
 
     const rate = getExchangeRate(curr, currencies);
+    if (rate === null) {
+      missingExpenseRateCount += 1;
+      return;
+    }
     const twdAmt = amt * rate;
     totalTWD += twdAmt;
 
@@ -392,7 +400,7 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
         <div class="total-box">
           <span class="total-label">總記帳開銷 (折合新台幣)</span>
           <span class="total-amount">NT$ ${formatNumber(totalTWD)}</span>
-          <p class="total-sub">共累計 ${expenses.length} 筆支出紀錄</p>
+          <p class="total-sub">共累計 ${expenses.length} 筆支出紀錄${missingExpenseRateCount > 0 ? `（${formatMissingRatesSummary(missingExpenseRateCount)}）` : ''}</p>
         </div>
         <div class="currencies-box">
           <span class="box-subtitle">各幣別消費加總</span>
@@ -409,13 +417,6 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
       </div>
     </div>
   `;
-
-  // 8.5. 生成成員詳細資料之行程分攤明細 (對齊 MembersView 的 calculateMemberCosts)
-  const toTWD = (amount: number, currency: string) => {
-    if (currency === 'TWD') return amount;
-    const rate = (currencies || []).find(c => c.code === currency)?.rate || 1;
-    return amount * rate;
-  };
 
   const effectiveMembers: Member[] = (members && members.length > 0)
     ? members
@@ -440,6 +441,7 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
   interface MemberScheduleData {
     member: Member;
     totalPotential: number;
+    missingRateCount: number;
     breakdown: MemberScheduleCostItem[];
   }
 
@@ -447,6 +449,7 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
 
   effectiveMembers.forEach(member => {
     let totalPotential = 0;
+    let missingRateCount = 0;
     const breakdown: MemberScheduleCostItem[] = [];
 
     const processItemCost = (
@@ -467,18 +470,22 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
         ? participants
         : effectiveMembers.map(m => m.id);
 
-      const isParticipant = effectiveParticipants.includes(member.id) ||
-        (member.name && effectiveParticipants.includes(member.name));
+      const resolvedParticipants = resolveParticipantIds(effectiveParticipants, effectiveMembers);
+      const isParticipant = resolvedParticipants.participantIds.includes(member.id);
 
       if (isParticipant) {
         const fee = hasFee ? base * (Number(feePct) || 0) / 100 : 0;
         const total = base + fee;
         if (total <= 0) return;
         const perPerson = total;
-        const twdAmount = toTWD(perPerson, currency);
+        const twdAmount = convertToTWD(perPerson, currency, currencies);
+        if (twdAmount === null) {
+          missingRateCount += 1;
+          return;
+        }
 
         totalPotential += twdAmount;
-        if (twdAmount > 0 && Math.round(twdAmount) > 0) {
+        if (twdAmount > 0) {
           let typeEmoji = '📌';
           let typeBadgeColor = '#6B7280';
           if (type === '機票') {
@@ -502,7 +509,7 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
             id,
             date: date || '未排期',
             title,
-            amount: Math.round(twdAmount),
+            amount: Number(twdAmount.toFixed(2)),
             type,
             typeBadgeColor,
             typeEmoji
@@ -618,7 +625,8 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
 
     memberCostMap.set(member.id, {
       member,
-      totalPotential: Math.round(totalPotential),
+      totalPotential: Number(totalPotential.toFixed(2)),
+      missingRateCount,
       breakdown
     });
   });
@@ -634,7 +642,7 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
         <img src="${avatarSrc}" class="member-overview-avatar" alt="${escapeHtml(member.name)}" />
         <span class="member-overview-name">${escapeHtml(member.name)}</span>
         <span class="member-overview-total">NT$ ${formatNumber(data.totalPotential)}</span>
-        <span class="member-overview-count">${data.breakdown.length} 項行程分攤</span>
+        <span class="member-overview-count">${data.breakdown.length} 項行程分攤${data.missingRateCount > 0 ? ` · ${formatMissingRatesSummary(data.missingRateCount)}` : ''}</span>
       </div>
     `;
   }).join('');

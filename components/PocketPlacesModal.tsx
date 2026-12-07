@@ -11,6 +11,7 @@ import { Lightbox } from './Lightbox';
 import { DeleteItemConfirmModal } from './modals/DeleteItemConfirmModal';
 import { compressImageToBase64, uploadOrCompressImage, calculateImageBudget, compressBase64IfNeeded } from '../utils/imageService';
 import { AutoWrapInput } from './AutoWrapInput';
+import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 
 interface FormImageItem {
   id: string;
@@ -170,36 +171,37 @@ const PocketItemCard: React.FC<PocketItemCardProps> = React.memo(({
         </div>
 
         {/* Action buttons */}
-        {!isReadOnly && (
-          <div className="flex items-center gap-1 flex-shrink-0">
-            {canAddToSchedule && (
-              <button
-                type="button"
-                onClick={() => onAddToSchedule(item)}
-                className="p-1.5 text-sage hover:bg-sage/10 rounded-lg transition-colors"
-                title="加入每日行程"
-              >
-                <CalendarPlus size={16} />
-              </button>
-            )}
+        <div className="flex items-center gap-1 flex-shrink-0">
+          {canAddToSchedule && (
             <button
               type="button"
-              onClick={() => onOpenEditForm(item)}
-              className="p-1.5 text-gray-400 hover:text-cocoa hover:bg-gray-100 rounded-lg transition-colors"
-              title="編輯"
+              disabled={isReadOnly}
+              onClick={() => onAddToSchedule(item)}
+              className="p-1.5 text-sage hover:bg-sage/10 rounded-lg transition-colors disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+              title={isReadOnly ? TRIP_READONLY_NOTICE : '加入每日行程'}
             >
-              <Edit3 size={15} />
+              <CalendarPlus size={16} />
             </button>
-            <button
-              type="button"
-              onClick={() => onDeleteItem(item.id, item.title)}
-              className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-              title="刪除"
-            >
-              <Trash2 size={15} />
-            </button>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            disabled={isReadOnly}
+            onClick={() => !isReadOnly && onOpenEditForm(item)}
+            className="p-1.5 text-gray-400 hover:text-cocoa hover:bg-gray-100 rounded-lg transition-colors disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-400"
+            title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯'}
+          >
+            <Edit3 size={15} />
+          </button>
+          <button
+            type="button"
+            disabled={isReadOnly}
+            onClick={() => onDeleteItem(item.id, item.title)}
+            className="p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-300"
+            title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除'}
+          >
+            <Trash2 size={15} />
+          </button>
+        </div>
       </div>
 
       {/* Location & Address with Map navigation */}
@@ -563,11 +565,17 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
     setUploadError(null);
     const currentCount = formImages.length;
     const remaining = 10 - currentCount;
-    if (remaining <= 0) return;
+    if (remaining <= 0) {
+      setUploadError('這個項目照片已達上限（最多 10 張）');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
 
-    const filesToUpload = Array.from(files).slice(0, remaining);
+    const filesToUpload = (Array.from(files) as File[]).slice(0, remaining);
+    const overshotCount = files.length - filesToUpload.length;
     const expectedTotal = currentCount + filesToUpload.length;
     const uploadBudget = calculateImageBudget(expectedTotal);
+    const hasLargeFile = filesToUpload.some((f) => f.size > 1_500_000);
 
     // 1. Create immediate placeholder items
     const newItems: FormImageItem[] = filesToUpload.map((file, idx) => {
@@ -617,6 +625,12 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
     });
 
     await Promise.allSettled(compressionPromises);
+
+    if (overshotCount > 0) {
+      setUploadError(`這個項目照片已達上限（最多 10 張），僅加入前 ${remaining} 張`);
+    } else if (hasLargeFile) {
+      setUploadError('照片太大，已自動縮小');
+    }
   };
 
   const handleRemoveFormImage = (idToRemove: string) => {
@@ -625,6 +639,7 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
 
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadOnly) return;
     if (!formData.title.trim() || isSaving) return;
 
     if (formImages.some(img => !img.isReady)) {
@@ -744,6 +759,7 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
   }, [tripDays, isReadOnly]);
 
   const confirmAddToSchedule = () => {
+    if (isReadOnly) return;
     if (addToScheduleTarget && onAddToSchedule) {
       onAddToSchedule(addToScheduleTarget, targetScheduleDate, targetScheduleTime);
       setAddToScheduleTarget(null);
@@ -919,15 +935,23 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
               )}
             </div>
 
-            {!isReadOnly && (
-              <button
-                onClick={() => handleOpenAddForm(activeTab === 'all' ? 'food' : activeTab)}
-                className={`${currentTheme.primary} ${currentTheme.primaryHover} text-white px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 flex-shrink-0`}
-              >
-                <Plus size={15} strokeWidth={2.5} /> 新增{activeTab === 'food' ? '美食' : activeTab === 'spot' ? '景點' : activeTab === 'shopping' ? '購物' : '筆記'}
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={isReadOnly}
+              title={isReadOnly ? TRIP_READONLY_NOTICE : '新增'}
+              onClick={() => !isReadOnly && handleOpenAddForm(activeTab === 'all' ? 'food' : activeTab)}
+              className={`${currentTheme.primary} ${currentTheme.primaryHover} text-white px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 flex-shrink-0 disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100`}
+            >
+              <Plus size={15} strokeWidth={2.5} /> 新增{activeTab === 'food' ? '美食' : activeTab === 'spot' ? '景點' : activeTab === 'shopping' ? '購物' : '筆記'}
+            </button>
           </div>
+
+          {isReadOnly && (
+            <div className="mt-2.5 bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
+              <AlertCircle size={14} className="flex-shrink-0 text-[#9E6A03]" />
+              <span>{TRIP_READONLY_NOTICE}</span>
+            </div>
+          )}
 
           {/* Tag Chips Horizontal Scroll */}
           {availableTags.length > 1 && (
@@ -1046,14 +1070,15 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
                   ? '可以記錄網路上查到想吃的私房餐廳、必逛打卡點、地址超連結與備註！'
                   : '可以記錄美食、景點、購物清單，隨時隨地加入行程中！'}
               </p>
-              {!isReadOnly && (
-                <button
-                  onClick={() => handleOpenAddForm(activeTab === 'all' ? 'food' : activeTab)}
-                  className={`inline-flex items-center gap-1.5 ${currentTheme.primary} ${currentTheme.primaryHover} text-white px-4 py-2 rounded-xl text-xs font-bold shadow-sm transition-all`}
-                >
-                  <Plus size={16} /> 立即新增第一筆{currentTheme.itemType}
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={isReadOnly}
+                title={isReadOnly ? TRIP_READONLY_NOTICE : '立即新增'}
+                onClick={() => !isReadOnly && handleOpenAddForm(activeTab === 'all' ? 'food' : activeTab)}
+                className={`inline-flex items-center gap-1.5 ${currentTheme.primary} ${currentTheme.primaryHover} text-white px-4 py-2 rounded-xl text-xs font-bold shadow-sm transition-all disabled:opacity-45 disabled:cursor-not-allowed`}
+              >
+                <Plus size={16} /> 立即新增第一筆{currentTheme.itemType}
+              </button>
             </div>
           ) : (
             <>
@@ -1066,7 +1091,7 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
                   isSpot={item.category === 'spot'}
                   isShopping={item.category === 'shopping'}
                   isCopied={copiedId === item.id}
-                  canAddToSchedule={!!onAddToSchedule && !isReadOnly}
+                  canAddToSchedule={!!onAddToSchedule}
                   isReadOnly={isReadOnly}
                   onToggleVisited={handleToggleVisited}
                   onAddToSchedule={handleAddToScheduleClick}

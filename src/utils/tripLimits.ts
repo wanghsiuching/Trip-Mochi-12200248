@@ -79,10 +79,6 @@ export function computeDefaultTripLimits(
   };
 }
 
-export function isLegacyTrip(tripData: { ownerUid?: unknown } | null | undefined): boolean {
-  if (!tripData || typeof tripData !== 'object') return false;
-  return typeof tripData.ownerUid !== 'string' || tripData.ownerUid.trim().length === 0;
-}
 
 export function isTripExpired(limits: TripLimits | null | undefined, nowMs: number = Date.now()): boolean {
   if (!limits || !limits.expiresAt) return false;
@@ -90,6 +86,8 @@ export function isTripExpired(limits: TripLimits | null | undefined, nowMs: numb
   if (expMs === null) return false;
   return nowMs >= expMs;
 }
+
+export const TRIP_READONLY_NOTICE = '此行程已到期／已鎖定，僅可檢視與匯出';
 
 export function isTripReadOnly(
   tripData: { limits?: TripLimits | null } | null | undefined,
@@ -130,7 +128,6 @@ export function extractTripMeta(data: Record<string, unknown> | null | undefined
     memberCount,
     dayCount,
     limits,
-    claimedFromLegacy: Boolean(data.claimedFromLegacy),
   };
 }
 
@@ -301,6 +298,9 @@ export function formatTripErrorMessage(err: unknown, fallback = '操作失敗，
   }
   if (code === 'unavailable' || code === 'deadline-exceeded') {
     return '網路連線不穩定或服務暫時無法使用，請稍後再試';
+  }
+  if (lower.includes('firebase') || lower.includes('firestore')) {
+    return fallback;
   }
   return msg || fallback;
 }

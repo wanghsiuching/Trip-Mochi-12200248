@@ -9,8 +9,10 @@ import { Avatar } from '../../src/avatar/Avatar';
 import { Lightbox } from '../Lightbox';
 import { TransportCard } from '../transport/TransportCard';
 import { scheduleItemToTransport } from '../transport/adapters';
-import { getExchangeRate } from '../../utils/currency';
-import { resolveStayDetails, resolveTransitDetails } from '../../src/utils/splitCost';
+import { getExchangeRate, formatMissingRateWarning } from '../../utils/currency';
+import { resolveStayDetails, resolveTransitDetails, formatTicketAmount } from '../../src/utils/splitCost';
+import { DELETED_MEMBER_LABEL, resolveParticipantIds } from '../../src/utils/participants';
+import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
 
 export const ScheduleDetailModal = ({
     isOpen, onClose, item, onEdit, onDelete, currencies, members, isReadOnly = false
@@ -63,12 +65,13 @@ export const ScheduleDetailModal = ({
                         </div>
                     </div>
                     <div className="flex items-center gap-1.5 flex-shrink-0">
-                        {onDelete && !isReadOnly && (
+                        {onDelete && (
                             <button 
                                 type="button" 
-                                onClick={() => onDelete(item)} 
-                                className="p-2 bg-red-50 hover:bg-red-100 text-red-500 rounded-full border border-red-200 shadow-xs transition-colors"
-                                title="刪除此項目"
+                                disabled={isReadOnly}
+                                onClick={() => !isReadOnly && onDelete(item)} 
+                                className="p-2 bg-red-50 hover:bg-red-100 text-red-500 rounded-full border border-red-200 shadow-xs transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+                                title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除此項目'}
                             >
                                 <Trash2 size={16} />
                             </button>
@@ -201,6 +204,7 @@ export const ScheduleDetailModal = ({
                         const baseFeePct = Number(item.carRental.serviceFeePercentage) || 0;
                         const baseWithFee = baseRental + (item.carRental.hasServiceFee ? (baseRental * baseFeePct / 100) : 0);
                         let extrasTotal = 0;
+                        let missingConversionCurrency: string | null = null;
                         item.carRental.expenses?.forEach(exp => {
                             const amt = Number(exp.amount) || 0;
                             const feePct = Number(exp.serviceFeePercentage) || 0;
@@ -210,15 +214,23 @@ export const ScheduleDetailModal = ({
                                 extrasTotal += expWithFee;
                             } else {
                                 const expRate = getExchangeRate(expCurrency, currencies);
-                                extrasTotal += (expWithFee * expRate) / (rentalRate || 1);
+                                if (expRate !== null && rentalRate !== null) {
+                                    extrasTotal += (expWithFee * expRate) / rentalRate;
+                                } else if (expWithFee > 0) {
+                                    missingConversionCurrency = expRate === null ? expCurrency : rentalCurrency;
+                                }
                             }
                         });
                         const perPersonTotal = baseWithFee + extrasTotal;
-                        const participantCount = (item.carRental.participants && item.carRental.participants.length > 0)
-                            ? item.carRental.participants.length
+                        const resolvedRentalParticipants = (item.carRental.participants && item.carRental.participants.length > 0)
+                            ? resolveParticipantIds(item.carRental.participants, members)
+                            : null;
+                        const participantCount = resolvedRentalParticipants
+                            ? (resolvedRentalParticipants.totalCount > 0 ? resolvedRentalParticipants.totalCount : 1)
                             : (members.length > 0 ? members.length : 1);
                         const grandTotal = perPersonTotal * participantCount;
-                        const hasAnyFee = Boolean(item.carRental.hasServiceFee && baseFeePct > 0) || Boolean(item.carRental.expenses?.some(e => e.hasServiceFee && Number(e.serviceFeePercentage) > 0));
+                        const hasAnyFee = Boolean(item.carRental.hasServiceFee && baseFeePct !== 0) || Boolean(item.carRental.expenses?.some(e => e.hasServiceFee && Number(e.serviceFeePercentage) !== 0));
+                        const missingWarningCode = missingConversionCurrency || (rentalRate === null && (perPersonTotal > 0 || grandTotal > 0) ? rentalCurrency : null);
                         return (
                             <div className="bg-blue-50/50 p-4 rounded-2xl border border-blue-100 space-y-3">
                                 <div className="flex justify-between items-center border-b border-blue-200 pb-2">
@@ -232,13 +244,13 @@ export const ScheduleDetailModal = ({
                                 {Number(item.carRental.estimatedFuelCost) > 0 && (
                                     <div className="bg-orange-50/80 px-3 py-2 rounded-xl border border-orange-100 flex items-center justify-between text-xs sm:text-sm">
                                         <span className="flex items-center gap-1.5 font-bold text-orange-700"><Fuel size={14} className="text-orange-500"/> 每人預估油資</span>
-                                        <span className="font-sans tabular-nums font-black text-orange-700 tracking-tight">{item.carRental.fuelCurrency} {Number(item.carRental.estimatedFuelCost).toLocaleString()}</span>
+                                        <span className="font-sans tabular-nums font-black text-orange-700 tracking-tight">{item.carRental.fuelCurrency} {formatTicketAmount(Number(item.carRental.estimatedFuelCost))}</span>
                                     </div>
                                 )}
                                 <div className="bg-white p-3 rounded-xl border border-blue-100 text-xs space-y-1.5">
                                     <div className="flex justify-between font-bold text-gray-500">
                                         <span>基本租金 (每人)</span>
-                                        <span className="font-sans tabular-nums font-black text-cocoa tracking-tight">{rentalCurrency} {Math.round(baseWithFee).toLocaleString()}</span>
+                                        <span className="font-sans tabular-nums font-black text-cocoa tracking-tight">{rentalCurrency} {formatTicketAmount(baseWithFee)}</span>
                                     </div>
                                     {item.carRental.expenses?.map((exp, idx) => {
                                         const expAmt = Number(exp.amount) || 0;
@@ -247,10 +259,15 @@ export const ScheduleDetailModal = ({
                                         return (
                                             <div key={idx} className="flex justify-between font-bold text-gray-500">
                                                 <span>• {exp.name} (每人)</span>
-                                                <span className="font-sans tabular-nums font-black text-cocoa tracking-tight">{exp.currency || rentalCurrency} {Math.round(expTotal).toLocaleString()}</span>
+                                                <span className="font-sans tabular-nums font-black text-cocoa tracking-tight">{exp.currency || rentalCurrency} {formatTicketAmount(expTotal)}</span>
                                             </div>
                                         );
                                     })}
+                                    {missingWarningCode && (
+                                        <div className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
+                                            {formatMissingRateWarning(missingWarningCode)}
+                                        </div>
+                                    )}
                                     {grandTotal > 0 && (
                                         <div className="flex justify-between items-center pt-1.5 border-t border-blue-100 text-sm font-black text-blue-600 gap-2">
                                             <div className="flex flex-col">
@@ -260,11 +277,11 @@ export const ScheduleDetailModal = ({
                                                 </span>
                                                 {participantCount > 1 && (
                                                     <span className="text-[11px] font-bold text-blue-500/85 font-sans tabular-nums tracking-tight">
-                                                        每人 {rentalCurrency} {Math.round(perPersonTotal).toLocaleString()} × {participantCount} 人
+                                                        每人 {rentalCurrency} {formatTicketAmount(perPersonTotal)} × {participantCount} 人
                                                     </span>
                                                 )}
                                             </div>
-                                            <span className="font-sans tabular-nums font-black tracking-tight whitespace-nowrap">{rentalCurrency} {Math.round(grandTotal).toLocaleString()}</span>
+                                            <span className="font-sans tabular-nums font-black tracking-tight whitespace-nowrap">{rentalCurrency} {formatTicketAmount(grandTotal)}</span>
                                         </div>
                                     )}
                                 </div>
@@ -282,11 +299,11 @@ export const ScheduleDetailModal = ({
                                 <div className="flex items-center gap-2 flex-wrap">
                                     <Ticket size={16} className="text-sage"/>
                                     <span className="text-xs font-bold text-cocoa">{item.type === 'food' ? '預計餐費' : '門票費用'}</span>
-                                    {item.spotDetails.hasServiceFee && feePct > 0 && (
+                                    {item.spotDetails.hasServiceFee && feePct !== 0 && (
                                         <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">含稅/手續費 {feePct}%</span>
                                     )}
                                 </div>
-                                <span className="text-sm font-black text-sage font-sans tabular-nums tracking-tight">{item.spotDetails.currency || 'TWD'} {Math.round(totalCost).toLocaleString()}</span>
+                                <span className="text-sm font-black text-sage font-sans tabular-nums tracking-tight">{item.spotDetails.currency || 'TWD'} {formatTicketAmount(totalCost)}</span>
                             </div>
                         );
                     })()}
@@ -300,65 +317,101 @@ export const ScheduleDetailModal = ({
                     )}
 
                     {/* Participants */}
-                    <div className="pt-2 border-t border-dashed border-gray-200">
-                        <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-wider mb-2 flex items-center gap-1"><Users size={10}/> 參與成員</h4>
-                        <div className="flex flex-wrap gap-2">
-                            {members.map(m => {
-                                const stayPartIds = item.type === 'stay' ? resolveStayDetails(item.stayDetails, members).participantIds : [];
-                                const transitPartIds = item.type === 'transport' && item.transitDetails
-                                    ? resolveTransitDetails(item.transitDetails, members).participantIds
-                                    : [];
-                                const isParticipant = 
-                                    item.type === 'flight' ? (item.flightDetails?.participants ? item.flightDetails.participants.includes(m.id) : true) :
-                                    item.type === 'stay' ? (item.stayDetails?.payers || item.stayDetails?.participants ? stayPartIds.includes(m.id) : true) :
-                                    item.type === 'transport' ? (
-                                        (item.transitDetails ? transitPartIds.includes(m.id) : false) ||
-                                        (item.carRental?.participants ? item.carRental.participants.includes(m.id) : (item.carRental?.hasRental ? true : false))
-                                    ) :
-                                    (item.type === 'spot' || item.type === 'food') ? (item.spotDetails?.participants ? item.spotDetails.participants.includes(m.id) : true) : true;
-                                
-                                if (!isParticipant) return null;
-
-                                return (
-                                    <div key={m.id} className="flex items-center gap-1.5 bg-white pl-1.5 pr-2.5 py-1 rounded-lg border border-beige-dark shadow-sm">
-                                        <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden">
-                                            <Avatar id={m.avatar} seed={m.name} size={24} />
-                                        </span>
-                                        <span className="text-[10px] font-bold text-gray-500">{m.name}</span>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
+                    {(() => {
+                        let participantIds: string[] = [];
+                        let missingEntries: string[] = [];
+                        if (item.type === 'flight') {
+                            if (item.flightDetails?.participants) {
+                                const resolved = resolveParticipantIds(item.flightDetails.participants, members);
+                                participantIds = resolved.participantIds;
+                                missingEntries = resolved.missingEntries;
+                            } else {
+                                participantIds = members.map(m => m.id);
+                            }
+                        } else if (item.type === 'stay') {
+                            if (item.stayDetails?.payers || item.stayDetails?.participants) {
+                                const resolved = resolveStayDetails(item.stayDetails, members);
+                                participantIds = resolved.participantIds;
+                                missingEntries = resolved.missingParticipantEntries;
+                            } else {
+                                participantIds = members.map(m => m.id);
+                            }
+                        } else if (item.type === 'transport') {
+                            if (item.transitDetails) {
+                                const resolved = resolveTransitDetails(item.transitDetails, members);
+                                participantIds = resolved.participantIds;
+                                missingEntries = resolved.missingParticipantEntries;
+                            } else if (item.carRental?.participants) {
+                                const resolved = resolveParticipantIds(item.carRental.participants, members);
+                                participantIds = resolved.participantIds;
+                                missingEntries = resolved.missingEntries;
+                            } else if (item.carRental?.hasRental) {
+                                participantIds = members.map(m => m.id);
+                            }
+                        } else if (item.type === 'spot' || item.type === 'food') {
+                            if (item.spotDetails?.participants) {
+                                const resolved = resolveParticipantIds(item.spotDetails.participants, members);
+                                participantIds = resolved.participantIds;
+                                missingEntries = resolved.missingEntries;
+                            } else {
+                                participantIds = members.map(m => m.id);
+                            }
+                        } else {
+                            participantIds = members.map(m => m.id);
+                        }
+                        const idSet = new Set(participantIds);
+                        return (
+                            <div className="pt-2 border-t border-dashed border-gray-200">
+                                <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-wider mb-2 flex items-center gap-1"><Users size={10}/> 參與成員</h4>
+                                <div className="flex flex-wrap gap-2">
+                                    {members.filter(m => idSet.has(m.id)).map(m => (
+                                        <div key={m.id} className="flex items-center gap-1.5 bg-white pl-1.5 pr-2.5 py-1 rounded-lg border border-beige-dark shadow-sm">
+                                            <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden">
+                                                <Avatar id={m.avatar} seed={m.name} size={24} />
+                                            </span>
+                                            <span className="text-[10px] font-bold text-gray-500">{m.name}</span>
+                                        </div>
+                                    ))}
+                                    {missingEntries.map((entry, idx) => (
+                                        <div key={`missing-${idx}`} className="flex items-center gap-1.5 bg-gray-100 pl-2 pr-2.5 py-1 rounded-lg border border-gray-200 shadow-sm">
+                                            <span className="text-[10px] font-bold text-gray-500">{DELETED_MEMBER_LABEL}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        );
+                    })()}
                 </div>
 
                 {/* Footer Action */}
-                <div className="mt-4 pt-4 border-t-2 border-beige-dark border-dashed flex-shrink-0 flex gap-2.5">
-                    {isReadOnly ? (
+                <div className="mt-4 pt-4 border-t-2 border-beige-dark border-dashed flex-shrink-0 space-y-2.5">
+                    {isReadOnly && (
+                        <div className="bg-[#FBF2F2] border border-[#E5B8B8] rounded-xl px-3 py-2 text-xs font-black text-[#8A2A2A] text-center">
+                            {TRIP_READONLY_NOTICE}
+                        </div>
+                    )}
+                    <div className="flex gap-2.5">
+                        {onDelete && (
+                            <button 
+                                type="button"
+                                disabled={isReadOnly}
+                                onClick={() => !isReadOnly && onDelete(item)} 
+                                className="px-4 py-3 rounded-2xl font-black bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-600 border-2 border-red-200 transition-all active:translate-y-1 shadow-sm flex items-center justify-center gap-1.5 text-sm flex-shrink-0 disabled:opacity-40 disabled:cursor-not-allowed disabled:active:translate-y-0"
+                                title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除此行程項目'}
+                            >
+                                <Trash2 size={16} strokeWidth={2.5} /> 刪除
+                            </button>
+                        )}
                         <button
                             type="button"
-                            onClick={onClose}
-                            className="flex-1 bg-white text-cocoa py-3 rounded-2xl font-black border-2 border-beige-dark hover:bg-gray-50 transition-all flex items-center justify-center gap-2 text-sm cursor-pointer"
+                            disabled={isReadOnly}
+                            onClick={() => !isReadOnly && onEdit()}
+                            title={isReadOnly ? TRIP_READONLY_NOTICE : undefined}
+                            className="flex-1 bg-sage text-white py-3 rounded-2xl font-black shadow-hard-sage active:translate-y-1 active:shadow-none transition-all border-2 border-sage-dark flex items-center justify-center gap-2 text-sm disabled:opacity-45 disabled:shadow-none disabled:cursor-not-allowed"
                         >
-                            <span>唯讀模式（關閉）</span>
+                            <Edit3 size={16} strokeWidth={2.5}/> 編輯項目
                         </button>
-                    ) : (
-                        <>
-                            {onDelete && (
-                                <button 
-                                    type="button"
-                                    onClick={() => onDelete(item)} 
-                                    className="px-4 py-3 rounded-2xl font-black bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-600 border-2 border-red-200 transition-all active:translate-y-1 shadow-sm flex items-center justify-center gap-1.5 text-sm flex-shrink-0"
-                                    title="刪除此行程項目"
-                                >
-                                    <Trash2 size={16} strokeWidth={2.5} /> 刪除
-                                </button>
-                            )}
-                            <button onClick={onEdit} className="flex-1 bg-sage text-white py-3 rounded-2xl font-black shadow-hard-sage active:translate-y-1 active:shadow-none transition-all border-2 border-sage-dark flex items-center justify-center gap-2 text-sm">
-                                <Edit3 size={16} strokeWidth={2.5}/> 編輯項目
-                            </button>
-                        </>
-                    )}
+                    </div>
                 </div>
             </div>
 

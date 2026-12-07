@@ -14,10 +14,24 @@ import { ToggleSwitch, DeleteItemConfirmModal } from './modals';
 import { DatePickerField, TimePickerField, DateTimePickerField } from './TimePickerComponents';
 import { AutoWrapInput } from './AutoWrapInput';
 import { Avatar } from '../src/avatar/Avatar';
-import { computeExpenseSplit, formatExpenseAmount, formatFeeAmount } from '../src/utils/expenseSplit';
+import { computeExpenseSplit, computeMemberExpenseSplit, formatExpenseAmount, formatFeeAmount } from '../src/utils/expenseSplit';
 import { ExpenseDistributionChart, detectExpenseCategory, ExpenseCategoryKey } from './ExpenseDistributionChart';
-import { uploadOrCompressImage, calculateImageBudget, balanceImagesForDocument } from '../utils/imageService';
+import { balanceImagesForDocument, processImageFilesWithCapacity } from '../utils/imageService';
 import { Lightbox } from './Lightbox';
+import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
+import {
+  getExchangeRate,
+  getAllowedCurrencyCodes,
+  isTwdCurrency,
+  formatMissingRateWarning,
+  formatMissingRatesSummary,
+} from '../utils/currency';
+import {
+  resolveParticipantIds,
+  resolveSingleMember,
+  parseStrictNumber,
+  DELETED_MEMBER_LABEL,
+} from '../src/utils/participants';
 
 interface ExpensesViewProps {
   expenses: Expense[];
@@ -45,22 +59,21 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   expenses, members, currencies, onAdd, onUpdate, onDelete, onShowToast, highlightId, tripId, onOpenLightbox,
   isReadOnly = false,
 }) => {
-  // Helper: Defined getExchangeRate helper inside the component
-  const getExchangeRate = (code: string): number => currencies.find(c => c.code === code)?.rate || 1;
+  const allowedCurrencyCodes = getAllowedCurrencyCodes(currencies);
 
   const [viewMode, setViewMode] = useState<'general' | 'fund'>('general');
   const [mobileTab, setMobileTab] = useState<'input' | 'list'>(highlightId || isReadOnly ? 'list' : 'input');
   
-  // General Form State
+  // General Form State (store canonical member IDs)
   const [form, setForm] = useState({ 
-      amount: '', title: '', currency: 'TWD', payer: members[0]?.name || '我', involvedMembers: [] as string[],
+      amount: '', title: '', currency: 'TWD', payer: members[0]?.id || '', involvedMembers: [] as string[],
       paymentMethod: '現金', location: '', 
       isCreditCard: false, hasServiceFee: false, serviceFeePercentage: '1.5',
       expenseType: 'dining' as ExpenseCategoryKey,
       date: new Date().toISOString().split('T')[0], time: new Date().toTimeString().slice(0, 5)
   });
 
-  // Public Fund Form State
+  // Public Fund Form State (store canonical member IDs)
   const [fundForm, setFundForm] = useState({
       type: 'expense' as 'deposit' | 'expense',
       amount: '', 
@@ -80,7 +93,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [editForm, setEditForm] = useState<any>(null);
 
-  const [settleConfirm, setSettleConfirm] = useState<{ exp: Expense, memberName: string, amount: number } | null>(null);
+  const [settleConfirm, setSettleConfirm] = useState<{ exp: Expense, memberId: string, memberName: string, amount: number | null, origAmount: number, currency: string } | null>(null);
   const [showFundInputModal, setShowFundInputModal] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<number | null>(null);
 
@@ -113,11 +126,14 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   }, [isReadOnly, mobileTab]);
 
   useEffect(() => {
-    // Default involved members to all for general expenses initially
-    if (form.involvedMembers.length === 0 && members.length > 0) {
-        setForm(prev => ({ ...prev, involvedMembers: members.map(m => m.name) }));
-    }
-  }, [members.length]);
+    if (members.length === 0) return;
+    setForm(prev => {
+      const nextPayer = prev.payer && members.some(m => m.id === prev.payer) ? prev.payer : members[0].id;
+      const nextInvolved = prev.involvedMembers.length === 0 ? members.map(m => m.id) : prev.involvedMembers;
+      if (nextPayer === prev.payer && nextInvolved === prev.involvedMembers) return prev;
+      return { ...prev, payer: nextPayer, involvedMembers: nextInvolved };
+    });
+  }, [members]);
 
   useEffect(() => {
     if (highlightId) {
@@ -140,7 +156,6 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   }, [highlightId, expenses]);
 
   // Helpers
-  /* Explicitly cast result to number to avoid TS errors in arithmetic operations */
   const calculateTotalWithFee = (amount: number, hasFee: boolean, feePct: number): number => {
       return computeExpenseSplit({
         amount,
@@ -152,12 +167,14 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       }).totalWithFee;
   };
 
-  /* Ensure return type is strictly number */
-  const calculateTWD = (amount: number, currency: string, hasFee: boolean = false, feePct: number = 0): number => {
+  /* Returns null when currency exchange rate is missing from Trip Settings */
+  const calculateTWD = (amount: number, currency: string, hasFee: boolean = false, feePct: number = 0): number | null => {
+      const rate = getExchangeRate(currency, currencies);
+      if (rate === null) return null;
       return computeExpenseSplit({
         amount,
         currency,
-        exchangeRate: getExchangeRate(currency),
+        exchangeRate: rate,
         hasServiceFee: hasFee,
         serviceFeePercentage: feePct,
         participantCount: 1,
@@ -168,17 +185,43 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   const generalExpenses = expenses.filter(e => !e.category || e.category === 'general');
   const fundExpenses = expenses.filter(e => e.category === 'public_fund');
 
-  // General Filter
+  // General Filter (supports both legacy name and canonical member id, no double counting)
   const filteredGeneralExpenses = filter === 'all' 
     ? generalExpenses 
-    : generalExpenses.filter(e => e.payer === filter || e.involvedMembers?.includes(filter));
+    : generalExpenses.filter(e => {
+        const resolvedPayer = resolveSingleMember(e.payer, members);
+        const resolvedInvolved = resolveParticipantIds(e.involvedMembers, members);
+        return resolvedPayer.id === filter || resolvedInvolved.participantIds.includes(filter);
+      });
 
-  const totalGeneralTWD = filteredGeneralExpenses.reduce((acc, curr) => 
-    acc + calculateTWD(curr.amount, curr.currency, curr.hasServiceFee || false, curr.serviceFeePercentage || 0), 0);
+  let missingGeneralRateCount = 0;
+  const totalGeneralTWD = filteredGeneralExpenses.reduce((acc, curr) => {
+    const twd = calculateTWD(Number(curr.amount) || 0, curr.currency, curr.hasServiceFee || false, Number(curr.serviceFeePercentage) || 0);
+    if (twd === null) {
+      missingGeneralRateCount += 1;
+      return acc;
+    }
+    return acc + twd;
+  }, 0);
 
-  // Fund Calculations (TWD Total Balance)
-  const totalDepositTWD = fundExpenses.filter(e => e.fundType === 'deposit').reduce((acc, curr) => acc + calculateTWD(curr.amount, curr.currency), 0);
-  const totalFundExpenseTWD = fundExpenses.filter(e => e.fundType === 'expense').reduce((acc, curr) => acc + calculateTWD(curr.amount, curr.currency), 0);
+  // Fund Calculations (TWD Total Balance, excluding missing FX records)
+  let missingFundRateCount = 0;
+  const totalDepositTWD = fundExpenses.filter(e => e.fundType === 'deposit').reduce((acc, curr) => {
+    const twd = calculateTWD(Number(curr.amount) || 0, curr.currency);
+    if (twd === null) {
+      missingFundRateCount += 1;
+      return acc;
+    }
+    return acc + twd;
+  }, 0);
+  const totalFundExpenseTWD = fundExpenses.filter(e => e.fundType === 'expense').reduce((acc, curr) => {
+    const twd = calculateTWD(Number(curr.amount) || 0, curr.currency);
+    if (twd === null) {
+      missingFundRateCount += 1;
+      return acc;
+    }
+    return acc + twd;
+  }, 0);
   const fundBalanceTWD = totalDepositTWD - totalFundExpenseTWD;
 
   // Currency-wise Balance for Fund
@@ -198,16 +241,16 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     setIsUploadingImage(true);
     setUploadProgressText(`1/${files.length}`);
     try {
-      const budget = calculateImageBudget(formImages.length + files.length);
-      const uploaded: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        setUploadProgressText(`${i + 1}/${files.length}`);
-        const urlOrBase64 = await uploadOrCompressImage(files[i], tripId, budget);
-        if (urlOrBase64) uploaded.push(urlOrBase64);
-      }
-      if (uploaded.length > 0) {
-        const balanced = await balanceImagesForDocument([...formImages, ...uploaded]);
-        setFormImages(balanced);
+      const result = await processImageFilesWithCapacity(formImages, files, {
+        tripId,
+        onProgress: (current, total) => setUploadProgressText(`${current}/${total}`),
+      });
+      setFormImages(result.images);
+      if (result.notice) {
+        onShowToast(
+          result.notice,
+          result.limitReached || result.notice.includes('無法讀取') ? 'error' : 'success'
+        );
       }
     } catch (err) {
       console.error('圖片上傳失敗', err);
@@ -226,16 +269,16 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     setIsUploadingEditImage(true);
     setEditUploadProgressText(`1/${files.length}`);
     try {
-      const budget = calculateImageBudget(currentImgs.length + files.length);
-      const uploaded: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        setEditUploadProgressText(`${i + 1}/${files.length}`);
-        const urlOrBase64 = await uploadOrCompressImage(files[i], tripId, budget);
-        if (urlOrBase64) uploaded.push(urlOrBase64);
-      }
-      if (uploaded.length > 0) {
-        const balanced = await balanceImagesForDocument([...currentImgs, ...uploaded]);
-        setEditForm((prev: any) => prev ? { ...prev, images: balanced } : prev);
+      const result = await processImageFilesWithCapacity(currentImgs, files, {
+        tripId,
+        onProgress: (current, total) => setEditUploadProgressText(`${current}/${total}`),
+      });
+      setEditForm((prev: any) => prev ? { ...prev, images: result.images } : prev);
+      if (result.notice) {
+        onShowToast(
+          result.notice,
+          result.limitReached || result.notice.includes('無法讀取') ? 'error' : 'success'
+        );
       }
     } catch (err) {
       console.error('圖片上傳失敗', err);
@@ -250,21 +293,46 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   // Handlers
   const handleAddGeneral = async () => {
     if (isReadOnly) return;
-    if (!form.amount || !form.title) {
+    if (!form.title.trim()) {
         onShowToast("請填寫金額與項目", "error");
         return;
     }
+    const parsedAmount = parseStrictNumber(form.amount);
+    if (!parsedAmount.ok) {
+        onShowToast("請輸入有效的金額", "error");
+        return;
+    }
+    let feePct = 0;
+    if (form.hasServiceFee) {
+      const parsedFee = parseStrictNumber(form.serviceFeePercentage);
+      if (!parsedFee.ok) {
+        onShowToast("請輸入有效的手續費百分比", "error");
+        return;
+      }
+      feePct = parsedFee.value;
+    }
+    const resolvedInvolved = resolveParticipantIds(form.involvedMembers, members);
+    if (resolvedInvolved.participantIds.length === 0) {
+      onShowToast("請至少選一位分攤的人", "error");
+      return;
+    }
+    const resolvedPayer = resolveSingleMember(form.payer, members);
+    const payerId = (!resolvedPayer.isMissing && resolvedPayer.id) ? resolvedPayer.id : (members[0]?.id || form.payer);
+
     const finalImages = formImages.length > 0 ? await balanceImagesForDocument(formImages) : [];
     onAdd({
         category: 'general',
         expenseType: form.expenseType,
-        amount: Number(form.amount), title: form.title, currency: form.currency, payer: form.payer,
-        involvedMembers: form.involvedMembers.length > 0 ? form.involvedMembers : [form.payer], 
-        settledMembers: [form.payer], 
-        paymentMethod: form.isCreditCard ? '信用卡' : '現金', 
+        amount: parsedAmount.value,
+        title: form.title.trim(),
+        currency: form.currency,
+        payer: payerId,
+        involvedMembers: resolvedInvolved.participantIds,
+        settledMembers: payerId ? [payerId] : [],
+        paymentMethod: form.isCreditCard ? '信用卡' : '現金',
         isCreditCard: form.isCreditCard,
         hasServiceFee: form.hasServiceFee,
-        serviceFeePercentage: form.hasServiceFee ? Number(form.serviceFeePercentage) : 0,
+        serviceFeePercentage: form.hasServiceFee ? feePct : 0,
         location: form.location,
         image: finalImages[0] || null, images: finalImages, date: form.date, time: form.time, comments: []
     });
@@ -276,38 +344,52 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
   const handleAddFund = () => {
       if (isReadOnly) return;
-      if (!fundForm.amount || !fundForm.title) {
+      if (!fundForm.title.trim()) {
           onShowToast("請填寫金額與項目", "error");
+          return;
+      }
+      const parsedAmount = parseStrictNumber(fundForm.amount);
+      if (!parsedAmount.ok) {
+          onShowToast("請輸入有效的金額", "error");
           return;
       }
 
       if (fundForm.type === 'deposit') {
-          const payers = fundForm.payers.length > 0 ? fundForm.payers : [members[0].name];
-          payers.forEach(payer => {
+          const resolvedPayers = resolveParticipantIds(fundForm.payers, members);
+          if (resolvedPayers.participantIds.length === 0) {
+              onShowToast("請至少選一位繳款人", "error");
+              return;
+          }
+          resolvedPayers.participantIds.forEach(payerId => {
               onAdd({
                   category: 'public_fund',
                   fundType: 'deposit',
-                  amount: Number(fundForm.amount),
-                  title: fundForm.title,
+                  amount: parsedAmount.value,
+                  title: fundForm.title.trim(),
                   currency: fundForm.currency,
-                  payer: payer,
+                  payer: payerId,
                   involvedMembers: [], 
                   paymentMethod: '現金',
                   location: '',
                   image: null, images: [], date: fundForm.date, time: fundForm.time, comments: []
               });
           });
-          onShowToast(`已新增 ${payers.length} 筆入金紀錄`, "success");
+          onShowToast(`已新增 ${resolvedPayers.participantIds.length} 筆入金紀錄`, "success");
       } else {
+          const resolvedInvolved = resolveParticipantIds(fundForm.involvedMembers, members);
+          if (resolvedInvolved.participantIds.length === 0) {
+              onShowToast("請至少選一位分攤的人", "error");
+              return;
+          }
           onAdd({
               category: 'public_fund',
               fundType: 'expense',
               expenseType: fundForm.expenseType,
-              amount: Number(fundForm.amount),
-              title: fundForm.title,
+              amount: parsedAmount.value,
+              title: fundForm.title.trim(),
               currency: fundForm.currency,
               payer: '公費',
-              involvedMembers: fundForm.involvedMembers.length > 0 ? fundForm.involvedMembers : members.map(m => m.name),
+              involvedMembers: resolvedInvolved.participantIds,
               paymentMethod: '現金',
               location: '',
               image: null, images: [], date: fundForm.date, time: fundForm.time, comments: []
@@ -322,14 +404,22 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   const handleEditClick = (exp: Expense) => {
       if (isReadOnly) return;
       const existingImages = exp.images && exp.images.length > 0 ? exp.images : (exp.image ? [exp.image] : []);
+      const resolvedPayer = resolveSingleMember(exp.payer, members);
+      const resolvedInvolved = resolveParticipantIds(exp.involvedMembers, members);
       setEditingExpense(exp);
       setEditForm({
-          amount: exp.amount, title: exp.title, currency: exp.currency, payer: exp.payer,
-          involvedMembers: exp.involvedMembers || [],
+          amount: String(exp.amount ?? ''),
+          title: exp.title,
+          currency: exp.currency,
+          payer: resolvedPayer.isPublicFund ? '公費' : (resolvedPayer.id || exp.payer),
+          involvedMembers: [...resolvedInvolved.participantIds, ...resolvedInvolved.missingEntries],
           paymentMethod: exp.paymentMethod,
           isCreditCard: exp.isCreditCard,
-          hasServiceFee: exp.hasServiceFee,
-          serviceFeePercentage: exp.serviceFeePercentage,
+          hasServiceFee: Boolean(exp.hasServiceFee),
+          serviceFeePercentage:
+            exp.serviceFeePercentage !== undefined && exp.serviceFeePercentage !== null
+              ? String(exp.serviceFeePercentage)
+              : '1.5',
           expenseType: exp.expenseType || detectExpenseCategory(exp),
           date: exp.date, time: exp.time,
           fundType: exp.fundType,
@@ -340,21 +430,69 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   };
 
   const handleSaveEdit = async () => {
+      if (isReadOnly) return;
       if (!editingExpense || !editForm) return;
+
+      const parsedAmount = parseStrictNumber(editForm.amount);
+      if (!parsedAmount.ok) {
+          onShowToast("請輸入有效的金額", "error");
+          return;
+      }
+
+      if (editForm.fundType !== 'deposit' && !String(editForm.title || '').trim()) {
+          onShowToast("請填寫項目名稱", "error");
+          return;
+      }
+
+      let feePct = 0;
+      if (!editForm.fundType && editForm.hasServiceFee) {
+          const parsedFee = parseStrictNumber(editForm.serviceFeePercentage);
+          if (!parsedFee.ok) {
+              onShowToast("請輸入有效的手續費百分比", "error");
+              return;
+          }
+          feePct = parsedFee.value;
+      }
+
+      let nextInvolvedMembers: string[] = [];
+      if (!editForm.fundType || editForm.fundType === 'expense') {
+          const resolvedInvolved = resolveParticipantIds(editForm.involvedMembers, members);
+          nextInvolvedMembers = [...resolvedInvolved.participantIds, ...resolvedInvolved.missingEntries];
+          if (nextInvolvedMembers.length === 0) {
+              onShowToast("請至少選一位分攤的人", "error");
+              return;
+          }
+      }
+
+      const resolvedPayer = resolveSingleMember(editForm.payer, members);
+      const nextPayer = resolvedPayer.isPublicFund
+          ? '公費'
+          : (resolvedPayer.id || editForm.payer);
+
+      const resolvedSettled = resolveParticipantIds(editingExpense.settledMembers, members);
+      const nextSettled = Array.from(
+        new Set([
+          ...resolvedSettled.participantIds,
+          ...resolvedSettled.missingEntries,
+          ...(!editForm.fundType && nextPayer ? [nextPayer] : []),
+        ])
+      );
+
       const finalImages = !editForm.fundType
           ? (editForm.images && editForm.images.length > 0 ? await balanceImagesForDocument(editForm.images) : [])
           : (editingExpense.images || []);
       onUpdate({
           ...editingExpense,
-          amount: Number(editForm.amount),
-          title: editForm.title,
+          amount: parsedAmount.value,
+          title: String(editForm.title || '').trim(),
           currency: editForm.currency,
-          payer: editForm.payer,
-          involvedMembers: editForm.involvedMembers,
+          payer: nextPayer,
+          involvedMembers: nextInvolvedMembers,
+          settledMembers: !editForm.fundType ? nextSettled : editingExpense.settledMembers,
           paymentMethod: editForm.isCreditCard ? '信用卡' : '現金',
           isCreditCard: editForm.isCreditCard,
           hasServiceFee: editForm.hasServiceFee,
-          serviceFeePercentage: editForm.hasServiceFee ? Number(editForm.serviceFeePercentage) : 0,
+          serviceFeePercentage: editForm.hasServiceFee ? feePct : 0,
           expenseType: editForm.expenseType,
           date: editForm.date,
           time: editForm.time,
@@ -380,50 +518,77 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     }
   };
 
-  const performToggle = (exp: Expense, memberName: string) => {
+  const performToggle = (exp: Expense, targetMemberId: string, targetDisplayName?: string) => {
       if (isReadOnly) return;
+      const targetMember = members.find(m => m.id === targetMemberId || m.name === targetMemberId);
+      const canonicalId = targetMember?.id || targetMemberId;
+      const displayName = targetDisplayName || targetMember?.name || targetMemberId;
+
       if (settleConfirm) {
-          const updatedSettled = [...(exp.settledMembers || []), memberName];
+          const resolvedSettled = resolveParticipantIds(exp.settledMembers, members);
+          const updatedSettled = Array.from(
+            new Set([...resolvedSettled.participantIds, ...resolvedSettled.missingEntries, canonicalId])
+          );
           onUpdate({ ...exp, settledMembers: updatedSettled });
           setSettleConfirm(null);
           onShowToast("已標記為已繳款", "success");
       } else {
-          const isSettled = exp.settledMembers?.includes(memberName);
+          const resolvedPayer = resolveSingleMember(exp.payer, members);
+          if (resolvedPayer.id === canonicalId) return;
+
+          const resolvedSettled = resolveParticipantIds(exp.settledMembers, members);
+          const isSettled = resolvedSettled.participantIds.includes(canonicalId) || resolvedSettled.missingEntries.includes(canonicalId);
           if (isSettled) {
-              if (exp.payer === memberName) return;
-              if (window.confirm(`確定要將 ${memberName} 標記為未繳款嗎？`)) {
-                  const updatedSettled = exp.settledMembers?.filter(m => m !== memberName);
+              if (window.confirm(`確定要將 ${displayName} 標記為未繳款嗎？`)) {
+                  const updatedSettled = [
+                    ...resolvedSettled.participantIds.filter(id => id !== canonicalId),
+                    ...resolvedSettled.missingEntries.filter(entry => entry !== canonicalId),
+                  ];
                   onUpdate({ ...exp, settledMembers: updatedSettled });
               }
           } else {
-              const totalAmount = calculateTWD(exp.amount, exp.currency, exp.hasServiceFee || false, exp.serviceFeePercentage || 0);
-              const perPerson = totalAmount / (exp.involvedMembers?.length || 1);
-              setSettleConfirm({ exp, memberName, amount: Math.round(perPerson) });
+              const split = computeMemberExpenseSplit({
+                amount: Number(exp.amount) || 0,
+                currency: exp.currency || 'TWD',
+                currencies,
+                hasServiceFee: Boolean(exp.hasServiceFee),
+                serviceFeePercentage: Number(exp.serviceFeePercentage) || 0,
+                participants: exp.involvedMembers || [],
+                members,
+              });
+              setSettleConfirm({
+                exp,
+                memberId: canonicalId,
+                memberName: displayName,
+                amount: split.missingRate ? null : split.perPersonTWD,
+                origAmount: split.perPersonOrig,
+                currency: exp.currency || 'TWD',
+              });
           }
       }
   };
 
-  const toggleGeneralInvolved = (name: string) => {
+  const toggleGeneralInvolved = (memberId: string) => {
       setForm(prev => {
           const current = prev.involvedMembers;
-          if (current.includes(name)) return { ...prev, involvedMembers: current.filter(m => m !== name) };
-          return { ...prev, involvedMembers: [...current, name] };
+          if (current.includes(memberId)) return { ...prev, involvedMembers: current.filter(m => m !== memberId) };
+          return { ...prev, involvedMembers: [...current, memberId] };
       });
   };
 
-  const toggleFundPayer = (name: string) => {
+  const toggleFundPayer = (memberId: string) => {
       setFundForm(prev => {
           const current = prev.payers;
-          if (current.includes(name)) return { ...prev, payers: current.filter(m => m !== name) };
-          return { ...prev, payers: [...current, name] };
+          if (current.includes(memberId)) return { ...prev, payers: current.filter(m => m !== memberId) };
+          return { ...prev, payers: [...current, memberId] };
       });
   };
 
-  const toggleFundInvolved = (name: string) => {
+  const toggleFundInvolved = (memberId: string) => {
       setFundForm(prev => {
           const current = prev.involvedMembers;
-          if (current.includes(name)) return { ...prev, involvedMembers: current.filter(m => m !== name) };
-          return { ...prev, involvedMembers: [...current, name] };
+          if (current.includes(memberId)) return { ...prev, involvedMembers: current.filter(m => m !== memberId) };
+          return { ...prev, involvedMembers: [...current, memberId] };
       });
   };
 
@@ -448,30 +613,57 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
   const MemberStats = () => {
       if (filter === 'all') return null;
+      const filterMember = members.find(m => m.id === filter || m.name === filter);
+      const filterId = filterMember?.id || filter;
+      const filterDisplayName = filterMember?.name || filter;
       
       let paidUpfrontTWD = 0;
       let myOwnShareTWD = 0;
       let waitingFromOthers = 0;
       let pendingToOthers = 0;
+      let missingStatsCount = 0;
 
       generalExpenses.forEach(exp => {
-        const expTWD = calculateTWD(exp.amount, exp.currency, exp.hasServiceFee || false, exp.serviceFeePercentage || 0);
-        const involved = exp.involvedMembers || [];
-        const splitCount = involved.length || 1;
-        const perPersonShare = expTWD / splitCount;
+        const split = computeMemberExpenseSplit({
+          amount: Number(exp.amount) || 0,
+          currency: exp.currency || 'TWD',
+          currencies,
+          hasServiceFee: Boolean(exp.hasServiceFee),
+          serviceFeePercentage: Number(exp.serviceFeePercentage) || 0,
+          participants: exp.involvedMembers || [],
+          members,
+        });
+        if (split.missingRate) {
+          const resolvedPayer = resolveSingleMember(exp.payer, members);
+          if (resolvedPayer.id === filterId || split.participantIds.includes(filterId)) {
+            missingStatsCount += 1;
+          }
+          return;
+        }
 
-        if (exp.payer === filter) {
+        const expTWD = split.totalTWD;
+        const splitCount = split.participantCount;
+        const perPersonShare = splitCount > 0 ? expTWD / splitCount : 0;
+
+        const resolvedPayer = resolveSingleMember(exp.payer, members);
+        const resolvedSettled = resolveParticipantIds(exp.settledMembers, members);
+
+        if (resolvedPayer.id === filterId) {
             paidUpfrontTWD += expTWD;
-            involved.forEach(m => {
-                if (m === filter) myOwnShareTWD += perPersonShare;
+            split.participantIds.forEach(mId => {
+                if (mId === filterId) myOwnShareTWD += perPersonShare;
                 else {
-                    const isSettled = exp.settledMembers?.includes(m);
+                    const isSettled = resolvedSettled.participantIds.includes(mId);
                     if (!isSettled) waitingFromOthers += perPersonShare;
                 }
             });
-        } else if (involved.includes(filter)) {
+            split.missingEntries.forEach(entry => {
+                const isSettled = resolvedSettled.missingEntries.includes(entry);
+                if (!isSettled) waitingFromOthers += perPersonShare;
+            });
+        } else if (split.participantIds.includes(filterId)) {
             myOwnShareTWD += perPersonShare;
-            const isSettled = exp.settledMembers?.includes(filter);
+            const isSettled = resolvedSettled.participantIds.includes(filterId);
             if (!isSettled) pendingToOthers += perPersonShare;
         }
       });
@@ -481,16 +673,17 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             <div className="absolute top-0 right-0 p-4 opacity-5"><HelpCircle size={80}/></div>
             <div className="flex justify-between items-center mb-6">
                 <div className="flex items-center gap-3">
-                    {(() => {
-                      const filterMember = members.find(m => m.name === filter);
-                      return (
-                        <div aria-hidden="true" className="bg-beige p-1.5 rounded-2xl border border-beige-dark flex items-center justify-center">
-                          <Avatar id={filterMember?.avatar} seed={filter} size={40} />
-                        </div>
-                      );
-                    })()}
+                    <div aria-hidden="true" className="bg-beige p-1.5 rounded-2xl border border-beige-dark flex items-center justify-center">
+                      <Avatar id={filterMember?.avatar} seed={filterDisplayName} size={40} />
+                    </div>
                     <div>
-                        <h4 className="font-black text-cocoa text-xl">{filter} 的分帳結報</h4>
+                        <h4 className="font-black text-cocoa text-xl">{filterDisplayName} 的分帳結報</h4>
+                        {missingStatsCount > 0 && (
+                          <p className="text-xs font-bold text-amber-700 mt-0.5 flex items-center gap-1">
+                            <AlertCircle size={12} className="flex-shrink-0" />
+                            <span>{formatMissingRatesSummary(missingStatsCount)}</span>
+                          </p>
+                        )}
                     </div>
                 </div>
             </div>
@@ -513,17 +706,22 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     currency: string,
     hasServiceFee: boolean,
     rawFeePct: number | string,
-    participantCount: number
+    participantsInput: string[]
   ) => {
-    const amountNum = Number(rawAmount) || 0;
-    const hasAmountInput = String(rawAmount ?? '').trim() !== '' && amountNum > 0;
-    const split = computeExpenseSplit({
+    const parsedAmt = parseStrictNumber(rawAmount);
+    const amountNum = parsedAmt.ok ? parsedAmt.value : 0;
+    const hasAmountInput = parsedAmt.ok && amountNum > 0;
+    const parsedFee = parseStrictNumber(rawFeePct);
+    const feePctNum = parsedFee.ok ? parsedFee.value : 0;
+    const targetCurrency = currency || 'TWD';
+    const split = computeMemberExpenseSplit({
       amount: amountNum,
-      currency: currency || 'TWD',
-      exchangeRate: getExchangeRate(currency || 'TWD'),
+      currency: targetCurrency,
+      currencies,
       hasServiceFee,
-      serviceFeePercentage: Number(rawFeePct) || 0,
-      participantCount,
+      serviceFeePercentage: feePctNum,
+      participants: participantsInput,
+      members,
     });
 
     return (
@@ -534,15 +732,15 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
         <div className="flex justify-between items-center text-xs font-bold text-white/85">
           <span>總價</span>
           <span className="font-sans tabular-nums font-black text-white">
-            {hasAmountInput ? `${currency} ${formatExpenseAmount(split.baseAmount, 6)}` : '—'}
+            {hasAmountInput ? `${targetCurrency} ${formatExpenseAmount(split.baseAmount, 6)}` : '—'}
           </span>
         </div>
 
         {split.feeEnabled && (
           <div className="flex justify-between items-center text-xs font-bold text-white/85">
-            <span>＋ 手續費 {split.feePercentage}%</span>
+            <span>{split.feePercentage >= 0 ? `＋ 手續費 ${split.feePercentage}%` : `折扣／手續費 ${split.feePercentage}%`}</span>
             <span className="font-sans tabular-nums font-black text-white">
-              {hasAmountInput ? `${currency} ${formatFeeAmount(split.feeAmount)}` : '—'}
+              {hasAmountInput ? `${targetCurrency} ${formatFeeAmount(split.feeAmount)}` : '—'}
             </span>
           </div>
         )}
@@ -552,8 +750,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
           <span className="font-sans tabular-nums font-black text-white">
             {hasAmountInput ? (
               <>
-                {currency} {formatExpenseAmount(split.totalWithFee)}
-                {currency !== 'TWD' && (
+                {targetCurrency} {formatExpenseAmount(split.totalWithFee, 6)}
+                {!isTwdCurrency(targetCurrency) && !split.missingRate && (
                   <span className="text-emerald-100/80 font-bold ml-1.5">
                     (≈ NT$ {Math.round(split.totalTWD).toLocaleString('en-US')})
                   </span>
@@ -564,6 +762,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             )}
           </span>
         </div>
+
+        {split.missingRate && !isTwdCurrency(targetCurrency) && (
+          <div className="text-[11px] font-bold text-amber-200 bg-amber-900/40 border border-amber-400/40 rounded-lg px-2.5 py-1 flex items-center gap-1.5">
+            <AlertCircle size={12} className="flex-shrink-0" />
+            <span>{formatMissingRateWarning(targetCurrency)}</span>
+          </div>
+        )}
 
         <div className="flex justify-between items-center text-xs font-bold text-white/85">
           <span>÷ 人數</span>
@@ -576,22 +781,24 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
           <div className="flex justify-between items-baseline gap-2">
             <span className="text-sm font-black text-white">每人應付</span>
             <span className="text-2xl font-black text-white font-sans tabular-nums tracking-tight">
-              {hasAmountInput && split.perPersonOrig !== null
-                ? currency === 'TWD'
-                  ? `NT$ ${(split.perPersonTWD ?? 0).toLocaleString('en-US')}`
-                  : `${currency} ${formatExpenseAmount(split.perPersonOrig)}`
+              {hasAmountInput && split.participantCount > 0
+                ? isTwdCurrency(targetCurrency)
+                  ? `NT$ ${Math.round(split.perPersonTWD).toLocaleString('en-US')}`
+                  : `${targetCurrency} ${formatExpenseAmount(split.perPersonOrig)}`
                 : '—'}
             </span>
           </div>
           <p className="text-[11px] font-bold text-emerald-100/90 mt-1 text-right font-sans tabular-nums">
-            {hasAmountInput && split.perPersonOrig !== null
-              ? currency !== 'TWD'
-                ? `≈ NT$ ${(split.perPersonTWD ?? 0).toLocaleString('en-US')} · ${split.feeEnabled ? '已含手續費' : '未加計手續費'}`
+            {hasAmountInput && split.participantCount > 0
+              ? !isTwdCurrency(targetCurrency)
+                ? split.missingRate
+                  ? `${formatMissingRateWarning(targetCurrency)} · ${split.feeEnabled ? '已含手續費' : '未加計手續費'}`
+                  : `≈ NT$ ${Math.round(split.perPersonTWD).toLocaleString('en-US')} · ${split.feeEnabled ? '已含手續費' : '未加計手續費'}`
                 : split.feeEnabled
                   ? '已含手續費'
                   : '未加計手續費'
               : split.participantCount === 0 && hasAmountInput
-                ? '請至少選 1 人'
+                ? '請至少選一位分攤的人'
                 : '輸入金額後自動計算'}
           </p>
         </div>
@@ -609,10 +816,18 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             </div>
             
             {/* Tab Switcher */}
-            {viewMode === 'general' && !isReadOnly && (
+            {viewMode === 'general' && (
                 <div className="flex gap-2">
-                    <button onClick={() => setMobileTab('input')} className={`flex-1 py-2.5 rounded-xl text-xs font-black transition-all border-2 ${mobileTab === 'input' ? 'bg-sage border-sage text-white shadow-sm' : 'bg-white border-beige-dark text-gray-400 hover:bg-gray-50'}`}>新增支出</button>
-                    <button onClick={() => setMobileTab('list')} className={`flex-1 py-2.5 rounded-xl text-xs font-black transition-all border-2 ${mobileTab === 'list' ? 'bg-sage border-sage text-white shadow-sm' : 'bg-white border-beige-dark text-gray-400 hover:bg-gray-50'}`}>查看明細</button>
+                    <button
+                      type="button"
+                      disabled={isReadOnly}
+                      onClick={() => !isReadOnly && setMobileTab('input')}
+                      title={isReadOnly ? TRIP_READONLY_NOTICE : undefined}
+                      className={`flex-1 py-2.5 rounded-xl text-xs font-black transition-all border-2 disabled:opacity-45 disabled:cursor-not-allowed ${mobileTab === 'input' ? 'bg-sage border-sage text-white shadow-sm' : 'bg-white border-beige-dark text-gray-400 hover:bg-gray-50'}`}
+                    >
+                      新增支出
+                    </button>
+                    <button type="button" onClick={() => setMobileTab('list')} className={`flex-1 py-2.5 rounded-xl text-xs font-black transition-all border-2 ${mobileTab === 'list' ? 'bg-sage border-sage text-white shadow-sm' : 'bg-white border-beige-dark text-gray-400 hover:bg-gray-50'}`}>查看明細</button>
                 </div>
             )}
        </div>
@@ -620,6 +835,12 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
        {/* === GENERAL (SPLIT) MODE === */}
        {viewMode === 'general' && (
          <div className="px-4 w-full max-w-md mx-auto">
+            {isReadOnly && (
+              <div className="mb-4 bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
+                <AlertCircle size={15} className="flex-shrink-0 text-[#9E6A03]" />
+                <span>{TRIP_READONLY_NOTICE}</span>
+              </div>
+            )}
             {mobileTab === 'input' && (
               <div className="flex flex-col gap-6 animate-fade-in">
                 <div className="bg-white p-5 rounded-[2rem] shadow-hard-sm border-2 border-beige-dark mb-10">
@@ -648,13 +869,12 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                         <div className="grid grid-cols-4 gap-2">
                             <div className="col-span-3 bg-white p-3 rounded-xl border-2 border-beige-dark shadow-sm">
                                 <label className="text-[10px] text-gray-400 block mb-1 font-bold">金額</label>
-                                <input type="number" value={form.amount} onChange={e => setForm({...form, amount: e.target.value})} className="w-full bg-transparent text-cocoa outline-none font-black text-xl" placeholder="0" />
+                                <input type="number" step="any" value={form.amount} onChange={e => setForm({...form, amount: e.target.value})} className="w-full bg-transparent text-cocoa outline-none font-black text-xl" placeholder="0" />
                             </div>
                             <div className="bg-white p-3 rounded-xl border-2 border-beige-dark shadow-sm overflow-hidden">
                                 <label className="text-[10px] text-gray-400 block mb-1 font-bold">幣別</label>
                                 <select value={form.currency} onChange={e => setForm({...form, currency: e.target.value})} className="w-full bg-transparent text-cocoa outline-none font-bold text-xs">
-                                    <option value="TWD">TWD</option>
-                                    {currencies.map(c => (<option key={c.code} value={c.code}>{c.code}</option>))}
+                                    {allowedCurrencyCodes.map(code => (<option key={code} value={code}>{code}</option>))}
                                 </select>
                             </div>
                         </div>
@@ -663,7 +883,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                             <ToggleSwitch checked={form.hasServiceFee} onChange={(checked) => setForm({...form, hasServiceFee: checked})} label="額外手續費/稅金" colorClass="bg-blue-400" />
                             {form.hasServiceFee && (
                                 <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-beige-dark shadow-sm">
-                                    <input type="number" value={form.serviceFeePercentage} onChange={e => setForm({...form, serviceFeePercentage: e.target.value})} className="w-10 bg-transparent text-xs font-bold text-center outline-none text-cocoa border-b border-gray-200" placeholder="1.5"/>
+                                    <input type="number" step="any" value={form.serviceFeePercentage} onChange={e => setForm({...form, serviceFeePercentage: e.target.value})} className="w-14 bg-transparent text-xs font-bold text-center outline-none text-cocoa border-b border-gray-200" placeholder="1.5"/>
                                     <span className="text-xs font-bold text-gray-400">%</span>
                                 </div>
                             )}
@@ -704,25 +924,25 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                             form.currency,
                             form.hasServiceFee,
                             form.serviceFeePercentage,
-                            form.involvedMembers.length
+                            form.involvedMembers
                         )}
 
                         <div>
                             <label className="text-[10px] text-gray-400 block mb-2 font-bold ml-1 flex items-center gap-1"><User size={12}/> 付款人 (誰墊付?)</label>
-                            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">{members.map(m => (<button key={m.id} type="button" onClick={() => setForm({...form, payer: m.name})} className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-full text-xs border-2 whitespace-nowrap font-bold transition-all ${form.payer === m.name ? 'bg-sage text-white border-sage shadow-md' : 'bg-white text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>))}</div>
+                            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">{members.map(m => (<button key={m.id} type="button" onClick={() => setForm({...form, payer: m.id})} className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-full text-xs border-2 whitespace-nowrap font-bold transition-all ${form.payer === m.id ? 'bg-sage text-white border-sage shadow-md' : 'bg-white text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>))}</div>
                         </div>
 
                         <div className="bg-white p-3 rounded-xl border-2 border-beige-dark shadow-sm">
                             <div className="flex justify-between items-center mb-2">
                                 <label className="text-[10px] text-gray-400 font-bold block flex items-center gap-1"><Users size={12}/> 參與分攤成員</label>
                                 <div className="flex gap-2">
-                                    <button type="button" onClick={() => setForm({...form, involvedMembers: members.map(m => m.name)})} className="text-[10px] bg-white border-2 border-beige-dark text-cocoa font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-beige active:scale-95 transition-all">全選</button>
+                                    <button type="button" onClick={() => setForm({...form, involvedMembers: members.map(m => m.id)})} className="text-[10px] bg-white border-2 border-beige-dark text-cocoa font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-beige active:scale-95 transition-all">全選</button>
                                     <button type="button" onClick={() => setForm({...form, involvedMembers: []})} className="text-[10px] bg-white border-2 border-beige-dark text-gray-400 font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-gray-50 active:scale-95 transition-all">清除</button>
                                 </div>
                             </div>
                             <div className="flex flex-wrap gap-2">
                                 {members.map(m => (
-                                    <button key={m.id} type="button" onClick={() => toggleGeneralInvolved(m.name)} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${form.involvedMembers.includes(m.name) ? 'bg-orange-50 text-orange-500 border-orange-200' : 'bg-white text-gray-400 border-beige-dark'}`}>
+                                    <button key={m.id} type="button" onClick={() => toggleGeneralInvolved(m.id)} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${form.involvedMembers.includes(m.id) ? 'bg-orange-50 text-orange-500 border-orange-200' : 'bg-white text-gray-400 border-beige-dark'}`}>
                                         <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={m.avatar} seed={m.name} size={24} /></span>
                                         <span>{m.name}</span>
                                     </button>
@@ -783,7 +1003,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                             )}
                         </div>
                     </div>
-                    <button onClick={handleAddGeneral} disabled={isUploadingImage} className="w-full mt-6 bg-sage text-white py-4 rounded-2xl font-black shadow-hard-sage border-2 border-sage-dark flex items-center justify-center gap-2 text-lg active:translate-y-1 active:shadow-none transition-all disabled:opacity-60"><Check size={24}/> 確認記帳</button>
+                    <button onClick={handleAddGeneral} disabled={isUploadingImage || isReadOnly} title={isReadOnly ? TRIP_READONLY_NOTICE : undefined} className="w-full mt-6 bg-sage text-white py-4 rounded-2xl font-black shadow-hard-sage border-2 border-sage-dark flex items-center justify-center gap-2 text-lg active:translate-y-1 active:shadow-none transition-all disabled:opacity-45 disabled:cursor-not-allowed"><Check size={24}/> 確認記帳</button>
                 </div>
               </div>
             )}
@@ -793,7 +1013,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 <div className="mb-4 overflow-x-auto no-scrollbar py-2 flex gap-2.5 items-center">
                     <button onClick={() => setFilter('all')} className={`flex-shrink-0 px-5 py-2.5 rounded-full border-2 font-black text-sm transition-all ${filter === 'all' ? 'bg-cocoa text-white border-cocoa shadow-md' : 'bg-white text-gray-400 border-beige-dark'}`}>全部</button>
                     {members.map(m => (
-                        <button key={m.id} onClick={() => setFilter(m.name)} className={`flex-shrink-0 flex items-center gap-2 pl-2.5 pr-4 py-1.5 rounded-full border-2 transition-all ${filter === m.name ? 'bg-sage text-white border-sage shadow-md scale-105' : 'bg-white text-gray-500 border-beige-dark'}`}>
+                        <button key={m.id} onClick={() => setFilter(m.id)} className={`flex-shrink-0 flex items-center gap-2 pl-2.5 pr-4 py-1.5 rounded-full border-2 transition-all ${filter === m.id ? 'bg-sage text-white border-sage shadow-md scale-105' : 'bg-white text-gray-500 border-beige-dark'}`}>
                             <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white border border-white/50">
                               <Avatar id={m.avatar} seed={m.name} size={24} />
                             </span>
@@ -807,15 +1027,24 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 {/* Expense Distribution Pie Chart (D3) */}
                 <ExpenseDistributionChart 
                     expenses={filteredGeneralExpenses} 
-                    currencies={currencies} 
+                    currencies={currencies}
+                    members={members}
                     filterMember={filter} 
                     title="分帳費用分佈"
                 />
 
                 <div className="bg-sage text-white p-6 rounded-[2rem] shadow-hard-sm relative overflow-hidden border-2 border-sage-dark mb-6">
                     <div className="absolute -right-6 -top-6 w-32 h-32 bg-white rounded-full opacity-10 blur-2xl"></div>
-                    <p className="opacity-80 text-xs mb-1 font-bold">{filter === 'all' ? '分帳總支出' : filter + ' 的分帳相關'} (TWD)</p>
+                    <p className="opacity-80 text-xs mb-1 font-bold">
+                      {filter === 'all' ? '分帳總支出' : `${members.find(m => m.id === filter)?.name || filter} 的分帳相關`} (TWD)
+                    </p>
                     <h2 className="text-4xl font-black tracking-tight truncate font-mono">NT$ {Math.round(totalGeneralTWD).toLocaleString()}</h2>
+                    {missingGeneralRateCount > 0 && (
+                      <p className="mt-2 text-xs font-bold text-amber-100 bg-amber-900/35 border border-amber-200/40 rounded-xl px-3 py-1 inline-flex items-center gap-1.5">
+                        <AlertCircle size={13} className="flex-shrink-0" />
+                        <span>{formatMissingRatesSummary(missingGeneralRateCount)}</span>
+                      </p>
+                    )}
                 </div>
 
                 <div className="space-y-6">
@@ -826,19 +1055,24 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                             </div>
                             <div className="space-y-4">
                                 {groupedGeneralExpenses[date].map(exp => {
-                                    const isPayer = filter !== 'all' && exp.payer === filter;
-                                    const split = computeExpenseSplit({
+                                    const resolvedPayer = resolveSingleMember(exp.payer, members);
+                                    const isPayer = filter !== 'all' && resolvedPayer.id === filter;
+                                    const split = computeMemberExpenseSplit({
                                         amount: Number(exp.amount) || 0,
                                         currency: exp.currency || 'TWD',
-                                        exchangeRate: getExchangeRate(exp.currency || 'TWD'),
+                                        currencies,
                                         hasServiceFee: Boolean(exp.hasServiceFee),
                                         serviceFeePercentage: Number(exp.serviceFeePercentage) || 0,
-                                        participantCount: exp.involvedMembers?.length || 1,
+                                        participants: exp.involvedMembers || [],
+                                        members,
                                     });
-                                    const payerMember = members.find(m => m.name === exp.payer);
+                                    const resolvedSettled = resolveParticipantIds(exp.settledMembers, members);
+                                    const payerMember = resolvedPayer.member;
+                                    const payerDisplayName = resolvedPayer.isMissing ? DELETED_MEMBER_LABEL : resolvedPayer.name;
                                     const categoryKey = detectExpenseCategory(exp);
                                     const categoryOpt = CATEGORY_OPTIONS.find(c => c.key === categoryKey) || CATEGORY_OPTIONS[4];
                                     const CatIcon = categoryOpt.icon;
+                                    const isTwd = isTwdCurrency(exp.currency);
 
                                     return (
                                         <div 
@@ -847,22 +1081,21 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                             onClick={isReadOnly ? undefined : () => handleEditClick(exp)}
                                             className={`bg-white p-5 rounded-[2rem] shadow-hard-sm border-2 transition-all border-beige-dark relative group ${isReadOnly ? '' : 'hover:border-sage cursor-pointer'}`}
                                         >
-                                            {!isReadOnly && (
                                               <button 
                                                   type="button"
-                                                  onClick={(e) => { e.stopPropagation(); handleEditClick(exp); }}
-                                                  className="absolute top-4 right-4 p-2 bg-gray-50 text-gray-400 rounded-full border border-beige-dark opacity-100 sm:opacity-80 sm:group-hover:opacity-100 transition-all hover:bg-sage hover:text-white z-20"
-                                                  title="編輯此支出"
+                                                  disabled={isReadOnly}
+                                                  onClick={(e) => { e.stopPropagation(); if (!isReadOnly) handleEditClick(exp); }}
+                                                  className="absolute top-4 right-4 p-2 bg-gray-50 text-gray-400 rounded-full border border-beige-dark opacity-100 sm:opacity-80 sm:group-hover:opacity-100 transition-all hover:bg-sage hover:text-white z-20 disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-gray-50 disabled:hover:text-gray-400"
+                                                  title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯此支出'}
                                               >
                                                   <Edit3 size={16} />
                                               </button>
-                                            )}
 
                                             <div className="flex items-center gap-3.5 mb-3.5 pr-10">
                                                 <div aria-hidden="true" className="w-12 h-12 rounded-full bg-beige border-2 border-beige-dark flex-shrink-0 flex items-center justify-center relative overflow-hidden shadow-inner">
                                                     <Avatar
                                                       id={payerMember?.avatar}
-                                                      seed={exp.payer}
+                                                      seed={payerDisplayName}
                                                       size={40}
                                                     />
                                                     {isPayer && <div className="absolute bottom-0 w-full bg-sage/90 text-white text-[8px] font-black py-0.5 text-center">付款人</div>}
@@ -887,8 +1120,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                 <div className="flex justify-between items-center text-xs font-bold text-gray-500">
                                                     <span>總價</span>
                                                     <span className="font-sans tabular-nums font-black text-cocoa">
-                                                        {exp.currency} {formatExpenseAmount(split.baseAmount)}
-                                                        {!split.feeEnabled && exp.currency !== 'TWD' && (
+                                                        {exp.currency} {formatExpenseAmount(split.baseAmount, 6)}
+                                                        {!split.feeEnabled && !isTwd && !split.missingRate && (
                                                             <span className="text-[11px] font-bold text-gray-400 ml-1.5">
                                                                 (≈ NT$ {Math.round(split.totalTWD).toLocaleString('en-US')})
                                                             </span>
@@ -899,7 +1132,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                 {split.feeEnabled && (
                                                     <>
                                                         <div className="flex justify-between items-center text-xs font-bold text-gray-500">
-                                                            <span>＋ 手續費 {split.feePercentage}%</span>
+                                                            <span>{split.feePercentage >= 0 ? `＋ 手續費 ${split.feePercentage}%` : `折扣／手續費 ${split.feePercentage}%`}</span>
                                                             <span className="font-sans tabular-nums font-black text-cocoa">
                                                                 {exp.currency} {formatFeeAmount(split.feeAmount)}
                                                             </span>
@@ -907,8 +1140,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                         <div className="flex justify-between items-center text-xs font-bold text-gray-500">
                                                             <span>合計 (含手續費)</span>
                                                             <span className="font-sans tabular-nums font-black text-cocoa">
-                                                                {exp.currency} {formatExpenseAmount(split.totalWithFee)}
-                                                                {exp.currency !== 'TWD' && (
+                                                                {exp.currency} {formatExpenseAmount(split.totalWithFee, 6)}
+                                                                {!isTwd && !split.missingRate && (
                                                                     <span className="text-[11px] font-bold text-gray-400 ml-1.5">
                                                                         (≈ NT$ {Math.round(split.totalTWD).toLocaleString('en-US')})
                                                                     </span>
@@ -916,6 +1149,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                             </span>
                                                         </div>
                                                     </>
+                                                )}
+
+                                                {split.missingRate && !isTwd && (
+                                                  <div className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 flex items-center gap-1.5">
+                                                    <AlertCircle size={12} className="flex-shrink-0 text-amber-600" />
+                                                    <span>{formatMissingRateWarning(exp.currency)}</span>
+                                                  </div>
                                                 )}
 
                                                 <div className="flex justify-between items-end gap-3 pt-2 border-t border-[#E8E0D1]">
@@ -932,13 +1172,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                     </div>
                                                     <div className="text-right flex-shrink-0">
                                                         <span className="text-2xl font-black text-[#2D5037] font-sans tabular-nums tracking-tight leading-none block">
-                                                            {exp.currency === 'TWD'
-                                                                ? `NT$ ${(split.perPersonTWD ?? 0).toLocaleString('en-US')}`
-                                                                : `${exp.currency} ${formatExpenseAmount(split.perPersonOrig ?? 0)}`}
+                                                            {isTwd
+                                                                ? `NT$ ${Math.round(split.perPersonTWD).toLocaleString('en-US')}`
+                                                                : `${exp.currency} ${formatExpenseAmount(split.perPersonOrig)}`}
                                                         </span>
-                                                        {exp.currency !== 'TWD' && (
+                                                        {!isTwd && !split.missingRate && (
                                                             <span className="text-[11px] font-bold text-sage font-sans tabular-nums mt-1 block">
-                                                                ≈ NT$ {(split.perPersonTWD ?? 0).toLocaleString('en-US')}
+                                                                ≈ NT$ {Math.round(split.perPersonTWD).toLocaleString('en-US')}
                                                             </span>
                                                         )}
                                                     </div>
@@ -948,22 +1188,24 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                             <div className="pt-3 border-t-2 border-dashed border-gray-100">
                                                 <div className="flex justify-between items-center mb-3 gap-2 flex-wrap">
                                                     <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">分攤成員及繳費狀態</span>
-                                                    <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-cocoa bg-beige/70 pl-1.5 pr-2.5 py-0.5 rounded-lg border border-beige-dark">
-                                                        <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={payerMember?.avatar} seed={exp.payer} size={24} /></span>
-                                                        <span>付款人：{exp.payer}</span>
+                                                    <span className={`inline-flex items-center gap-1.5 text-[11px] font-black pl-1.5 pr-2.5 py-0.5 rounded-lg border ${resolvedPayer.isMissing ? 'bg-gray-100 text-gray-500 border-gray-200' : 'text-cocoa bg-beige/70 border-beige-dark'}`}>
+                                                        <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={payerMember?.avatar} seed={payerDisplayName} size={24} /></span>
+                                                        <span>付款人：{payerDisplayName}</span>
                                                     </span>
                                                 </div>
                                                 <div className="flex flex-wrap gap-2 items-center">
-                                                    {exp.involvedMembers?.map(mName => {
-                                                        const isSettled = exp.payer === mName || (exp.settledMembers || []).includes(mName);
-                                                        const involvedMember = members.find(m => m.name === mName);
+                                                    {split.participantIds.map(mId => {
+                                                        const involvedMember = members.find(m => m.id === mId);
+                                                        const mName = involvedMember?.name || mId;
+                                                        const isSettled = resolvedPayer.id === mId || resolvedSettled.participantIds.includes(mId);
                                                         return (
                                                             <button 
-                                                                key={mName} 
+                                                                key={mId} 
                                                                 type="button"
                                                                 disabled={isReadOnly}
-                                                                onClick={isReadOnly ? undefined : (e) => { e.stopPropagation(); performToggle(exp, mName); }} 
-                                                                className={`flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl border-2 transition-all ${isReadOnly ? 'cursor-default' : 'active:scale-95'} ${isSettled ? 'bg-sage-light/50 border-sage/30 text-sage' : 'bg-orange-50 border-orange-100 text-orange-400 shadow-sm'}`}
+                                                                title={isReadOnly ? TRIP_READONLY_NOTICE : undefined}
+                                                                onClick={isReadOnly ? undefined : (e) => { e.stopPropagation(); performToggle(exp, mId, mName); }} 
+                                                                className={`flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl border-2 transition-all ${isReadOnly ? 'opacity-65 cursor-not-allowed' : 'active:scale-95'} ${isSettled ? 'bg-sage-light/50 border-sage/30 text-sage' : 'bg-orange-50 border-orange-100 text-orange-400 shadow-sm'}`}
                                                             >
                                                                 <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={involvedMember?.avatar} seed={mName} size={24} /></span>
                                                                 <div className="flex flex-col items-start leading-tight">
@@ -974,6 +1216,14 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                             </button>
                                                         );
                                                     })}
+                                                    {split.missingEntries.map((entry, idx) => (
+                                                        <span
+                                                          key={`missing-${idx}-${entry}`}
+                                                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-gray-100 text-gray-500 text-xs font-bold"
+                                                        >
+                                                          <span>{DELETED_MEMBER_LABEL}</span>
+                                                        </span>
+                                                    ))}
                                                 </div>
                                             </div>
                                             {(() => {
@@ -1025,18 +1275,28 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                         <div className="absolute -left-10 -bottom-10 w-40 h-40 bg-teal-400 rounded-full opacity-20 blur-3xl"></div>
                         <div className="relative z-10 text-center">
                             <p className="font-bold text-teal-200 uppercase tracking-widest text-sm mb-2 flex items-center justify-center gap-2"><PiggyBank size={18}/> 公費總額概算 (TWD)</p>
-                            <h2 className="text-5xl font-black font-mono tracking-tight mb-6">NT$ {fundBalanceTWD.toLocaleString()}</h2>
+                            <h2 className="text-5xl font-black font-mono tracking-tight mb-4">NT$ {fundBalanceTWD.toLocaleString()}</h2>
+                            {missingFundRateCount > 0 && (
+                              <p className="mb-4 text-xs font-bold text-amber-100 bg-amber-900/40 border border-amber-200/40 rounded-xl px-3 py-1 inline-flex items-center gap-1.5">
+                                <AlertCircle size={13} className="flex-shrink-0" />
+                                <span>{formatMissingRatesSummary(missingFundRateCount)}</span>
+                              </p>
+                            )}
                             
                             <div className="flex flex-wrap gap-4 justify-center bg-teal-700/30 p-4 rounded-3xl border border-teal-500/50">
                                 {Object.entries(fundBalancesByCurrency).map(([curr, balance]) => {
-                                    if (balance === 0 && curr === 'TWD') return null;
-                                    /* Explicitly cast balance to number to ensure arithmetic safety */
-                                    const twdVal = curr === 'TWD' ? 0 : Math.round(Number(balance) * getExchangeRate(curr));
+                                    if (balance === 0 && isTwdCurrency(curr)) return null;
+                                    const rate = getExchangeRate(curr, currencies);
+                                    const twdVal = isTwdCurrency(curr) ? null : (rate === null ? null : Math.round(Number(balance) * rate));
                                     return (
                                         <div key={curr} className="text-center px-4 border-r last:border-none border-teal-500/50">
                                             <div className="text-xs font-bold text-teal-200 uppercase mb-1">{curr} 剩餘</div>
                                             <div className="text-3xl font-black font-mono">{balance.toLocaleString()}</div>
-                                            {curr !== 'TWD' && <div className="text-xs font-bold text-teal-300/80 mt-1">≈ NT$ {twdVal.toLocaleString()}</div>}
+                                            {!isTwdCurrency(curr) && (
+                                              twdVal !== null
+                                                ? <div className="text-xs font-bold text-teal-300/80 mt-1">≈ NT$ {twdVal.toLocaleString()}</div>
+                                                : <div className="text-[11px] font-bold text-amber-200 mt-1">{formatMissingRateWarning(curr)}</div>
+                                            )}
                                         </div>
                                     );
                                 })}
@@ -1044,14 +1304,20 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                         </div>
                    </div>
 
+                   {isReadOnly && (
+                     <div className="mb-4 bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
+                       <AlertCircle size={15} className="flex-shrink-0 text-[#9E6A03]" />
+                       <span>{TRIP_READONLY_NOTICE}</span>
+                     </div>
+                   )}
+
                    {/* Action Buttons - Spend is now larger */}
-                   {!isReadOnly && (
                      <div className="flex gap-4 mb-8 items-stretch">
-                         <button onClick={() => { setFundForm({...fundForm, type: 'deposit', payers: [], title: '', amount: ''}); setShowFundInputModal(true); }} className="flex-1 bg-white border-2 border-beige-dark p-4 rounded-2xl shadow-hard-sm active:translate-y-1 active:shadow-none transition-all flex flex-col items-center justify-center gap-1 group hover:border-teal-300">
+                         <button type="button" disabled={isReadOnly} title={isReadOnly ? TRIP_READONLY_NOTICE : '入金'} onClick={() => { if (isReadOnly) return; setFundForm({...fundForm, type: 'deposit', payers: [], title: '', amount: ''}); setShowFundInputModal(true); }} className="flex-1 bg-white border-2 border-beige-dark p-4 rounded-2xl shadow-hard-sm active:translate-y-1 active:shadow-none transition-all flex flex-col items-center justify-center gap-1 group hover:border-teal-300 disabled:opacity-45 disabled:cursor-not-allowed disabled:active:translate-y-0">
                              <div className="w-10 h-10 bg-green-50 text-green-500 rounded-full flex items-center justify-center border-2 border-green-100 group-hover:scale-110 transition-transform"><PiggyBank size={20} className="opacity-80"/><PlusCircle size={14} className="absolute -top-1 -right-1"/></div>
                              <span className="font-bold text-cocoa text-xs">入金</span>
                          </button>
-                         <button onClick={() => { setFundForm({...fundForm, type: 'expense', involvedMembers: members.map(m=>m.name), title: '', amount: ''}); setShowFundInputModal(true); }} className="flex-[2.5] bg-white border-2 border-beige-dark p-5 rounded-2xl shadow-hard-sm active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-4 group hover:border-red-300">
+                         <button type="button" disabled={isReadOnly} title={isReadOnly ? TRIP_READONLY_NOTICE : '公費支出'} onClick={() => { if (isReadOnly) return; setFundForm({...fundForm, type: 'expense', involvedMembers: members.map(m=>m.id), title: '', amount: ''}); setShowFundInputModal(true); }} className="flex-[2.5] bg-white border-2 border-beige-dark p-5 rounded-2xl shadow-hard-sm active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-4 group hover:border-red-300 disabled:opacity-45 disabled:cursor-not-allowed disabled:active:translate-y-0">
                              <div className="w-14 h-14 bg-red-50 text-red-500 rounded-full flex items-center justify-center border-2 border-red-200 group-hover:scale-110 transition-transform shadow-inner"><HandCoins size={28} strokeWidth={2.5}/></div>
                              <div className="text-left">
                                  <span className="font-black text-cocoa text-xl block">公費支出</span>
@@ -1059,12 +1325,12 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                              </div>
                          </button>
                      </div>
-                   )}
 
                    {/* Public Fund Expense Category Distribution Chart (D3) */}
                    <ExpenseDistributionChart 
                        expenses={fundExpenses} 
-                       currencies={currencies} 
+                       currencies={currencies}
+                       members={members}
                        title="公費支出類別分佈"
                    />
 
@@ -1080,6 +1346,9 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                    {/* Sort items within the date descending (newest on top) */}
                                    {groupedFundExpenses[date].slice().reverse().map(exp => {
                                        const isDeposit = exp.fundType === 'deposit';
+                                       const resolvedPayer = resolveSingleMember(exp.payer, members);
+                                       const resolvedInvolved = resolveParticipantIds(exp.involvedMembers, members);
+                                       const fundTwd = calculateTWD(Number(exp.amount) || 0, exp.currency);
                                        return (
                                            <div key={exp.id} className="bg-white p-4 rounded-2xl border-2 border-beige-dark flex items-center justify-between shadow-sm relative group">
                                                <div className="flex items-center gap-4 flex-1 min-w-0">
@@ -1089,13 +1358,17 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                    <div className="min-w-0 flex-1">
                                                        <div className="flex items-center gap-2 flex-wrap">
                                                            <h4 className="font-black text-cocoa text-lg leading-tight whitespace-pre-wrap">{exp.title || (isDeposit ? '公費入金' : '公費支出')}</h4>
-                                                           {isDeposit && <span className="text-[10px] bg-beige px-2 py-0.5 rounded-full font-bold text-gray-500 whitespace-nowrap">From: {exp.payer}</span>}
+                                                           {isDeposit && (
+                                                             <span className="text-[10px] bg-beige px-2 py-0.5 rounded-full font-bold text-gray-500 whitespace-nowrap">
+                                                               From: {resolvedPayer.isMissing ? DELETED_MEMBER_LABEL : resolvedPayer.name}
+                                                             </span>
+                                                           )}
                                                        </div>
                                                        <div className="flex items-center gap-2 mt-1">
                                                             <span className="text-xs font-bold text-gray-400">{exp.time}</span>
-                                                            {!isDeposit && exp.involvedMembers && (
+                                                            {!isDeposit && resolvedInvolved.participantNames.length > 0 && (
                                                                 <div className="flex flex-wrap gap-1">
-                                                                    {exp.involvedMembers.map((mName, i) => (
+                                                                    {resolvedInvolved.participantNames.map((mName, i) => (
                                                                         <span key={i} className="text-[9px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded border border-gray-200 font-bold">{mName}</span>
                                                                     ))}
                                                                 </div>
@@ -1107,7 +1380,11 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                                    <div className={`text-lg font-black font-mono ${isDeposit ? 'text-green-600' : 'text-red-500'}`}>
                                                        {isDeposit ? '+' : '-'} {exp.currency} {exp.amount.toLocaleString()}
                                                    </div>
-                                                   {exp.currency !== 'TWD' && <div className="text-[10px] font-bold text-gray-300">≈ NT$ {calculateTWD(exp.amount, exp.currency).toLocaleString()}</div>}
+                                                   {!isTwdCurrency(exp.currency) && (
+                                                     fundTwd !== null
+                                                       ? <div className="text-[10px] font-bold text-gray-300">≈ NT$ {fundTwd.toLocaleString()}</div>
+                                                       : <div className="text-[10px] font-bold text-amber-600">{formatMissingRateWarning(exp.currency)}</div>
+                                                   )}
                                                </div>
                                                
                                                {!isReadOnly && (
@@ -1180,7 +1457,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                    <div className="col-span-3 bg-white p-3 rounded-xl border-2 border-beige-dark shadow-sm">
                                        <label className="text-[10px] text-gray-400 block mb-1 font-bold">金額</label>
                                        <input 
-                                           type="number" 
+                                           type="number"
+                                           step="any"
                                            value={editForm.amount} 
                                            onChange={e => setEditForm({...editForm, amount: e.target.value})} 
                                            className="w-full bg-transparent text-cocoa outline-none font-black text-xl" 
@@ -1194,8 +1472,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                            onChange={e => setEditForm({...editForm, currency: e.target.value})} 
                                            className="w-full bg-transparent text-cocoa outline-none font-bold text-xs"
                                        >
-                                           <option value="TWD">TWD</option>
-                                           {currencies.map(c => (<option key={c.code} value={c.code}>{c.code}</option>))}
+                                           {allowedCurrencyCodes.map(code => (<option key={code} value={code}>{code}</option>))}
                                        </select>
                                    </div>
                                </div>
@@ -1206,7 +1483,10 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                        onChange={(checked) => setEditForm({
                                            ...editForm,
                                            hasServiceFee: checked,
-                                           serviceFeePercentage: checked && !editForm.serviceFeePercentage ? '1.5' : editForm.serviceFeePercentage
+                                           serviceFeePercentage:
+                                             checked && (editForm.serviceFeePercentage === undefined || editForm.serviceFeePercentage === null || String(editForm.serviceFeePercentage).trim() === '')
+                                               ? '1.5'
+                                               : editForm.serviceFeePercentage
                                        })} 
                                        label="額外手續費/稅金" 
                                        colorClass="bg-blue-400" 
@@ -1214,10 +1494,11 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                    {editForm.hasServiceFee && (
                                        <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-beige-dark shadow-sm">
                                            <input 
-                                               type="number" 
-                                               value={editForm.serviceFeePercentage || ''} 
+                                               type="number"
+                                               step="any"
+                                               value={editForm.serviceFeePercentage ?? ''} 
                                                onChange={e => setEditForm({...editForm, serviceFeePercentage: e.target.value})} 
-                                               className="w-10 bg-transparent text-xs font-bold text-center outline-none text-cocoa border-b border-gray-200" 
+                                               className="w-14 bg-transparent text-xs font-bold text-center outline-none text-cocoa border-b border-gray-200" 
                                                placeholder="1.5"
                                            />
                                            <span className="text-xs font-bold text-gray-400">%</span>
@@ -1265,7 +1546,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                    editForm.currency,
                                    Boolean(editForm.hasServiceFee),
                                    editForm.serviceFeePercentage,
-                                   (editForm.involvedMembers || []).length
+                                   editForm.involvedMembers || []
                                )}
 
                                <div>
@@ -1275,8 +1556,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                            <button 
                                                key={m.id} 
                                                type="button" 
-                                               onClick={() => setEditForm({...editForm, payer: m.name})} 
-                                               className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-full text-xs border-2 whitespace-nowrap font-bold transition-all ${editForm.payer === m.name ? 'bg-sage text-white border-sage shadow-md' : 'bg-white text-gray-500 border-beige-dark'}`}
+                                               onClick={() => setEditForm({...editForm, payer: m.id})} 
+                                               className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-full text-xs border-2 whitespace-nowrap font-bold transition-all ${editForm.payer === m.id ? 'bg-sage text-white border-sage shadow-md' : 'bg-white text-gray-500 border-beige-dark'}`}
                                            >
                                                <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span>
                                                <span>{m.name}</span>
@@ -1291,7 +1572,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                        <div className="flex gap-2">
                                            <button 
                                                type="button" 
-                                               onClick={() => setEditForm({...editForm, involvedMembers: members.map(m => m.name)})} 
+                                               onClick={() => setEditForm({...editForm, involvedMembers: members.map(m => m.id)})} 
                                                className="text-[10px] bg-white border-2 border-beige-dark text-cocoa font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-beige active:scale-95 transition-all"
                                            >
                                                全選
@@ -1306,21 +1587,26 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                        </div>
                                    </div>
                                    <div className="flex flex-wrap gap-2">
-                                       {members.map(m => (
-                                           <button 
-                                               key={m.id} 
-                                               type="button" 
-                                               onClick={() => {
-                                                   const current = editForm.involvedMembers || [];
-                                                   const updated = current.includes(m.name) ? current.filter((n: string) => n !== m.name) : [...current, m.name];
-                                                   setEditForm({...editForm, involvedMembers: updated});
-                                               }} 
-                                               className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${editForm.involvedMembers?.includes(m.name) ? 'bg-orange-50 text-orange-500 border-orange-200' : 'bg-white text-gray-400 border-beige-dark'}`}
-                                           >
-                                               <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={m.avatar} seed={m.name} size={24} /></span>
-                                               <span>{m.name}</span>
-                                           </button>
-                                       ))}
+                                       {members.map(m => {
+                                           const currentInvolved = resolveParticipantIds(editForm.involvedMembers, members);
+                                           const isChecked = currentInvolved.participantIds.includes(m.id);
+                                           return (
+                                             <button 
+                                                 key={m.id} 
+                                                 type="button" 
+                                                 onClick={() => {
+                                                     const nextIds = isChecked
+                                                       ? currentInvolved.participantIds.filter(id => id !== m.id)
+                                                       : [...currentInvolved.participantIds, m.id];
+                                                     setEditForm({...editForm, involvedMembers: [...nextIds, ...currentInvolved.missingEntries]});
+                                                 }} 
+                                                 className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${isChecked ? 'bg-orange-50 text-orange-500 border-orange-200' : 'bg-white text-gray-400 border-beige-dark'}`}
+                                             >
+                                                 <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={m.avatar} seed={m.name} size={24} /></span>
+                                                 <span>{m.name}</span>
+                                             </button>
+                                           );
+                                       })}
                                    </div>
                                </div>
 
@@ -1399,13 +1685,12 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                <div className="grid grid-cols-4 gap-2">
                                    <div className="col-span-3 bg-white p-3 rounded-xl border-2 border-beige-dark shadow-sm">
                                        <label className="text-[10px] text-gray-400 block mb-1 font-bold">金額</label>
-                                       <input type="number" value={editForm.amount} onChange={e => setEditForm({...editForm, amount: e.target.value})} className="w-full bg-transparent text-cocoa outline-none font-black text-xl" placeholder="0" />
+                                       <input type="number" step="any" value={editForm.amount} onChange={e => setEditForm({...editForm, amount: e.target.value})} className="w-full bg-transparent text-cocoa outline-none font-black text-xl" placeholder="0" />
                                    </div>
                                    <div className="bg-white p-3 rounded-xl border-2 border-beige-dark shadow-sm overflow-hidden">
                                        <label className="text-[10px] text-gray-400 block mb-1 font-bold">幣別</label>
                                        <select value={editForm.currency} onChange={e => setEditForm({...editForm, currency: e.target.value})} className="w-full bg-transparent text-cocoa outline-none font-bold text-xs">
-                                           <option value="TWD">TWD</option>
-                                           {currencies.map(c => (<option key={c.code} value={c.code}>{c.code}</option>))}
+                                           {allowedCurrencyCodes.map(code => (<option key={code} value={code}>{code}</option>))}
                                        </select>
                                    </div>
                                </div>
@@ -1413,7 +1698,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                    <label className="text-[10px] text-gray-400 block mb-2 font-bold">繳款人 (修正)</label>
                                    <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
                                        {members.map(m => (
-                                           <button key={m.id} type="button" onClick={() => setEditForm({...editForm, payer: m.name})} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${editForm.payer === m.name ? 'bg-teal-500 text-white border-teal-600 shadow-sm' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
+                                           <button key={m.id} type="button" onClick={() => setEditForm({...editForm, payer: m.id})} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${editForm.payer === m.id ? 'bg-teal-500 text-white border-teal-600 shadow-sm' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
                                        ))}
                                    </div>
                                </div>
@@ -1439,13 +1724,12 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                <div className="grid grid-cols-4 gap-2">
                                    <div className="col-span-3 bg-white p-3 rounded-xl border-2 border-beige-dark shadow-sm">
                                        <label className="text-[10px] text-gray-400 block mb-1 font-bold">金額</label>
-                                       <input type="number" value={editForm.amount} onChange={e => setEditForm({...editForm, amount: e.target.value})} className="w-full bg-transparent text-cocoa outline-none font-black text-xl" placeholder="0" />
+                                       <input type="number" step="any" value={editForm.amount} onChange={e => setEditForm({...editForm, amount: e.target.value})} className="w-full bg-transparent text-cocoa outline-none font-black text-xl" placeholder="0" />
                                    </div>
                                    <div className="bg-white p-3 rounded-xl border-2 border-beige-dark shadow-sm overflow-hidden">
                                        <label className="text-[10px] text-gray-400 block mb-1 font-bold">幣別</label>
                                        <select value={editForm.currency} onChange={e => setEditForm({...editForm, currency: e.target.value})} className="w-full bg-transparent text-cocoa outline-none font-bold text-xs">
-                                           <option value="TWD">TWD</option>
-                                           {currencies.map(c => (<option key={c.code} value={c.code}>{c.code}</option>))}
+                                           {allowedCurrencyCodes.map(code => (<option key={code} value={code}>{code}</option>))}
                                        </select>
                                    </div>
                                </div>
@@ -1456,13 +1740,18 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                <div className="bg-white p-3.5 rounded-2xl border-2 border-beige-dark shadow-sm">
                                    <label className="text-[10px] text-gray-400 block mb-2 font-bold">參與分攤成員</label>
                                    <div className="flex flex-wrap gap-2">
-                                       {members.map(m => (
-                                           <button key={m.id} type="button" onClick={() => {
-                                               const current = editForm.involvedMembers || [];
-                                               const updated = current.includes(m.name) ? current.filter((n: string) => n !== m.name) : [...current, m.name];
-                                               setEditForm({...editForm, involvedMembers: updated});
-                                           }} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 whitespace-nowrap transition-all ${editForm.involvedMembers?.includes(m.name) ? 'bg-red-400 text-white border-red-500 shadow-sm' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
-                                       ))}
+                                       {members.map(m => {
+                                           const currentInvolved = resolveParticipantIds(editForm.involvedMembers, members);
+                                           const isChecked = currentInvolved.participantIds.includes(m.id);
+                                           return (
+                                             <button key={m.id} type="button" onClick={() => {
+                                                 const nextIds = isChecked
+                                                   ? currentInvolved.participantIds.filter(id => id !== m.id)
+                                                   : [...currentInvolved.participantIds, m.id];
+                                                 setEditForm({...editForm, involvedMembers: [...nextIds, ...currentInvolved.missingEntries]});
+                                             }} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 whitespace-nowrap transition-all ${isChecked ? 'bg-red-400 text-white border-red-500 shadow-sm' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
+                                           );
+                                       })}
                                    </div>
                                </div>
                            </div>
@@ -1520,11 +1809,11 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                             <label className="text-[10px] font-bold text-gray-400 ml-1 block mb-1">金額 {fundForm.type === 'deposit' ? '(每人)' : ''}</label>
                             <div className="grid grid-cols-4 gap-2">
                                 <div className="col-span-3">
-                                    <input type="number" autoFocus value={fundForm.amount} onChange={e => setFundForm({...fundForm, amount: e.target.value})} className="w-full bg-teal-50/50 p-3 rounded-xl border-2 border-teal-100 outline-none font-black text-xl text-teal-800 placeholder-teal-200" placeholder="0"/>
+                                    <input type="number" step="any" autoFocus value={fundForm.amount} onChange={e => setFundForm({...fundForm, amount: e.target.value})} className="w-full bg-teal-50/50 p-3 rounded-xl border-2 border-teal-100 outline-none font-black text-xl text-teal-800 placeholder-teal-200" placeholder="0"/>
                                 </div>
                                 <div className="col-span-1">
                                     <select value={fundForm.currency} onChange={e => setFundForm({...fundForm, currency: e.target.value})} className="w-full h-full bg-teal-50/50 p-2 rounded-xl border-2 border-teal-100 outline-none font-bold text-teal-800 text-xs">
-                                         <option value="TWD">TWD</option>{currencies.map(c => (<option key={c.code} value={c.code}>{c.code}</option>))}
+                                         {allowedCurrencyCodes.map(code => (<option key={code} value={code}>{code}</option>))}
                                     </select>
                                 </div>
                             </div>
@@ -1553,7 +1842,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                 <label className="text-[10px] font-bold text-gray-400 ml-1 mb-2 block">繳款人 (可多選，每人金額皆為上方輸入金額)</label>
                                 <div className="flex flex-wrap gap-2">
                                     {members.map(m => (
-                                        <button key={m.id} type="button" onClick={() => toggleFundPayer(m.name)} className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${fundForm.payers.includes(m.name) ? 'bg-teal-500 text-white border-teal-600 shadow-md' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
+                                        <button key={m.id} type="button" onClick={() => toggleFundPayer(m.id)} className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${fundForm.payers.includes(m.id) ? 'bg-teal-500 text-white border-teal-600 shadow-md' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
                                     ))}
                                 </div>
                             </div>
@@ -1564,7 +1853,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                 <label className="text-[10px] font-bold text-gray-400 ml-1 mb-2 block">參與分攤 (誰使用了公費?)</label>
                                 <div className="flex flex-wrap gap-2">
                                     {members.map(m => (
-                                        <button key={m.id} type="button" onClick={() => toggleFundInvolved(m.name)} className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${fundForm.involvedMembers.includes(m.name) ? 'bg-red-400 text-white border-red-500 shadow-md' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
+                                        <button key={m.id} type="button" onClick={() => toggleFundInvolved(m.id)} className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${fundForm.involvedMembers.includes(m.id) ? 'bg-red-400 text-white border-red-500 shadow-md' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
                                     ))}
                                 </div>
                             </div>
@@ -1619,12 +1908,23 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                        </div>
                        <h3 className="text-xl font-black text-cocoa mb-2">確認收款？</h3>
                        <p className="text-sm font-bold text-gray-400 mb-2 leading-relaxed">
-                           您確定 <span className="text-sage-dark font-black">[{settleConfirm.memberName}]</span><br/>已經將 <span className="text-cocoa font-black">NT$ {settleConfirm.amount.toLocaleString()}</span><br/>繳清給代墊人嗎？
+                           您確定 <span className="text-sage-dark font-black">[{settleConfirm.memberName}]</span><br/>已經將{' '}
+                           <span className="text-cocoa font-black">
+                             {settleConfirm.amount !== null
+                               ? `NT$ ${settleConfirm.amount.toLocaleString()}`
+                               : `${settleConfirm.currency} ${settleConfirm.origAmount.toLocaleString()}`}
+                           </span>
+                           <br/>繳清給代墊人嗎？
                        </p>
+                       {settleConfirm.amount === null && (
+                         <p className="text-[11px] font-bold text-amber-600 mb-2">
+                           {formatMissingRateWarning(settleConfirm.currency)}
+                         </p>
+                       )}
                    </div>
                    <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
                        <button onClick={() => setSettleConfirm(null)} className="flex-1 py-3.5 rounded-2xl bg-white text-gray-400 font-bold border-2 border-beige-dark hover:bg-gray-50 transition-colors">取消</button>
-                       <button onClick={() => performToggle(settleConfirm.exp, settleConfirm.memberName)} className="flex-1 py-3.5 rounded-2xl bg-sage text-white font-bold shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all">確定繳清</button>
+                       <button onClick={() => performToggle(settleConfirm.exp, settleConfirm.memberId, settleConfirm.memberName)} className="flex-1 py-3.5 rounded-2xl bg-sage text-white font-bold shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all">確定繳清</button>
                    </div>
                </div>
            </div>,

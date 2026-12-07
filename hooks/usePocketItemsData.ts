@@ -1,11 +1,27 @@
 import { useState } from 'react';
-import { PocketItem, ScheduleItem, Member } from '../types';
+import { PocketItem, ScheduleItem, Member, TripLimits } from '../types';
 import { savePocketItem, deletePocketItem, saveScheduleItem } from '../services/tripService';
+import { formatTripErrorMessage, isTripReadOnly, TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 
-export const usePocketItemsData = (currentTripId: string) => {
+export const usePocketItemsData = (
+  currentTripId: string,
+  tripLimits?: TripLimits | null,
+  onError?: (message: string) => void
+) => {
   const [pocketItems, setPocketItems] = useState<PocketItem[]>([]);
 
+  const ensureEditable = (): boolean => {
+    if (isTripReadOnly({ limits: tripLimits })) {
+      onError?.(TRIP_READONLY_NOTICE);
+      return false;
+    }
+    return true;
+  };
+
   const handleAddPocketItem = async (item: Omit<PocketItem, 'id' | 'createdAt'>): Promise<void> => {
+    if (!ensureEditable()) {
+      throw new Error(TRIP_READONLY_NOTICE);
+    }
     const newItem: PocketItem = {
       ...item,
       id: Date.now().toString(),
@@ -21,6 +37,9 @@ export const usePocketItemsData = (currentTripId: string) => {
   };
 
   const handleUpdatePocketItem = async (updated: PocketItem): Promise<void> => {
+    if (!ensureEditable()) {
+      throw new Error(TRIP_READONLY_NOTICE);
+    }
     setPocketItems(prev => prev.map(p => p.id === updated.id ? updated : p));
     try {
       await savePocketItem(currentTripId, updated);
@@ -31,19 +50,22 @@ export const usePocketItemsData = (currentTripId: string) => {
   };
 
   const handleDeletePocketItem = (id: string) => {
+    if (!ensureEditable()) return;
     setPocketItems(prev => prev.filter(p => String(p.id) !== String(id)));
     deletePocketItem(currentTripId, id).catch(err => {
       console.error('Failed to delete pocket item:', err);
+      onError?.(formatTripErrorMessage(err));
     });
   };
 
   const handleAddToScheduleFromPocket = (
-    item: PocketItem, 
-    targetDate: string, 
-    time: string, 
-    fallbackDate: string = '', 
+    item: PocketItem,
+    targetDate: string,
+    time: string,
+    fallbackDate: string = '',
     members: Member[] = []
   ) => {
+    if (!ensureEditable()) return;
     const newScheduleItem: ScheduleItem = {
       id: Date.now().toString(),
       date: targetDate || fallbackDate,
@@ -63,12 +85,14 @@ export const usePocketItemsData = (currentTripId: string) => {
     };
     saveScheduleItem(currentTripId, newScheduleItem).catch(err => {
       console.error('Failed to add schedule item from pocket:', err);
+      onError?.(formatTripErrorMessage(err));
     });
 
     const updatedPocket: PocketItem = { ...item, assignedDate: targetDate };
     setPocketItems(prev => prev.map(p => p.id === item.id ? updatedPocket : p));
     savePocketItem(currentTripId, updatedPocket).catch(err => {
       console.error('Failed to update assignedDate in pocket:', err);
+      onError?.(formatTripErrorMessage(err));
     });
   };
 

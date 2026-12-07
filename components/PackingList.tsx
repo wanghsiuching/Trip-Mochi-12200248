@@ -21,6 +21,7 @@ import {
 import { TodoItem, Member } from '../types';
 import { Avatar } from '../src/avatar/Avatar';
 import { AutoWrapInput } from './AutoWrapInput';
+import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 
 export type PackingCategoryKey = 'clothes' | 'toiletries' | 'electronics' | 'documents' | 'medicine' | 'other';
 
@@ -249,6 +250,13 @@ export const PackingList: React.FC<PackingListProps> = ({
 
   return (
     <div className="w-full space-y-4 animate-scale-in pb-16">
+      {isReadOnly && (
+        <div className="bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
+          <Lock size={14} className="flex-shrink-0 text-[#9E6A03]" />
+          <span>{TRIP_READONLY_NOTICE}</span>
+        </div>
+      )}
+
       {/* Member Avatar Selector Pills */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
         {members.map((m) => {
@@ -283,12 +291,14 @@ export const PackingList: React.FC<PackingListProps> = ({
       </div>
 
       {/* Top Quick Add Bar for Selected Member */}
-      {!isReadOnly && (
         <div className="bg-white p-3.5 sm:p-4 rounded-[2rem] border-2 border-beige-dark shadow-hard-sm">
-          {!isAddingGlobal ? (
+          {(!isAddingGlobal || isReadOnly) ? (
             <button
-              onClick={() => setIsAddingGlobal(true)}
-              className="w-full py-2.5 px-4 bg-beige-light/80 hover:bg-beige-light text-cocoa/70 hover:text-cocoa rounded-2xl border-2 border-dashed border-beige-dark flex items-center justify-between text-xs font-bold transition-all active:scale-[0.99]"
+              type="button"
+              disabled={isReadOnly}
+              title={isReadOnly ? TRIP_READONLY_NOTICE : '新增行李物品'}
+              onClick={() => !isReadOnly && setIsAddingGlobal(true)}
+              className="w-full py-2.5 px-4 bg-beige-light/80 hover:bg-beige-light text-cocoa/70 hover:text-cocoa rounded-2xl border-2 border-dashed border-beige-dark flex items-center justify-between text-xs font-bold transition-all active:scale-[0.99] disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-full bg-sage-light text-sage flex items-center justify-center border border-sage/30">
@@ -375,7 +385,6 @@ export const PackingList: React.FC<PackingListProps> = ({
           </form>
         )}
         </div>
-      )}
 
       {/* Total Progress Summary Banner */}
       <div className="bg-white p-4 rounded-[2rem] border-2 border-beige-dark shadow-hard-sm flex items-center justify-between gap-3">
@@ -545,58 +554,58 @@ export const PackingList: React.FC<PackingListProps> = ({
                       </button>
 
                       {/* Action buttons */}
-                      {!isReadOnly && (
                         <div className="flex items-center gap-1 flex-shrink-0">
                           <button
                             type="button"
+                            disabled={isReadOnly}
                             onClick={() => startEdit(item)}
-                            className="p-1.5 text-gray-400 hover:text-sage transition-colors rounded-lg hover:bg-white"
-                            title="編輯"
+                            className="p-1.5 text-gray-400 hover:text-sage transition-colors rounded-lg hover:bg-white disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:text-gray-400"
+                            title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯'}
                           >
                             <Edit2 size={13} />
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDelete(item.id)}
-                            className="p-1.5 text-gray-400 hover:text-red-500 transition-colors rounded-lg hover:bg-white"
-                            title="刪除"
+                            disabled={isReadOnly}
+                            onClick={() => !isReadOnly && onDelete(item.id)}
+                            className="p-1.5 text-gray-400 hover:text-red-500 transition-colors rounded-lg hover:bg-white disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:text-gray-400"
+                            title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除'}
                           >
                             <Trash2 size={13} />
                           </button>
                         </div>
-                      )}
                     </div>
                   );
                 })}
 
                 {/* In-Card Quick Add Input Form */}
-                {!isReadOnly && (
                   <form
                     onSubmit={(e) => handleAddCategoryItem(cat.key, e)}
                     className="pt-2.5 flex items-center gap-2"
                   >
                     <AutoWrapInput
                       type="text"
+                      disabled={isReadOnly}
                       value={inputValue}
                       onChange={(e) => setCategoryInputs(prev => ({ ...prev, [cat.key]: e.target.value }))}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && !isReadOnly) {
                           e.currentTarget.form?.requestSubmit();
                         }
                       }}
-                      placeholder={`+ 新增${cat.label}（按 Enter 或點擊新增）...`}
-                      className="flex-1 bg-beige-light/80 focus:bg-white text-cocoa px-3.5 py-2 rounded-xl border border-beige-dark focus:border-sage font-bold text-xs outline-none transition-all shadow-inner placeholder:text-gray-400"
+                      placeholder={isReadOnly ? TRIP_READONLY_NOTICE : `+ 新增${cat.label}（按 Enter 或點擊新增）...`}
+                      className="flex-1 bg-beige-light/80 focus:bg-white text-cocoa px-3.5 py-2 rounded-xl border border-beige-dark focus:border-sage font-bold text-xs outline-none transition-all shadow-inner placeholder:text-gray-400 disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                     <button
                       type="submit"
-                      disabled={!inputValue.trim()}
-                      className="px-3.5 py-2 bg-sage hover:bg-sage-dark disabled:opacity-40 text-white font-black text-xs rounded-xl transition-all shadow-xs active:scale-95 flex-shrink-0 flex items-center gap-1"
+                      disabled={isReadOnly || !inputValue.trim()}
+                      title={isReadOnly ? TRIP_READONLY_NOTICE : '新增'}
+                      className="px-3.5 py-2 bg-sage hover:bg-sage-dark disabled:opacity-40 disabled:cursor-not-allowed text-white font-black text-xs rounded-xl transition-all shadow-xs active:scale-95 flex-shrink-0 flex items-center gap-1"
                     >
                       <Plus size={14} strokeWidth={3} />
                       <span>新增</span>
                     </button>
                   </form>
-                )}
               </div>
             </div>
           );

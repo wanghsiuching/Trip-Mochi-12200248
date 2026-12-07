@@ -23,7 +23,7 @@ import { PocketItem, Journal, ScheduleItem, SavedTrip, TripDay, TripLimits } fro
 import { compressBase64IfNeeded, calculateImageBudget, balanceImagesForDocument } from '../utils/imageService';
 import { buildDuplicateTripPayload, partitionWritesIntoBatches, SubcollectionWriteOp } from '../src/utils/duplicateTripHelpers';
 import { fetchAppConfig } from '../src/services/userService';
-import { computeDefaultTripLimits, isLegacyTrip, formatTripErrorMessage } from '../src/utils/tripLimits';
+import { computeDefaultTripLimits, formatTripErrorMessage } from '../src/utils/tripLimits';
 
 const BOOKING_SUBCOLLECTIONS = new Set(['flights', 'accommodations', 'carRentals']);
 
@@ -208,25 +208,6 @@ export interface TripOwnerContext {
   email: string;
   displayName: string;
 }
-
-export interface ClaimLegacyTripResult {
-  tripId: string;
-  tripName: string;
-  ownerUid: string;
-  memberUids: string[];
-  memberCount: number;
-  dayCount: number;
-  limits: TripLimits;
-}
-
-export type ClaimLegacyTripOutcome =
-  | { ok: true; status: 'claimed'; result: ClaimLegacyTripResult }
-  | {
-      ok: false;
-      status: 'invalid-input' | 'not-found' | 'already-owner' | 'has-other-owner' | 'error';
-      message: string;
-      result?: ClaimLegacyTripResult;
-    };
 
 const buildTripLimitsPayload = async (): Promise<TripLimits> => {
   const appConfig = await fetchAppConfig();
@@ -688,109 +669,6 @@ export const joinTripByCode = async (code: string): Promise<any> => {
   }
 };
 
-/**
- * Claims a legacy trip (without ownerUid) for the signed-in active user.
- * Returns a structured outcome so expected validation states never spam console.error.
- */
-export const claimLegacyTrip = async (
-  tripId: string,
-  owner: TripOwnerContext
-): Promise<ClaimLegacyTripOutcome> => {
-  const cleanId = tripId.trim().toUpperCase();
-  if (!cleanId) {
-    return { ok: false, status: 'invalid-input', message: '請輸入 6 碼行程代碼' };
-  }
-  if (!owner?.uid) {
-    return { ok: false, status: 'invalid-input', message: '尚未登入，無法認領行程' };
-  }
-
-  try {
-    const tripRef = doc(db, 'trips', cleanId);
-    const snap = await getDoc(tripRef);
-    if (!snap.exists()) {
-      return { ok: false, status: 'not-found', message: '找不到此行程碼，請檢查是否輸入正確。' };
-    }
-
-    const data = snap.data() as Record<string, any>;
-    const resolvedName = typeof data.name === 'string' && data.name.trim() ? data.name.trim() : '未命名行程';
-    const dayCount = Array.isArray(data.tripDays) && data.tripDays.length > 0 ? data.tripDays.length : 1;
-
-    if (!isLegacyTrip(data)) {
-      if (data.ownerUid === owner.uid) {
-        const existingLimits: TripLimits =
-          data.limits && typeof data.limits === 'object'
-            ? {
-                maxDays: typeof data.limits.maxDays === 'number' ? data.limits.maxDays : 14,
-                maxMembers: typeof data.limits.maxMembers === 'number' ? data.limits.maxMembers : 10,
-                expiresAt: data.limits.expiresAt ?? null,
-                locked: Boolean(data.limits.locked),
-              }
-            : await buildTripLimitsPayload();
-        return {
-          ok: false,
-          status: 'already-owner',
-          message: '您已經是此行程的擁有者，無需重複認領。',
-          result: {
-            tripId: cleanId,
-            tripName: resolvedName,
-            ownerUid: owner.uid,
-            memberUids: Array.isArray(data.memberUids) ? data.memberUids : [owner.uid],
-            memberCount: typeof data.memberCount === 'number' ? data.memberCount : 1,
-            dayCount,
-            limits: existingLimits,
-          },
-        };
-      }
-      return {
-        ok: false,
-        status: 'has-other-owner',
-        message: '此行程已有擁有者，無法認領。請向擁有者索取邀請碼加入。',
-      };
-    }
-
-    const limits = await buildTripLimitsPayload();
-
-    const batch = writeBatch(db);
-    batch.update(tripRef, {
-      ownerUid: owner.uid,
-      memberUids: [owner.uid],
-      memberCount: 1,
-      dayCount,
-      limits,
-      claimedFromLegacy: true,
-      claimedAt: serverTimestamp(),
-    });
-    batch.set(doc(db, 'trips', cleanId, 'tripMembers', owner.uid), {
-      uid: owner.uid,
-      email: owner.email || '',
-      displayName: owner.displayName || '旅伴',
-      role: 'owner',
-      joinedAt: serverTimestamp(),
-    });
-    await batch.commit();
-
-    return {
-      ok: true,
-      status: 'claimed',
-      result: {
-        tripId: cleanId,
-        tripName: resolvedName,
-        ownerUid: owner.uid,
-        memberUids: [owner.uid],
-        memberCount: 1,
-        dayCount,
-        limits,
-      },
-    };
-  } catch (err) {
-    console.warn('claimLegacyTrip error:', err);
-    return {
-      ok: false,
-      status: 'error',
-      message: formatTripErrorMessage(err, '認領舊行程失敗，請稍後再試'),
-    };
-  }
-};
 
 /**
  * Fetches trips where the signed-in user is in `memberUids` (single query, NOT onSnapshot).
@@ -811,7 +689,6 @@ export const fetchUserTrips = async (uid: string): Promise<SavedTrip[]> => {
         name: typeof data.name === 'string' && data.name.trim() ? data.name.trim() : '未命名行程',
         date: firstDate,
         ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : undefined,
-        isLegacy: isLegacyTrip(data),
       };
     });
   } catch (err) {
@@ -1464,72 +1341,73 @@ export const reorderScheduleItems = async (
   });
 };
 
+export interface UpdateTripDaysAndScheduleOptions {
+  scheduleOrderIds?: string[];
+  pocketItemsToUpdate?: PocketItem[];
+}
+
 /**
  * Coordinated update for tripDays and scheduleItems.
- * Performs a single atomic batch diff update for subcollection scheduleItems and updates
- * tripDays/scheduleOrder in the root doc.
- * Never writes the heavy scheduleItems array into root doc, preventing write-stream exhaustion.
+ * Upserts only caller-supplied items via merge:true and deletes ONLY ids explicitly listed in deletedItemIds.
+ * Never scans & deletes remote subcollection items absent from the local array (prevents multi-user overwrite loss).
  */
 export const updateTripDaysAndSchedule = async (
-  tripId: string, 
-  tripDays: any[], 
-  scheduleItems: ScheduleItem[]
+  tripId: string,
+  tripDays: any[],
+  scheduleItems: ScheduleItem[],
+  deletedItemIds: string[] = [],
+  options?: UpdateTripDaysAndScheduleOptions
 ): Promise<void> => {
   if (!tripId) return;
   return queueWrite(async () => {
     try {
-      const orderIds = scheduleItems.map(i => String(i.id));
-      const newIds = new Set(orderIds);
-      const scheduleColRef = collection(db, 'trips', tripId, 'scheduleItems');
-      const existingSnap = await getDocs(scheduleColRef);
-      const existingMap = new Map<string, any>();
-      for (const d of existingSnap.docs) {
-        existingMap.set(d.id, d.data());
-      }
+      const deletedSet = new Set(
+        Array.isArray(deletedItemIds)
+          ? deletedItemIds.map(id => String(id || '').trim()).filter(Boolean)
+          : []
+      );
+      const orderIds = Array.isArray(options?.scheduleOrderIds)
+        ? options.scheduleOrderIds.map(id => String(id))
+        : scheduleItems.map(i => String(i.id));
 
       const batch = writeBatch(db);
       let batchCount = 0;
 
-      // 1. Delete items no longer in scheduleItems
-      for (const existingDoc of existingSnap.docs) {
-        if (!newIds.has(existingDoc.id)) {
-          batch.delete(existingDoc.ref);
-          batchCount++;
-        }
+      // 1. Delete ONLY items explicitly requested for deletion
+      for (const delId of deletedSet) {
+        const delRef = doc(db, 'trips', tripId, 'scheduleItems', delId);
+        batch.delete(delRef);
+        batchCount++;
       }
 
-      // 2. Only write new items or update changed properties (e.g. date, order)
+      // 2. Upsert caller-supplied schedule items using merge:true (preserving existing order)
       for (let idx = 0; idx < scheduleItems.length; idx++) {
         const item = scheduleItems[idx];
         if (!item || !item.id) continue;
         const itemId = String(item.id);
+        if (deletedSet.has(itemId)) continue;
         const itemRef = doc(db, 'trips', tripId, 'scheduleItems', itemId);
-        const existingData = existingMap.get(itemId);
-        const targetOrder = item.order !== undefined ? item.order : idx;
+        const targetOrder = typeof item.order === 'number' ? item.order : idx;
+        batch.set(itemRef, cleanData({ ...item, order: targetOrder }), { merge: true });
+        batchCount++;
+      }
 
-        if (!existingData) {
-          batch.set(itemRef, cleanData({ ...item, order: targetOrder }));
+      // 3. Synchronize any affected pocketItems (e.g., assignedDate during day swap) in the same atomic batch
+      if (Array.isArray(options?.pocketItemsToUpdate)) {
+        for (const pocket of options.pocketItemsToUpdate) {
+          if (!pocket || !pocket.id) continue;
+          const pocketRef = doc(db, 'trips', tripId, 'pocketItems', String(pocket.id));
+          batch.set(pocketRef, cleanData({ ...pocket }), { merge: true });
           batchCount++;
-        } else {
-          const updates: Record<string, any> = {};
-          if (existingData.date !== item.date) updates.date = item.date;
-          if (existingData.order !== targetOrder) updates.order = targetOrder;
-          if (existingData.time !== item.time) updates.time = item.time;
-          if (existingData.title !== item.title) updates.title = item.title;
-
-          if (Object.keys(updates).length > 0) {
-            batch.update(itemRef, updates);
-            batchCount++;
-          }
         }
       }
 
-      // 3. Update root document with tripDays, dayCount, and scheduleOrder (NEVER bloated scheduleItems)
+      // 4. Update root document with tripDays, dayCount, and scheduleOrder (NEVER bloated scheduleItems)
       const tripRef = doc(db, 'trips', tripId);
-      batch.set(tripRef, { 
-        tripDays: cleanData(tripDays), 
+      batch.set(tripRef, {
+        tripDays: cleanData(tripDays),
         dayCount: Array.isArray(tripDays) ? tripDays.length : 0,
-        scheduleOrder: orderIds 
+        scheduleOrder: orderIds
       }, { merge: true });
       batchCount++;
 
@@ -1545,8 +1423,7 @@ export const updateTripDaysAndSchedule = async (
 
 /**
  * Atomically updates a day's date, location, and fruit, while synchronizing all schedule items
- * belonging to that day to the new date.
- * Committed in a single atomic batch so no items or day cards are ever lost or desynced.
+ * and pocketItems assigned to that day to the new date in a single atomic batch.
  */
 export const updateTripDayDateAndDetails = async (
   tripId: string,
@@ -1555,7 +1432,8 @@ export const updateTripDayDateAndDetails = async (
   newLocation: string,
   newFruit: string,
   allTripDays: TripDay[],
-  allScheduleItems: ScheduleItem[]
+  allScheduleItems: ScheduleItem[],
+  allPocketItems: PocketItem[] = []
 ): Promise<void> => {
   if (!tripId) return;
   return queueWrite(async () => {
@@ -1563,23 +1441,31 @@ export const updateTripDayDateAndDetails = async (
       const batch = writeBatch(db);
 
       // 1. Update tripDays in memory and sort chronologically
-      const updatedDays = allTripDays.map(d => 
+      const updatedDays = allTripDays.map(d =>
         d.date === oldDate ? { ...d, date: newDate, location: newLocation, fruit: newFruit } : d
       ).sort((a, b) => a.date.localeCompare(b.date));
 
       // 2. Identify all items on this day that need their date updated
-      const updatedSchedule = allScheduleItems.map(item => 
+      const updatedSchedule = allScheduleItems.map(item =>
         item.date === oldDate ? { ...item, date: newDate } : item
       );
 
-      // 3. Atomically update affected subcollection items (ONLY the date field! No heavy re-uploads)
+      // 3. Atomically sync affected subcollection items & pocketItems when date changes
       if (oldDate !== newDate) {
         const affectedItems = allScheduleItems.filter(item => item.date === oldDate);
         for (const item of affectedItems) {
           if (item && item.id) {
             const itemRef = doc(db, 'trips', tripId, 'scheduleItems', String(item.id));
-            batch.update(itemRef, { date: newDate });
+            batch.set(itemRef, cleanData({ ...item, date: newDate }), { merge: true });
           }
+        }
+
+        const affectedPockets = Array.isArray(allPocketItems)
+          ? allPocketItems.filter(p => p && p.assignedDate === oldDate && p.id)
+          : [];
+        for (const pocket of affectedPockets) {
+          const pocketRef = doc(db, 'trips', tripId, 'pocketItems', String(pocket.id));
+          batch.set(pocketRef, cleanData({ ...pocket, assignedDate: newDate }), { merge: true });
         }
       }
 
@@ -1607,62 +1493,26 @@ export const updateTripField = async (tripId: string, field: string, value: any)
   if (!tripId) return;
   return queueWrite(async () => {
     try {
-      // If updating scheduleItems, route through coordinated updateTripDaysAndSchedule logic
+      // If updating scheduleItems, upsert only caller-supplied items with merge:true (never delete remote collaborators' items)
       if (field === 'scheduleItems' && Array.isArray(value)) {
-        const scheduleColRef = collection(db, 'trips', tripId, 'scheduleItems');
-        const existingSnap = await getDocs(scheduleColRef);
-        const existingMap = new Map<string, any>();
-        for (const d of existingSnap.docs) {
-          existingMap.set(d.id, d.data());
-        }
-        const newIds = new Set(value.map(s => String(s.id)));
-
         const batch = writeBatch(db);
         let batchCount = 0;
 
-        // 1. Delete items no longer in list
-        for (const existingDoc of existingSnap.docs) {
-          if (!newIds.has(existingDoc.id)) {
-            batch.delete(existingDoc.ref);
-            batchCount++;
-          }
-        }
-
-        // 2. Only set new items or update changed properties (e.g. date, order)
         for (let idx = 0; idx < value.length; idx++) {
           const item = value[idx];
           if (!item || !item.id) continue;
           const itemId = String(item.id);
           const itemRef = doc(db, 'trips', tripId, 'scheduleItems', itemId);
-          const existingData = existingMap.get(itemId);
-          const targetOrder = item.order !== undefined ? item.order : idx;
-
-          if (!existingData) {
-            const itemWithOrder = {
-              ...item,
-              order: targetOrder
-            };
-            batch.set(itemRef, cleanData(itemWithOrder));
-            batchCount++;
-          } else {
-            const updates: Record<string, any> = {};
-            if (existingData.date !== item.date) updates.date = item.date;
-            if (existingData.order !== targetOrder) updates.order = targetOrder;
-            if (existingData.time !== item.time) updates.time = item.time;
-            if (existingData.title !== item.title) updates.title = item.title;
-
-            if (Object.keys(updates).length > 0) {
-              batch.update(itemRef, updates);
-              batchCount++;
-            }
-          }
+          const targetOrder = typeof item.order === 'number' ? item.order : idx;
+          batch.set(itemRef, cleanData({ ...item, order: targetOrder }), { merge: true });
+          batchCount++;
         }
 
         const tripRef = doc(db, 'trips', tripId);
         const orderIds = value.map(i => String(i.id));
-        batch.set(tripRef, { 
+        batch.set(tripRef, {
           scheduleItems: [],
-          scheduleOrder: orderIds 
+          scheduleOrder: orderIds
         }, { merge: true });
         batchCount++;
 

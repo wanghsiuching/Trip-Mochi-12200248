@@ -270,10 +270,6 @@ export async function assignAdminTripOwner(
       dayCount: assigned.dayCount,
       limits: assigned.limits,
     };
-    if (assigned.isLegacyClaim) {
-      updatePayload.claimedFromLegacy = true;
-      updatePayload.claimedAt = serverTimestamp();
-    }
     batch.update(tripRef, updatePayload);
 
     batch.set(

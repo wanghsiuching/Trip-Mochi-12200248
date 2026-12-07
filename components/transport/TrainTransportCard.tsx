@@ -16,6 +16,7 @@ import { defaultMapProvider } from './MapProvider';
 import { TransportDetails } from './TransportDetails';
 import { getTransportMeta } from './TransportIcon';
 import { formatTicketAmount } from '../../src/utils/splitCost';
+import { formatMissingRateWarning } from '../../utils/currency';
 
 interface TrainTransportCardProps {
   item: TransportItemModel;
@@ -332,7 +333,7 @@ export const TrainTransportCard: React.FC<TrainTransportCardProps> = ({
                       </span>
                     )}
 
-                    {ts.hasServiceFee && ts.serviceFeePercentage > 0 && ts.unitPrice > 0 && (
+                    {ts.hasServiceFee && ts.serviceFeePercentage !== 0 && ts.unitPrice > 0 && (
                       <span className="text-[10px] font-black text-[#8C6219] bg-[#FFF8EB] border border-[#F3E3C6] px-1.5 py-0.5 rounded-md">
                         含 {ts.serviceFeePercentage}% 手續費
                       </span>
@@ -353,6 +354,9 @@ export const TrainTransportCard: React.FC<TrainTransportCardProps> = ({
                       {ts.totalTWD !== undefined && (
                         <span className="text-[#8C8272]">(約 NT$ {ts.totalTWD.toLocaleString()})</span>
                       )}
+                      {ts.missingRateCurrency && (
+                        <span className="text-amber-700 font-bold">({formatMissingRateWarning(ts.missingRateCurrency)})</span>
+                      )}
                       {ts.peopleCount > 0 && (
                         <span className="text-[#8C8272]">· {ts.peopleCount} 人分攤</span>
                       )}
@@ -368,7 +372,7 @@ export const TrainTransportCard: React.FC<TrainTransportCardProps> = ({
                         >
                           <span>+ {extra.name}</span>
                           <span>{extra.currency} {formatTicketAmount(extra.totalWithFee)}/人</span>
-                          {extra.hasServiceFee && extra.serviceFeePercentage > 0 && (
+                          {extra.hasServiceFee && extra.serviceFeePercentage !== 0 && (
                             <span className="text-blue-600">(含{extra.serviceFeePercentage}%)</span>
                           )}
                         </span>

@@ -11,7 +11,6 @@ import {
   setPersistence,
   browserLocalPersistence
 } from 'firebase/auth';
-import { getStorage } from 'firebase/storage';
 
 // Clean up any legacy or corrupt IndexedDB Firestore databases from previous sessions
 // that may contain an exhausted backlog of queued offline writes
@@ -47,7 +46,6 @@ const firebaseConfig = {
   apiKey: "AIzaSyCQj0FvTNuk3mUj0Yc2BduSdnxegwY1xJs",
   authDomain: "tripmochi2026.firebaseapp.com",
   projectId: "tripmochi2026",
-  storageBucket: "tripmochi2026.firebasestorage.app",
   messagingSenderId: "234123446942",
   appId: "1:234123446942:web:dbb5513393554a3868498f"
 };
@@ -75,6 +73,4 @@ setPersistence(auth, browserLocalPersistence).catch((err) => {
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-const storage = getStorage(app);
-
-export { auth, googleProvider, db, storage };
+export { auth, googleProvider, db };

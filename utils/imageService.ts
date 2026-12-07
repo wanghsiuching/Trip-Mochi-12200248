@@ -10,12 +10,12 @@
  * 3. 心理視覺 WebP 編碼（Psycho-Visual Quantization）：
  *    - 採用 0.78～0.82 心理視覺黃金壓縮係數，結合 Unsharp Mask 邊緣微對比增強。
  *    - 手機拍攝 5MB～8MB 原圖上傳後直接降至約 40KB～75KB（瘦身超過 98%），肉眼幾乎無損。
- * 4. 混合雲端存儲支援（Firebase Storage + 輕量 Base64 雙軌無縫回退）。
+ * 4. 輕量 Base64 本機直壓存儲架構（結合容量預算與自動縮圖，確保單一文件低於 Firestore 1MB 上限）。
  * 5. HEIC / HEIF iPhone 照片自動轉碼支援。
  */
 
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { storage } from '../firebase';
+export const MAX_DOCUMENT_IMAGE_CHARS = 680000;
+export const DEFAULT_MAX_IMAGES_PER_ITEM = 10;
 
 const isHeicFile = (file: File): boolean => {
   const fileName = (file.name || '').toLowerCase();
@@ -416,51 +416,23 @@ export const compressBase64IfNeeded = async (
 };
 
 /**
- * 混合雲端存儲上傳器：
- * 優先上傳至 Firebase Storage 產生超輕量 HTTPS URL (僅 0.1KB)；
- * 若未配置 Storage 或離線，則自動回退至極致無損 1200px WebP Base64。
+ * 本機近無損圖片壓縮器：
+ * 直接將圖片壓縮為輕量 1200px WebP/JPEG Base64 字串回傳（不使用雲端檔案空間）。
+ * 保留 tripId 參數以維持既有呼叫簽名相容。
  */
 export const uploadOrCompressImage = async (
-  file: File, 
-  tripId?: string,
+  file: File,
+  _tripId?: string,
   options: ImageCompressionOptions = {}
 ): Promise<string> => {
-  const base64 = await compressImageToBase64(file, {
+  return await compressImageToBase64(file, {
     maxWidth: 1200,
     quality: 0.76,
     maxChars: 160000,
     sharpen: true,
     sharpenAmount: 0.08,
-    ...options
+    ...options,
   });
-  
-  if (storage && tripId) {
-    try {
-      const fileName = `trips/${tripId}/${Date.now()}_${Math.random().toString(36).substring(2, 7)}.webp`;
-      const storageRef = ref(storage, fileName);
-      
-      const res = await fetch(base64);
-      const blob = await res.blob();
-      
-      const uploadTask = async () => {
-        const snapshot = await uploadBytes(storageRef, blob, {
-          contentType: 'image/webp',
-          cacheControl: 'public, max-age=31536000',
-        });
-        return await getDownloadURL(snapshot.ref);
-      };
-
-      const downloadUrl = await Promise.race([
-        uploadTask(),
-        new Promise<string>((_, reject) => setTimeout(() => reject(new Error('Storage upload timeout')), 5000))
-      ]);
-      return downloadUrl;
-    } catch (storageErr) {
-      console.warn('Firebase Storage upload fallback to ultra-compact Base64:', storageErr);
-    }
-  }
-
-  return base64;
 };
 
 /**
@@ -468,7 +440,7 @@ export const uploadOrCompressImage = async (
  */
 export const balanceImagesForDocument = async (
   images: string[],
-  maxTotalChars: number = 680000
+  maxTotalChars: number = MAX_DOCUMENT_IMAGE_CHARS
 ): Promise<string[]> => {
   if (!Array.isArray(images) || images.length === 0) return [];
   const base64Indices: number[] = [];
@@ -496,6 +468,150 @@ export const balanceImagesForDocument = async (
       return Promise.resolve(img);
     })
   );
+};
+
+export interface ImageCapacityGuardResult {
+  images: string[];
+  notice: string | null;
+  limitReached: boolean;
+  autoShrunk: boolean;
+}
+
+const getBase64TotalChars = (images: string[]): number =>
+  images.reduce((sum, img) => sum + (typeof img === 'string' && img.startsWith('data:image/') ? img.length : 0), 0);
+
+/**
+ * 檢查並平衡現有與新增圖片的張數與容量預算，確保單一 Firestore 文件遠低於 1MB 上限，
+ * 並在超過限制或自動縮小時回傳明確的使用者提示訊息（絕不靜默失敗）。
+ */
+export const applyImageCapacityGuard = async (
+  existingImages: string[],
+  newImages: string[],
+  options: {
+    maxCount?: number;
+    maxTotalChars?: number;
+    overshotCount?: number;
+    hasLargeOriginalFile?: boolean;
+    failedCount?: number;
+    balancer?: (imgs: string[], maxTotalChars: number) => Promise<string[]>;
+  } = {}
+): Promise<ImageCapacityGuardResult> => {
+  const maxCount = options.maxCount ?? DEFAULT_MAX_IMAGES_PER_ITEM;
+  const maxTotalChars = options.maxTotalChars ?? MAX_DOCUMENT_IMAGE_CHARS;
+  const balancer = options.balancer ?? balanceImagesForDocument;
+
+  if (newImages.length === 0 && (options.overshotCount ?? 0) > 0) {
+    return {
+      images: existingImages,
+      notice: `這個項目照片已達上限（最多 ${maxCount} 張）`,
+      limitReached: true,
+      autoShrunk: false,
+    };
+  }
+
+  const combined = [...existingImages, ...newImages];
+  const rawTotalChars = getBase64TotalChars(combined);
+  let balanced = await balancer(combined, maxTotalChars);
+  let balancedTotalChars = getBase64TotalChars(balanced);
+
+  const shrunkByBalancer = rawTotalChars > maxTotalChars && balancedTotalChars < rawTotalChars;
+  let limitReached = (options.overshotCount ?? 0) > 0;
+
+  // 若平衡壓縮後仍超過安全容量上限（例如張數過多），保留既有照片並依序裁減超額新照片
+  if (balancedTotalChars > maxTotalChars && balanced.length > existingImages.length) {
+    limitReached = true;
+    const trimmed = [...balanced];
+    while (trimmed.length > existingImages.length && getBase64TotalChars(trimmed) > maxTotalChars) {
+      trimmed.pop();
+    }
+    balanced = trimmed;
+    balancedTotalChars = getBase64TotalChars(balanced);
+  }
+
+  const autoShrunk = Boolean(options.hasLargeOriginalFile || shrunkByBalancer);
+  const parts: string[] = [];
+
+  if (limitReached) {
+    parts.push(`這個項目照片已達上限（最多 ${maxCount} 張或容量上限）`);
+  } else if (autoShrunk) {
+    parts.push('照片太大，已自動縮小');
+  }
+
+  if ((options.failedCount ?? 0) > 0) {
+    parts.push(`有 ${options.failedCount} 張照片無法讀取或格式不支援，其餘照片已保留`);
+  }
+
+  return {
+    images: balanced,
+    notice: parts.length > 0 ? parts.join('；') : null,
+    limitReached,
+    autoShrunk,
+  };
+};
+
+export const processImageFilesWithCapacity = async (
+  existingImages: string[],
+  files: FileList | File[],
+  options: {
+    maxCount?: number;
+    maxTotalChars?: number;
+    tripId?: string;
+    onProgress?: (current: number, total: number) => void;
+  } = {}
+): Promise<ImageCapacityGuardResult> => {
+  const fileArray = Array.from(files || []);
+  if (fileArray.length === 0) {
+    return { images: existingImages, notice: null, limitReached: false, autoShrunk: false };
+  }
+
+  const maxCount = options.maxCount ?? DEFAULT_MAX_IMAGES_PER_ITEM;
+  const maxTotalChars = options.maxTotalChars ?? MAX_DOCUMENT_IMAGE_CHARS;
+  const remaining = maxCount - existingImages.length;
+
+  if (remaining <= 0) {
+    return {
+      images: existingImages,
+      notice: `這個項目照片已達上限（最多 ${maxCount} 張）`,
+      limitReached: true,
+      autoShrunk: false,
+    };
+  }
+
+  const filesToProcess = fileArray.slice(0, remaining);
+  const overshotCount = fileArray.length - filesToProcess.length;
+  const expectedTotal = existingImages.length + filesToProcess.length;
+  const budget = calculateImageBudget(expectedTotal);
+
+  const newImages: string[] = [];
+  let failedCount = 0;
+  let hasLargeOriginalFile = false;
+
+  for (let i = 0; i < filesToProcess.length; i++) {
+    const file = filesToProcess[i];
+    options.onProgress?.(i + 1, filesToProcess.length);
+    try {
+      if (file.size > 1_500_000) {
+        hasLargeOriginalFile = true;
+      }
+      const compressed = await uploadOrCompressImage(file, options.tripId, budget);
+      if (compressed) {
+        newImages.push(compressed);
+      } else {
+        failedCount++;
+      }
+    } catch (err) {
+      failedCount++;
+      console.warn(`第 ${i + 1} 張圖片處理失敗:`, err);
+    }
+  }
+
+  return applyImageCapacityGuard(existingImages, newImages, {
+    maxCount,
+    maxTotalChars,
+    overshotCount,
+    hasLargeOriginalFile,
+    failedCount,
+  });
 };
 
 /**
