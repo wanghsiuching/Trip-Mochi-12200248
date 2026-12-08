@@ -615,94 +615,102 @@ export const PackingList: React.FC<PackingListProps> = ({
       {/* Recommended Presets Modal */}
       {showPresetModal && (
         <div
-          className="fixed inset-0 bg-cocoa/70 backdrop-blur-md z-[9999] flex items-center justify-center p-3 sm:p-4 animate-fade-in"
+          className="fixed inset-0 bg-[#FAF8F2] z-[9999] flex flex-col animate-fade-in"
           onClick={() => setShowPresetModal(false)}
         >
           <div
-            className="bg-beige-light w-full max-w-lg max-h-[90vh] rounded-[2rem] border-3 border-cocoa shadow-hard flex flex-col overflow-hidden animate-scale-in"
+            className="bg-[#FAF8F2] w-full h-full pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-6 py-4 bg-beige border-b-2 border-beige-dark flex justify-between items-center flex-shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-amber-500 text-white flex items-center justify-center border-2 border-amber-600 shadow-sm">
-                  <Sparkles size={18} />
+            <div className="bg-beige border-b-2 border-beige-dark flex-shrink-0">
+              <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 flex justify-between items-center">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-2xl bg-amber-500 text-white flex items-center justify-center border-2 border-amber-600 shadow-sm">
+                    <Sparkles size={18} />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black text-cocoa">行李必備推薦清單</h3>
+                    <p className="text-[10px] font-bold text-gray-400">快速加入 {selectedMember} 的行李清單</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-base font-black text-cocoa">行李必備推薦清單</h3>
-                  <p className="text-[10px] font-bold text-gray-400">快速加入 {selectedMember} 的行李清單</p>
-                </div>
+                <button onClick={() => setShowPresetModal(false)} className="p-2 bg-white rounded-full text-gray-400 hover:text-red-400 border border-beige-dark shadow-sm transition-colors">
+                  <X size={18} />
+                </button>
               </div>
-              <button onClick={() => setShowPresetModal(false)} className="text-gray-400 hover:text-cocoa p-1">
-                <X size={20} />
-              </button>
             </div>
 
             {/* Category Tabs inside Modal */}
-            <div className="p-3.5 bg-white border-b border-beige-dark flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {PACKING_CATEGORIES.map((cat) => {
-                const isSelected = selectedPresetCategory === cat.key;
-                return (
-                  <button
-                    key={cat.key}
-                    type="button"
-                    onClick={() => {
-                      setSelectedPresetCategory(cat.key);
-                      setSelectedPresets(PRESET_PACKING_ITEMS[cat.key].slice(0, 4));
-                    }}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-all ${
-                      isSelected ? 'bg-sage text-white border-sage-dark shadow-xs' : 'bg-beige-light text-cocoa/70 border-beige-dark hover:bg-beige'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-2 flex-1">
-              <div className="text-xs font-black text-cocoa mb-2">
-                推薦「{PACKING_CATEGORIES.find(c => c.key === selectedPresetCategory)?.label}」常備物品：
-              </div>
-              <div className="space-y-1.5">
-                {PRESET_PACKING_ITEMS[selectedPresetCategory].map((presetText) => {
-                  const isChecked = selectedPresets.includes(presetText);
+            <div className="bg-white border-b border-beige-dark flex-shrink-0">
+              <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-3.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {PACKING_CATEGORIES.map((cat) => {
+                  const isSelected = selectedPresetCategory === cat.key;
                   return (
                     <button
-                      key={presetText}
+                      key={cat.key}
                       type="button"
                       onClick={() => {
-                        if (isChecked) {
-                          setSelectedPresets(selectedPresets.filter(p => p !== presetText));
-                        } else {
-                          setSelectedPresets([...selectedPresets, presetText]);
-                        }
+                        setSelectedPresetCategory(cat.key);
+                        setSelectedPresets(PRESET_PACKING_ITEMS[cat.key].slice(0, 4));
                       }}
-                      className={`w-full p-3 rounded-2xl border-2 flex items-center justify-between text-left transition-all ${
-                        isChecked ? 'bg-sage-light/60 border-sage text-cocoa shadow-xs' : 'bg-white border-beige-dark text-gray-500 hover:bg-beige-light/40'
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-black whitespace-nowrap transition-all ${
+                        isSelected ? 'bg-sage text-white border-sage-dark shadow-xs' : 'bg-beige-light text-cocoa/70 border-beige-dark hover:bg-beige'
                       }`}
                     >
-                      <span className="text-xs font-bold">{presetText}</span>
-                      <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center ${
-                        isChecked ? 'bg-sage border-sage text-white' : 'border-beige-dark bg-white'
-                      }`}>
-                        {isChecked && <Check size={12} strokeWidth={3} />}
-                      </div>
+                      {cat.label}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <div className="p-4 bg-beige border-t-2 border-beige-dark flex items-center justify-between gap-3">
-              <span className="text-xs font-bold text-gray-500">已選取 {selectedPresets.length} 項</span>
-              <button
-                type="button"
-                onClick={handleAddPresets}
-                disabled={selectedPresets.length === 0}
-                className="px-5 py-2 rounded-xl bg-sage hover:bg-sage-dark disabled:opacity-40 text-white text-xs font-black border border-sage-dark shadow-sm active:scale-95"
-              >
-                加入 {selectedMember} 的行李清單 (+{selectedPresets.length})
-              </button>
+            <div className="overflow-y-auto flex-1">
+              <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 sm:py-5 space-y-2">
+                <div className="text-xs font-black text-cocoa mb-2">
+                  推薦「{PACKING_CATEGORIES.find(c => c.key === selectedPresetCategory)?.label}」常備物品：
+                </div>
+                <div className="space-y-1.5">
+                  {PRESET_PACKING_ITEMS[selectedPresetCategory].map((presetText) => {
+                    const isChecked = selectedPresets.includes(presetText);
+                    return (
+                      <button
+                        key={presetText}
+                        type="button"
+                        onClick={() => {
+                          if (isChecked) {
+                            setSelectedPresets(selectedPresets.filter(p => p !== presetText));
+                          } else {
+                            setSelectedPresets([...selectedPresets, presetText]);
+                          }
+                        }}
+                        className={`w-full p-3 rounded-2xl border-2 flex items-center justify-between text-left transition-all ${
+                          isChecked ? 'bg-sage-light/60 border-sage text-cocoa shadow-xs' : 'bg-white border-beige-dark text-gray-500 hover:bg-beige-light/40'
+                        }`}
+                      >
+                        <span className="text-xs font-bold">{presetText}</span>
+                        <div className={`w-5 h-5 rounded-lg border-2 flex items-center justify-center ${
+                          isChecked ? 'bg-sage border-sage text-white' : 'border-beige-dark bg-white'
+                        }`}>
+                          {isChecked && <Check size={12} strokeWidth={3} />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-beige border-t-2 border-beige-dark flex-shrink-0">
+              <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-3 pr-5.5 pb-1.5">
+                <span className="text-xs font-bold text-gray-500">已選取 {selectedPresets.length} 項</span>
+                <button
+                  type="button"
+                  onClick={handleAddPresets}
+                  disabled={selectedPresets.length === 0}
+                  className="px-5 py-2.5 rounded-2xl bg-sage hover:bg-sage-dark disabled:opacity-40 text-white text-xs font-black border-2 border-sage-dark shadow-hard-sage active:translate-y-1 active:shadow-none transition-all"
+                >
+                  加入 {selectedMember} 的行李清單 (+{selectedPresets.length})
+                </button>
+              </div>
             </div>
           </div>
         </div>

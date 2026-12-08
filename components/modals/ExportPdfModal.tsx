@@ -73,15 +73,15 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({ isOpen, onClose,
 
   return (
     <div 
-      className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[80] flex flex-col items-center justify-end sm:justify-center p-0 sm:p-4 animate-fade-in"
+      className="fixed inset-0 bg-[#FAF8F2] z-[80] flex flex-col animate-fade-in"
       onClick={onClose}
     >
       <div 
-        className="bg-[#FAF8F2] w-full max-h-[92vh] sm:max-h-[85vh] sm:max-w-xl sm:rounded-[2.5rem] rounded-t-[2.5rem] p-4 sm:p-6 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col overflow-hidden"
+        className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex justify-between items-center pb-3.5 border-b-2 border-beige-dark flex-shrink-0">
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3.5 border-b-2 border-beige-dark flex-shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-sage/20 text-sage flex items-center justify-center font-bold flex-shrink-0">
               <FileText size={20} />
@@ -105,7 +105,8 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({ isOpen, onClose,
         </div>
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto no-scrollbar py-3.5 space-y-3.5">
+        <div className="flex-1 overflow-y-auto no-scrollbar">
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-3.5 space-y-3.5">
           {/* Trip Summary Stat Badges */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 text-[11px] font-bold text-gray-600">
             <span className="bg-white border border-beige-dark px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs whitespace-nowrap flex-shrink-0">
@@ -245,9 +246,10 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({ isOpen, onClose,
             </button>
           </div>
         </div>
+        </div>
 
         {/* Footer */}
-        <div className="pt-3 border-t-2 border-beige-dark flex-shrink-0 flex justify-end">
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark flex-shrink-0 flex justify-end pr-5.5 pb-1.5">
           <button 
             type="button"
             onClick={onClose} 

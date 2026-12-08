@@ -56,26 +56,38 @@ export const AutoWrapInput = React.forwardRef<HTMLTextAreaElement, AutoWrapInput
 
     useLayoutEffect(() => {
       adjustHeight();
-    }, [value, defaultValue, adjustHeight]);
+    }, [value, defaultValue, rows, className, adjustHeight]);
 
     useLayoutEffect(() => {
       const el = innerRef.current;
       if (!el) return;
 
-      let rafId = requestAnimationFrame(() => adjustHeight());
+      let active = true;
+      const rafId = requestAnimationFrame(() => {
+        if (active) adjustHeight();
+      });
       let ro: ResizeObserver | undefined;
 
       if (typeof ResizeObserver !== 'undefined') {
         ro = new ResizeObserver(() => {
-          adjustHeight();
+          if (active) adjustHeight();
         });
         ro.observe(el);
       }
 
-      const handleWinResize = () => adjustHeight();
+      if (typeof document !== 'undefined' && 'fonts' in document && document.fonts?.ready) {
+        document.fonts.ready.then(() => {
+          if (active) adjustHeight();
+        }).catch(() => {});
+      }
+
+      const handleWinResize = () => {
+        if (active) adjustHeight();
+      };
       window.addEventListener('resize', handleWinResize);
 
       return () => {
+        active = false;
         cancelAnimationFrame(rafId);
         ro?.disconnect();
         window.removeEventListener('resize', handleWinResize);
@@ -102,8 +114,8 @@ export const AutoWrapInput = React.forwardRef<HTMLTextAreaElement, AutoWrapInput
         defaultValue={defaultValue}
         onChange={handleChange}
         onKeyDown={handleKeyDown}
-        className={`resize-none overflow-hidden break-words min-w-0 leading-snug ${className}`}
-        style={{ ...style, height: 'auto' }}
+        className={`resize-none overflow-hidden box-border max-w-full min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-snug ${className}`}
+        style={style}
         {...rest}
       />
     );

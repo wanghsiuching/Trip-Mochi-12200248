@@ -198,17 +198,17 @@ export const TripAccessModal: React.FC<TripAccessModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[85] flex flex-col items-center justify-end sm:justify-center sm:p-4 animate-fade-in"
+      className="fixed inset-0 bg-[#FAF8F2] z-[85] flex flex-col animate-fade-in"
       onClick={() => {
         if (!busyAction) onClose();
       }}
     >
       <div
-        className="bg-[#FAF8F2] w-full sm:max-w-lg sm:rounded-[2rem] rounded-t-[2rem] p-5 sm:p-6 shadow-2xl border-t-4 sm:border-4 border-[#E5DFD5] flex flex-col max-h-[92dvh] overflow-hidden"
+        className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b-2 border-[#E5DFD5] flex-shrink-0 gap-2">
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex items-center justify-between pb-3 border-b-2 border-[#E5DFD5] flex-shrink-0 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-2xl bg-[#EEF3EC] text-[#2D4A3A] flex items-center justify-center border border-[#D8E2D6] flex-shrink-0">
               <KeyRound size={18} strokeWidth={2.5} />
@@ -241,7 +241,8 @@ export const TripAccessModal: React.FC<TripAccessModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="overflow-y-auto custom-scroll flex-1 py-4 pr-1 space-y-5">
+        <div className="overflow-y-auto custom-scroll flex-1">
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-5">
           {/* Limits Overview */}
           <div className="grid grid-cols-3 gap-2">
             <div className="bg-white border border-[#E5DFD5] rounded-2xl p-3 text-center">
@@ -580,9 +581,10 @@ export const TripAccessModal: React.FC<TripAccessModalProps> = ({
             )}
           </div>
         </div>
+        </div>
 
         {/* Footer */}
-        <div className="pt-3 border-t-2 border-[#E5DFD5] flex-shrink-0">
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-[#E5DFD5] flex-shrink-0 pr-5.5 pb-1.5">
           <button
             type="button"
             disabled={!!busyAction}

@@ -81,18 +81,18 @@ export const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 bg-cocoa/60 z-[500] flex items-end sm:items-center justify-center sm:p-4 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 bg-[#FBF9F2] z-[500] flex flex-col animate-fade-in"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="更換成員頭像"
-        className="bg-[#FBF9F2] w-full max-h-[88dvh] sm:max-h-[88vh] sm:max-w-xl rounded-t-[2rem] sm:rounded-[2.5rem] p-4 sm:p-6 shadow-2xl flex flex-col relative overflow-hidden border-t-4 sm:border-4 border-beige-dark pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))]"
+        className="bg-[#FBF9F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col relative overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header */}
-        <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-full bg-sage-light text-sage flex items-center justify-center border border-sage/30 shadow-xs">
               <Sparkles size={18} />
@@ -112,69 +112,72 @@ export const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
           </button>
         </div>
 
-        {/* Selected Preview Banner */}
-        <div className="bg-white px-4 py-3 rounded-2xl border-2 border-beige-dark flex items-center gap-3.5 my-3 shadow-sm flex-shrink-0">
-          <div className="rounded-full bg-beige border-2 border-sage/40 p-1 shadow-inner flex-shrink-0 flex items-center justify-center">
-            <Avatar id={currentSelectedId} seed={memberName} size={56} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] font-black text-sage bg-sage-light/70 px-2.5 py-0.5 rounded-full">
-                {activeStyleInfo?.name || '簡約'} · 第 {selectedIndex + 1} 款
-              </span>
+        {/* Selected Preview & Controls */}
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex-shrink-0">
+          {/* Selected Preview Banner */}
+          <div className="bg-white px-4 py-3 rounded-2xl border-2 border-beige-dark flex items-center gap-3.5 my-3 shadow-sm">
+            <div className="rounded-full bg-beige border-2 border-sage/40 p-1 shadow-inner flex-shrink-0 flex items-center justify-center">
+              <Avatar id={currentSelectedId} seed={memberName} size={56} />
             </div>
-            <h4 className="font-black text-cocoa text-base leading-tight mt-1 truncate">{memberName}</h4>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-black text-sage bg-sage-light/70 px-2.5 py-0.5 rounded-full">
+                  {activeStyleInfo?.name || '簡約'} · 第 {selectedIndex + 1} 款
+                </span>
+              </div>
+              <h4 className="font-black text-cocoa text-base leading-tight mt-1 truncate">{memberName}</h4>
+            </div>
           </div>
-        </div>
 
-        {/* Style Tabs */}
-        <div className="flex gap-2 mb-2.5 flex-shrink-0" role="tablist" aria-label="頭像風格">
-          {AVATAR_STYLES.map((styleDef) => {
-            const isActive = selectedStyle === styleDef.id;
-            return (
-              <button
-                key={styleDef.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setSelectedStyle(styleDef.id)}
-                className={`flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-black transition-all border-2 cursor-pointer ${
-                  isActive
-                    ? 'bg-sage text-white border-sage shadow-hard-sm-sage'
-                    : 'bg-white text-cocoa border-beige-dark hover:border-sage/40'
-                }`}
-              >
-                {styleDef.name}
-              </button>
-            );
-          })}
-        </div>
+          {/* Style Tabs */}
+          <div className="flex gap-2 mb-2.5" role="tablist" aria-label="頭像風格">
+            {AVATAR_STYLES.map((styleDef) => {
+              const isActive = selectedStyle === styleDef.id;
+              return (
+                <button
+                  key={styleDef.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setSelectedStyle(styleDef.id)}
+                  className={`flex-1 min-h-[44px] py-2 px-3 rounded-xl text-xs sm:text-sm font-black transition-all border-2 cursor-pointer ${
+                    isActive
+                      ? 'bg-sage text-white border-sage shadow-hard-sm-sage'
+                      : 'bg-white text-cocoa border-beige-dark hover:border-sage/40'
+                  }`}
+                >
+                  {styleDef.name}
+                </button>
+              );
+            })}
+          </div>
 
-        {/* Filter Chips */}
-        <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-2 mb-1 flex-shrink-0">
-          {FILTER_OPTIONS.map((filterOpt) => {
-            const isActive = activeFilter === filterOpt.id;
-            return (
-              <button
-                key={filterOpt.id}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => setActiveFilter(filterOpt.id)}
-                className={`flex-shrink-0 min-h-[36px] px-3 py-1.5 rounded-full text-xs font-black border-2 transition-all cursor-pointer ${
-                  isActive
-                    ? 'bg-cocoa text-white border-cocoa shadow-xs'
-                    : 'bg-white text-gray-500 border-beige-dark hover:border-sage/40'
-                }`}
-              >
-                {filterOpt.label}
-              </button>
-            );
-          })}
+          {/* Filter Chips */}
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-2 mb-1">
+            {FILTER_OPTIONS.map((filterOpt) => {
+              const isActive = activeFilter === filterOpt.id;
+              return (
+                <button
+                  key={filterOpt.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => setActiveFilter(filterOpt.id)}
+                  className={`flex-shrink-0 min-h-[36px] px-3 py-1.5 rounded-full text-xs font-black border-2 transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-cocoa text-white border-cocoa shadow-xs'
+                      : 'bg-white text-gray-500 border-beige-dark hover:border-sage/40'
+                  }`}
+                >
+                  {filterOpt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Avatar Grid: 4 columns mobile, 6 columns desktop */}
-        <div className="flex-1 overflow-y-auto custom-scroll pr-1 py-1.5">
-          <div className="grid grid-cols-4 sm:grid-cols-6 gap-2.5">
+        <div className="flex-1 overflow-y-auto custom-scroll">
+          <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-1.5 grid grid-cols-4 sm:grid-cols-6 gap-2.5">
             {filteredIndices.map((idx) => {
               const id = avatarId(selectedStyle, idx);
               const isSelected = selectedIndex === idx;
@@ -201,22 +204,24 @@ export const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
         </div>
 
         {/* Bottom Actions */}
-        <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-2 flex-shrink-0 bg-[#FBF9F2]">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 min-h-[44px] py-3 rounded-2xl bg-white text-gray-500 font-black border-2 border-beige-dark hover:bg-gray-50 active:scale-[0.98] transition-all text-sm cursor-pointer"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            className="flex-1 min-h-[44px] py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage border-2 border-sage-dark active:scale-[0.98] transition-all text-sm flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Check size={18} strokeWidth={3} />
-            <span>確定</span>
-          </button>
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-2 flex-shrink-0 bg-[#FBF9F2]">
+          <div className="flex gap-3 pr-1.5 pb-1.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 min-h-[44px] py-3 rounded-2xl bg-white text-gray-500 font-black border-2 border-beige-dark hover:bg-gray-50 active:scale-[0.98] transition-all text-sm cursor-pointer"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirm}
+              className="flex-1 min-h-[44px] py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all text-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Check size={18} strokeWidth={3} />
+              <span>確定</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>,

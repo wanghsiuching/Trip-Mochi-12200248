@@ -42,16 +42,12 @@ export const ScheduleDetailModal = ({
 
     return (
         <div 
-          className="fixed inset-0 bg-cocoa/60 z-[100] flex flex-col items-center justify-center p-3 sm:p-4 backdrop-blur-sm animate-fade-in" 
+          className="fixed inset-0 bg-[#FAF8F2] z-[100] flex flex-col animate-fade-in" 
           onClick={onClose}
-          style={{
-            paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
-            paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
-          }}
         >
-            <div className="bg-[#FAF8F2] w-full max-w-lg max-h-[92vh] max-h-[92dvh] rounded-3xl sm:rounded-[2.5rem] p-5 sm:p-6 shadow-2xl border-2 sm:border-4 border-beige-dark relative overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] relative overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
                 {/* Header */}
-                <div className="flex justify-between items-start pb-3 border-b-2 border-beige-dark flex-shrink-0 gap-2">
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-start pb-3 border-b-2 border-beige-dark flex-shrink-0 gap-2">
                     <div className="flex items-start gap-3 flex-1 min-w-0">
                         <div className={`p-3 rounded-2xl ${colorClass} border-2 border-white shadow-sm flex-shrink-0`}>
                             <Icon size={24} strokeWidth={2.5} />
@@ -80,7 +76,8 @@ export const ScheduleDetailModal = ({
                     </div>
                 </div>
 
-                <div className="overflow-y-auto custom-scroll flex-1 min-h-0 space-y-4 pr-1">
+                <div className="overflow-y-auto custom-scroll flex-1 min-h-0">
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-4">
                     {/* Location */}
                     <div className="bg-white p-3 rounded-2xl border-2 border-beige-dark shadow-sm flex items-center justify-between">
                         <div className="flex items-center gap-2 text-sm font-bold text-gray-500 flex-1 min-w-0">
@@ -310,9 +307,9 @@ export const ScheduleDetailModal = ({
 
                     {/* Notes */}
                     {item.notes && (
-                        <div className="bg-yellow-50/50 p-3 rounded-2xl border border-yellow-100">
+                        <div className="bg-yellow-50/50 p-3 rounded-2xl border border-yellow-100 min-w-0 overflow-hidden">
                             <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-wider mb-1 flex items-center gap-1"><AlignLeft size={10}/> 備註</h4>
-                            <p className="text-[11pt] font-medium text-cocoa whitespace-pre-wrap leading-relaxed">{item.notes}</p>
+                            <p className="text-[11pt] font-medium text-cocoa whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">{item.notes}</p>
                         </div>
                     )}
 
@@ -382,15 +379,16 @@ export const ScheduleDetailModal = ({
                         );
                     })()}
                 </div>
+                </div>
 
                 {/* Footer Action */}
-                <div className="mt-4 pt-4 border-t-2 border-beige-dark border-dashed flex-shrink-0 space-y-2.5">
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark border-dashed flex-shrink-0 space-y-2.5">
                     {isReadOnly && (
                         <div className="bg-[#FBF2F2] border border-[#E5B8B8] rounded-xl px-3 py-2 text-xs font-black text-[#8A2A2A] text-center">
                             {TRIP_READONLY_NOTICE}
                         </div>
                     )}
-                    <div className="flex gap-2.5">
+                    <div className="flex gap-2.5 pr-1.5 pb-1.5">
                         {onDelete && (
                             <button 
                                 type="button"
@@ -407,7 +405,7 @@ export const ScheduleDetailModal = ({
                             disabled={isReadOnly}
                             onClick={() => !isReadOnly && onEdit()}
                             title={isReadOnly ? TRIP_READONLY_NOTICE : undefined}
-                            className="flex-1 bg-sage text-white py-3 rounded-2xl font-black shadow-hard-sage active:translate-y-1 active:shadow-none transition-all border-2 border-sage-dark flex items-center justify-center gap-2 text-sm disabled:opacity-45 disabled:shadow-none disabled:cursor-not-allowed"
+                            className="flex-1 bg-sage hover:bg-sage-dark text-white py-3 rounded-2xl font-black shadow-hard-sage active:translate-y-1 active:shadow-none transition-all border-2 border-sage-dark flex items-center justify-center gap-2 text-sm disabled:opacity-45 disabled:shadow-none disabled:cursor-not-allowed"
                         >
                             <Edit3 size={16} strokeWidth={2.5}/> 編輯項目
                         </button>

@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Member, ScheduleItem, Currency, Expense } from '../types';
-import { User, PenTool, X, Lock, Plus, Info, DollarSign, Navigation, Calendar, ArrowRight, CheckCircle2, Coins, Edit2, Trash2, Sparkles, Smile, KeyRound } from 'lucide-react';
+import { User, PenTool, X, Lock, Plus, Info, DollarSign, Navigation, Calendar, ArrowRight, CheckCircle2, Coins, Edit2, Check, Trash2, Sparkles, Smile, KeyRound } from 'lucide-react';
 import { AvatarPickerModal } from './AvatarPickerModal';
 import { Avatar } from '../src/avatar/Avatar';
 import { defaultAvatarId, parseAvatarId } from '../src/avatar/avatarSvg';
@@ -496,19 +496,20 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
         {/* Member Details Modal */}
         {selectedMemberId && selectedMemberData && createPortal(
-            <div className="fixed inset-0 bg-cocoa/60 z-[300] flex flex-col items-center justify-end sm:justify-center sm:p-4 backdrop-blur-sm animate-fade-in" onClick={() => setSelectedMemberId(null)}>
+            <div className="fixed inset-0 bg-[#FAF8F2] z-[300] flex flex-col animate-fade-in" onClick={() => setSelectedMemberId(null)}>
                 <div 
-                  className="bg-[#FAF8F2] w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-lg sm:rounded-[2.5rem] rounded-none p-5 sm:p-6 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col overflow-hidden relative pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.5rem))] pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.5rem))]" 
+                  className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden relative" 
                   onClick={e => e.stopPropagation()}
                 >
-                    <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
                         <div className="flex items-center gap-2">
                             <span className="text-xs font-black text-sage bg-sage-light/60 px-2.5 py-1 rounded-full">成員詳細資料</span>
                         </div>
                         <button onClick={() => setSelectedMemberId(null)} className="p-2.5 bg-white rounded-full text-gray-400 border border-beige-dark shadow-sm hover:text-red-400 transition-colors active:scale-95 cursor-pointer"><X size={18}/></button>
                     </div>
                     
-                    <div className="overflow-y-auto custom-scroll flex-1 py-4 pr-1 space-y-5">
+                    <div className="overflow-y-auto custom-scroll flex-1">
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-5">
                         <div className="flex flex-col items-center">
                             <div
                               className={`relative group/avatar ${isReadOnly ? '' : 'cursor-pointer'}`}
@@ -663,28 +664,31 @@ export const MembersView: React.FC<MembersViewProps> = ({
                             )}
                         </div>
                     </div>
+                    </div>
                     
-                    <div className="pt-3 border-t-2 border-beige-dark flex items-center justify-between mt-auto flex-shrink-0 bg-[#FAF8F2]">
-                        <button 
-                            type="button"
-                            disabled={isReadOnly}
-                            title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除成員'}
-                            onClick={() => {
-                                if (isReadOnly) return;
-                                setPendingAction({ type: 'delete', payload: selectedMemberData.id });
-                                setPasswordInput('');
-                                setShowPasswordModal(true);
-                            }}
-                            className="text-xs font-bold text-red-400 hover:text-red-600 transition-colors flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 border border-red-200 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                        >
-                            <Trash2 size={13} /> 刪除成員
-                        </button>
-                        <button
-                            onClick={() => setSelectedMemberId(null)}
-                            className="px-6 py-2.5 bg-sage text-white font-black rounded-xl text-xs shadow-sm hover:bg-sage-dark transition-all cursor-pointer"
-                        >
-                            關閉
-                        </button>
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0 bg-[#FAF8F2]">
+                        <div className="flex items-center justify-between pr-1.5 pb-1.5">
+                            <button 
+                                type="button"
+                                disabled={isReadOnly}
+                                title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除成員'}
+                                onClick={() => {
+                                    if (isReadOnly) return;
+                                    setPendingAction({ type: 'delete', payload: selectedMemberData.id });
+                                    setPasswordInput('');
+                                    setShowPasswordModal(true);
+                                }}
+                                className="text-xs font-bold text-red-400 hover:text-red-600 transition-colors flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 border border-red-200 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                            >
+                                <Trash2 size={13} /> 刪除成員
+                            </button>
+                            <button
+                                onClick={() => setSelectedMemberId(null)}
+                                className="px-6 py-2.5 bg-sage text-white font-black rounded-xl text-xs shadow-sm hover:bg-sage-dark transition-all cursor-pointer"
+                            >
+                                關閉
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>,
@@ -718,9 +722,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
         {/* Add / Edit Member Modal */}
         {showMemberModal && createPortal(
-            <div className="fixed inset-0 bg-cocoa/60 z-[350] flex flex-col items-center justify-end sm:justify-center sm:p-4 backdrop-blur-sm animate-fade-in" onClick={() => setShowMemberModal(false)}>
-                <div className="bg-[#FAF8F2] w-full h-[100dvh] sm:h-auto sm:max-h-[90vh] sm:max-w-md sm:rounded-[2.5rem] rounded-none p-5 sm:p-6 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col overflow-hidden pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.5rem))] pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.5rem))]" onClick={e => e.stopPropagation()}>
-                    <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+            <div className="fixed inset-0 bg-[#FAF8F2] z-[350] flex flex-col animate-fade-in" onClick={() => setShowMemberModal(false)}>
+                <div className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
                         <h3 className="font-black text-lg text-cocoa">
                           {pendingAction?.type === 'edit' ? '編輯成員資料' : '新增行程成員'}
                         </h3>
@@ -729,7 +733,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
                         </button>
                     </div>
 
-                    <div className="overflow-y-auto custom-scroll flex-1 py-6 flex flex-col items-center justify-center space-y-6">
+                    <div className="overflow-y-auto custom-scroll flex-1">
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-6 flex flex-col items-center justify-center space-y-6">
                         {/* Avatar Selection preview */}
                         <div className="flex flex-col items-center">
                           <button
@@ -780,14 +785,24 @@ export const MembersView: React.FC<MembersViewProps> = ({
                            )}
                         </div>
                     </div>
+                    </div>
                     
-                    <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0 bg-[#FAF8F2]">
-                      <button onClick={() => setShowMemberModal(false)} className="flex-1 py-3.5 rounded-2xl bg-white text-gray-400 font-black border-2 border-beige-dark hover:bg-gray-50 transition-all text-sm cursor-pointer">
-                        取消
-                      </button>
-                      <button onClick={handleSaveMember} className="flex-1 py-3.5 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage border-2 border-sage-dark transition-all text-sm cursor-pointer">
-                        儲存
-                      </button>
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0 bg-[#FAF8F2]">
+                      <div className="flex gap-3 pr-1.5 pb-1.5">
+                        <button onClick={() => setShowMemberModal(false)} className="flex-1 py-3 rounded-2xl bg-white text-gray-400 font-black border-2 border-beige-dark hover:bg-gray-50 transition-all text-sm cursor-pointer">
+                          取消
+                        </button>
+                        <button onClick={handleSaveMember} className="flex-1 py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
+                          {pendingAction?.type === 'edit' ? (
+                            <span>確認修改</span>
+                          ) : (
+                            <>
+                              <Check size={16} strokeWidth={2.5} />
+                              <span>儲存</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
                 </div>
             </div>,

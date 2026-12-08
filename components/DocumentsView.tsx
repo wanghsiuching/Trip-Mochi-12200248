@@ -667,36 +667,40 @@ const DocumentModal: React.FC<DocumentModalProps> = ({
 
   const modalContent = (
     <div
-      className="fixed inset-0 bg-cocoa/70 backdrop-blur-md z-[9999] flex flex-col items-center justify-center p-0 sm:p-4 animate-fade-in"
+      className="fixed inset-0 bg-[#FAF8F2] z-[9999] flex flex-col animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="bg-[#FAF8F2] w-full max-w-lg sm:max-w-xl max-h-[92vh] rounded-[2rem] sm:rounded-[2.5rem] shadow-2xl border-2 sm:border-4 border-beige-dark flex flex-col overflow-hidden animate-scale-in"
+        className="bg-[#FAF8F2] w-full h-full pt-[env(safe-area-inset-top)] pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 sm:px-6 pt-5 pb-4 bg-beige border-b-2 border-beige-dark flex justify-between items-center flex-shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-sage text-white flex items-center justify-center border-2 border-sage-dark shadow-sm">
-              <FolderClosed size={20} strokeWidth={2.5} />
+        <div className="bg-beige border-b-2 border-beige-dark flex-shrink-0">
+          <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-5 pb-4 flex justify-between items-center">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-2xl bg-sage text-white flex items-center justify-center border-2 border-sage-dark shadow-sm">
+                <FolderClosed size={20} strokeWidth={2.5} />
+              </div>
+              <div>
+                <h2 className="text-xl font-black text-cocoa">
+                  {initialData ? '編輯資料' : '新增資料'}
+                </h2>
+                <p className="text-xs font-bold text-gray-400">登錄重要旅行資料與文件憑證</p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-xl font-black text-cocoa">
-                {initialData ? '編輯資料' : '新增資料'}
-              </h2>
-              <p className="text-xs font-bold text-gray-400">登錄重要旅行資料與文件憑證</p>
-            </div>
+            <button
+              onClick={onClose}
+              className="p-2 rounded-full bg-white text-gray-400 hover:text-cocoa border-2 border-beige-dark transition-colors"
+            >
+              <X size={18} strokeWidth={3} />
+            </button>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-full bg-white text-gray-400 hover:text-cocoa border-2 border-beige-dark transition-colors"
-          >
-            <X size={18} strokeWidth={3} />
-          </button>
         </div>
 
         {/* Modal Form Content */}
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 overflow-y-auto space-y-4 sm:space-y-5 flex-1">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="overflow-y-auto custom-scroll flex-1 min-h-0">
+          <div className="w-full max-w-2xl mx-auto p-4 sm:p-6 space-y-4 sm:space-y-5">
           {/* Category Selector */}
           <div>
             <label className="block text-xs font-black text-cocoa uppercase tracking-wider mb-2">
@@ -878,22 +882,34 @@ const DocumentModal: React.FC<DocumentModalProps> = ({
             />
           </div>
 
+          </div>
+          </div>
+
           {/* Buttons */}
-          <div className="flex gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 bg-white text-gray-500 py-3.5 rounded-2xl border-2 border-beige-dark font-black text-sm hover:bg-beige-light transition-colors active:scale-95"
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              disabled={isCompressing}
-              className="flex-1 bg-sage hover:bg-sage-dark text-white py-3.5 rounded-2xl border-2 border-sage-dark font-black text-sm shadow-hard-sage active:translate-y-0.5 active:shadow-none transition-all"
-            >
-              {initialData ? '儲存更新' : '確認新增'}
-            </button>
+          <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark flex-shrink-0">
+            <div className="flex gap-3 pr-1.5 pb-1.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 bg-white text-gray-500 py-3 rounded-2xl border-2 border-beige-dark font-black text-sm hover:bg-beige-light transition-colors active:scale-95"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={isCompressing}
+                className="flex-1 bg-sage hover:bg-sage-dark text-white py-3 rounded-2xl border-2 border-sage-dark font-black text-sm shadow-hard-sage active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-2"
+              >
+                {initialData ? (
+                  <span>確認修改</span>
+                ) : (
+                  <>
+                    <Check size={16} strokeWidth={2.5} />
+                    <span>確認新增</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </form>
       </div>
@@ -928,32 +944,35 @@ const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
 
   const modalContent = (
     <div
-      className="fixed inset-0 bg-cocoa/70 backdrop-blur-md z-[9999] flex flex-col items-center justify-center p-0 sm:p-4 animate-fade-in"
+      className="fixed inset-0 bg-[#FAF8F2] z-[9999] flex flex-col animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="bg-[#FAF8F2] w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-lg sm:rounded-[2.5rem] rounded-none shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col overflow-hidden"
+        className="bg-[#FAF8F2] w-full h-full pt-[env(safe-area-inset-top)] pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header with Category Badge & Close */}
-        <div className="p-5 bg-beige flex justify-between items-center border-b-2 border-beige-dark flex-shrink-0">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-white border-2 border-beige-dark flex items-center justify-center text-sage">
-              <CategoryIcon size={16} />
+        <div className="bg-beige border-b-2 border-beige-dark flex-shrink-0">
+          <div className="w-full max-w-2xl mx-auto p-4 sm:p-5 flex justify-between items-center">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-white border-2 border-beige-dark flex items-center justify-center text-sage">
+                <CategoryIcon size={16} />
+              </div>
+              <span className="text-xs font-black text-cocoa">{config.label}</span>
             </div>
-            <span className="text-xs font-black text-cocoa">{config.label}</span>
-          </div>
 
-          <button
-            onClick={onClose}
-            className="p-2 rounded-full bg-white text-gray-400 hover:text-cocoa border-2 border-beige-dark"
-          >
-            <X size={18} strokeWidth={3} />
-          </button>
+            <button
+              onClick={onClose}
+              className="p-2 rounded-full bg-white text-gray-400 hover:text-cocoa border-2 border-beige-dark"
+            >
+              <X size={18} strokeWidth={3} />
+            </button>
+          </div>
         </div>
 
         {/* Content Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
+        <div className="overflow-y-auto custom-scroll flex-1">
+        <div className="w-full max-w-2xl mx-auto p-4 sm:p-6 space-y-5">
           {/* Title & Member Tag */}
           <div>
             <h2 className="text-2xl font-black text-cocoa">{doc.title}</h2>
@@ -1007,43 +1026,46 @@ const DocumentDetailModal: React.FC<DocumentDetailModalProps> = ({
             </div>
           )}
         </div>
+        </div>
 
         {/* Modal Bottom Actions */}
-        <div className="p-4 sm:p-5 bg-beige border-t-2 border-beige-dark space-y-2.5 flex-shrink-0">
-          {isReadOnly && (
-            <div className="bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
-              <AlertCircle size={14} className="flex-shrink-0 text-[#9E6A03]" />
-              <span>{TRIP_READONLY_NOTICE}</span>
-            </div>
-          )}
-          <div className="flex gap-3">
-            <button
-              type="button"
-              disabled={isReadOnly}
-              title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除'}
-              onClick={onDelete}
-              className="px-4 py-3 bg-red-50 text-red-600 rounded-2xl border-2 border-red-200 font-black text-xs hover:bg-red-100 flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100"
-            >
-              <Trash2 size={15} /> 刪除
-            </button>
-            <button
-              type="button"
-              disabled={isReadOnly}
-              title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯資料'}
-              onClick={onEdit}
-              className="flex-1 bg-sage hover:bg-sage-dark text-white py-3 rounded-2xl border-2 border-sage-dark font-black text-sm shadow-hard-sage flex items-center justify-center gap-2 active:translate-y-0.5 active:shadow-none disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none"
-            >
-              <Edit3 size={16} /> 編輯資料
-            </button>
+        <div className="bg-beige border-t-2 border-beige-dark flex-shrink-0">
+          <div className="w-full max-w-2xl mx-auto p-4 sm:p-5 space-y-2.5">
             {isReadOnly && (
+              <div className="bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
+                <AlertCircle size={14} className="flex-shrink-0 text-[#9E6A03]" />
+                <span>{TRIP_READONLY_NOTICE}</span>
+              </div>
+            )}
+            <div className="flex gap-3 pr-1.5 pb-1.5">
               <button
                 type="button"
-                onClick={onClose}
-                className="px-4 py-3 bg-white hover:bg-beige-light text-cocoa rounded-2xl border-2 border-beige-dark font-black text-xs flex items-center justify-center cursor-pointer"
+                disabled={isReadOnly}
+                title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除'}
+                onClick={onDelete}
+                className="px-4 py-3 bg-red-50 text-red-600 rounded-2xl border-2 border-red-200 font-black text-xs hover:bg-red-100 flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100"
               >
-                關閉
+                <Trash2 size={15} /> 刪除
               </button>
-            )}
+              <button
+                type="button"
+                disabled={isReadOnly}
+                title={isReadOnly ? TRIP_READONLY_NOTICE : '編輯資料'}
+                onClick={onEdit}
+                className="flex-1 bg-sage hover:bg-sage-dark text-white py-3 rounded-2xl border-2 border-sage-dark font-black text-sm shadow-hard-sage flex items-center justify-center gap-2 active:translate-y-0.5 active:shadow-none disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none"
+              >
+                <Edit3 size={16} /> 編輯資料
+              </button>
+              {isReadOnly && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-3 bg-white hover:bg-beige-light text-cocoa rounded-2xl border-2 border-beige-dark font-black text-xs flex items-center justify-center cursor-pointer"
+                >
+                  關閉
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

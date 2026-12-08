@@ -882,17 +882,13 @@ export const AddScheduleModal = ({
   return (
     <>
       <div 
-        className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-50 flex flex-col items-center justify-center p-3 sm:p-4 animate-fade-in" 
+        className="fixed inset-0 bg-[#FAF8F2] z-50 flex flex-col animate-fade-in" 
         onClick={onClose}
-        style={{
-          paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
-          paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
-        }}
       >
-        <div className="bg-[#FAF8F2] w-full max-w-xl max-h-[92vh] max-h-[92dvh] rounded-3xl sm:rounded-[2.5rem] p-5 sm:p-6 shadow-2xl border-2 sm:border-4 border-beige-dark flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+        <div className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
           
           {step === 'category' ? (
-            <div className="flex flex-col h-full min-h-0 justify-between overflow-y-auto custom-scroll">
+            <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex flex-col h-full min-h-0 justify-between overflow-y-auto custom-scroll">
               <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
                 <h3 className="text-xl font-black text-cocoa tracking-wider">選擇項目類型</h3>
                 <button onClick={onClose} className="p-2 bg-white rounded-full text-gray-400 hover:text-red-400 border border-beige-dark shadow-sm transition-colors"><X size={18}/></button>
@@ -905,13 +901,13 @@ export const AddScheduleModal = ({
                   </button>
                 ))}
               </div>
-              <div className="pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
-                <button onClick={onClose} className="w-full py-3.5 rounded-2xl font-bold text-cocoa bg-white border-2 border-beige-dark hover:bg-gray-50 transition-colors">取消</button>
+              <div className="pt-3 pr-1.5 pb-1.5 border-t-2 border-beige-dark mt-auto flex-shrink-0">
+                <button onClick={onClose} className="w-full py-3 rounded-2xl font-bold text-cocoa bg-white border-2 border-beige-dark hover:bg-gray-50 transition-colors">取消</button>
               </div>
             </div>
           ) : (
-            <div className="flex flex-col h-full min-h-0 overflow-hidden">
-               <div className="flex items-center justify-between pb-3 border-b-2 border-beige-dark flex-shrink-0 mb-3">
+            <div className="flex flex-col flex-1 min-h-0">
+               <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex items-center justify-between pb-3 border-b-2 border-beige-dark flex-shrink-0 mb-3">
                   <button onClick={() => !initialData && setStep('category')} className={`text-gray-400 font-bold text-sm ${initialData ? 'opacity-0 pointer-events-none' : 'hover:text-sage'}`}>← 返回種類</button>
                   <h3 className="text-xl font-black text-cocoa tracking-wider">{initialData ? '編輯項目' : '輸入細節'}</h3>
                   <div className="flex items-center gap-1.5">
@@ -930,12 +926,15 @@ export const AddScheduleModal = ({
                   </div>
                </div>
                {isReadOnly && (
-                 <div className="mb-3 px-3.5 py-2 rounded-xl bg-[#FBF2F2] border border-[#E5B8B8] text-xs font-black text-[#8A2A2A]">
-                   {TRIP_READONLY_NOTICE}
+                 <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 mb-3">
+                   <div className="px-3.5 py-2 rounded-xl bg-[#FBF2F2] border border-[#E5B8B8] text-xs font-black text-[#8A2A2A]">
+                     {TRIP_READONLY_NOTICE}
+                   </div>
                  </div>
                )}
 
-               <div className="space-y-4 overflow-y-auto custom-scroll flex-1 min-h-0 pr-1 pb-4">
+               <div className="overflow-y-auto overflow-x-hidden custom-scroll flex-1 min-h-0">
+               <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 space-y-4 pb-4">
                {/* Basic Info */}
              <div className="bg-white p-4 rounded-2xl border-2 border-beige-dark shadow-sm">
                 <label htmlFor="schedule-title-input" className="text-xs font-bold text-gray-400 block mb-1">標題</label>
@@ -1110,8 +1109,8 @@ export const AddScheduleModal = ({
                           <div className="pt-2 border-t border-dashed border-cyan-200 mt-2">
                              <div className="text-xs font-bold text-cyan-600 mb-2 flex items-center gap-1"><DollarSign size={12}/> 每人機票金額 (單人票價)</div>
                              <div className="flex gap-2 mb-2">
-                                <div className="bg-white p-2 rounded-xl border border-beige-dark shadow-sm flex-[2]"><input type="number" step="any" inputMode="decimal" value={flightCost} onChange={(e) => setFlightCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/></div>
-                                <div className="w-24"><CurrencySelect value={flightCurrency} onChange={setFlightCurrency}/></div>
+                                <div className="bg-white p-2 rounded-xl border border-beige-dark shadow-sm flex-[2] min-w-0"><input type="number" step="any" inputMode="decimal" value={flightCost} onChange={(e) => setFlightCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/></div>
+                                <div className="w-24 flex-shrink-0"><CurrencySelect value={flightCurrency} onChange={setFlightCurrency}/></div>
                              </div>
                              <div className="flex items-center gap-4 mb-2">
                                  <ToggleSwitch checked={flightHasServiceFee} onChange={setFlightHasServiceFee} label="含稅/手續費" colorClass="bg-cyan-400" />
@@ -1410,8 +1409,8 @@ export const AddScheduleModal = ({
                      {transportMode === 'rental' && (
                          <div className="space-y-3 bg-blue-50/50 p-3 rounded-2xl border-2 border-blue-100 animate-scale-in">
                              <div className="grid grid-cols-2 gap-2">
-                                 <div className="bg-white p-3 rounded-2xl border border-beige-dark shadow-sm"><label className="text-[10px] font-bold text-gray-400 block mb-1">租車公司</label><AutoWrapInput value={rentalCompany} onChange={e => setRentalCompany(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="Ex: Toyota"/></div>
-                                 <div className="bg-white p-3 rounded-2xl border border-beige-dark shadow-sm"><label className="text-[10px] font-bold text-gray-400 block mb-1">車型</label><AutoWrapInput value={carModel} onChange={e => setCarModel(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="Ex: Yaris"/></div>
+                                 <div className="bg-white p-3 rounded-2xl border border-beige-dark shadow-sm min-w-0"><label className="text-[10px] font-bold text-gray-400 block mb-1">租車公司</label><AutoWrapInput value={rentalCompany} onChange={e => setRentalCompany(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="Ex: Toyota"/></div>
+                                 <div className="bg-white p-3 rounded-2xl border border-beige-dark shadow-sm min-w-0"><label className="text-[10px] font-bold text-gray-400 block mb-1">車型</label><AutoWrapInput value={carModel} onChange={e => setCarModel(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="Ex: Yaris"/></div>
                              </div>
                              <div className="space-y-3">
                                  <DateTimePickerField
@@ -1448,8 +1447,8 @@ export const AddScheduleModal = ({
                              <div className="pt-2 border-t border-dashed border-blue-200 mt-2">
                                 <div className="text-xs font-bold text-gray-500 mb-2 flex items-center gap-1"><DollarSign size={12}/> 每人租車金額 (單人費用)</div>
                                 <div className="flex gap-2 mb-2">
-                                   <div className="bg-white p-2 rounded-xl border border-beige-dark shadow-sm flex-[2]"><input type="number" step="any" inputMode="decimal" value={rentalCost} onChange={(e) => setRentalCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/></div>
-                                   <div className="w-24"><CurrencySelect value={rentalCurrency} onChange={setRentalCurrency}/></div>
+                                   <div className="bg-white p-2 rounded-xl border border-beige-dark shadow-sm flex-[2] min-w-0"><input type="number" step="any" inputMode="decimal" value={rentalCost} onChange={(e) => setRentalCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/></div>
+                                   <div className="w-24 flex-shrink-0"><CurrencySelect value={rentalCurrency} onChange={setRentalCurrency}/></div>
                                 </div>
                                 <div className="flex items-center gap-4 mb-2">
                                     <ToggleSwitch checked={rentalHasServiceFee} onChange={setRentalHasServiceFee} label="含稅/手續費" colorClass="bg-blue-400" />
@@ -1475,8 +1474,8 @@ export const AddScheduleModal = ({
                              <div className="pt-2 border-t border-dashed border-blue-200 mt-1">
                                 <div className="text-xs font-bold text-gray-500 mb-2 flex items-center gap-1"><Fuel size={12}/> 每人預估油資</div>
                                 <div className="flex gap-2 mb-2">
-                                   <div className="bg-white p-2 rounded-xl border border-beige-dark shadow-sm flex-[2]"><input type="number" step="any" inputMode="decimal" value={estimatedFuelCost} onChange={(e) => setEstimatedFuelCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/></div>
-                                   <div className="w-24"><CurrencySelect value={fuelCurrency} onChange={setFuelCurrency}/></div>
+                                   <div className="bg-white p-2 rounded-xl border border-beige-dark shadow-sm flex-[2] min-w-0"><input type="number" step="any" inputMode="decimal" value={estimatedFuelCost} onChange={(e) => setEstimatedFuelCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/></div>
+                                   <div className="w-24 flex-shrink-0"><CurrencySelect value={fuelCurrency} onChange={setFuelCurrency}/></div>
                                 </div>
                              </div>
 
@@ -1489,7 +1488,7 @@ export const AddScheduleModal = ({
                                 {rentalExpenses.map(exp => (
                                     <div key={exp.id} className="bg-white p-3 rounded-xl border border-beige-dark shadow-sm mb-2">
                                         <div className="flex gap-2 mb-2 items-center">
-                                            <AutoWrapInput value={exp.name} onChange={e => updateRentalExpense(exp.id, 'name', e.target.value)} placeholder="項目名稱" className="flex-1 bg-gray-50 p-2 rounded-lg border border-beige-dark text-xs font-bold text-cocoa outline-none focus:border-blue-300"/>
+                                            <AutoWrapInput value={exp.name} onChange={e => updateRentalExpense(exp.id, 'name', e.target.value)} placeholder="項目名稱" className="flex-1 min-w-0 bg-gray-50 p-2 rounded-lg border border-beige-dark text-xs font-bold text-cocoa outline-none focus:border-blue-300"/>
                                             <button onClick={() => setExpenseToDelete(exp.id)} className="text-red-400 p-1 hover:text-red-600 transition-colors flex-shrink-0"><X size={16}/></button>
                                         </div>
                                         <div className="flex gap-2 items-center">
@@ -1548,11 +1547,11 @@ export const AddScheduleModal = ({
                  {(hasTicket || selectedType === 'food') && (
                    <div className="space-y-3 bg-white/50 p-3 rounded-2xl border-2 border-beige-dark/50">
                       <div className="flex gap-2">
-                         <div className="bg-white p-3 rounded-2xl border-2 border-beige-dark shadow-sm flex-[2]">
+                         <div className="bg-white p-3 rounded-2xl border-2 border-beige-dark shadow-sm flex-[2] min-w-0">
                             <label className="text-[10px] font-bold text-gray-400 block mb-1">{selectedType === 'food' ? '每人餐費金額 (單人預估)' : '每人金額 (單人票價／單價)'}</label>
                             <input type="number" step="any" inputMode="decimal" value={ticketCost} onChange={(e) => setTicketCost(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="每人金額"/>
                          </div>
-                         <div className="w-24 bg-white p-3 rounded-2xl border-2 border-beige-dark shadow-sm">
+                         <div className="w-24 flex-shrink-0 bg-white p-3 rounded-2xl border-2 border-beige-dark shadow-sm">
                              <label className="text-[10px] font-bold text-gray-400 block mb-1">幣別</label>
                              <div className="mt-1"><CurrencySelect value={selectedCurrency} onChange={setSelectedCurrency}/></div>
                          </div>
@@ -1574,7 +1573,7 @@ export const AddScheduleModal = ({
              )}
 
              {/* Photo Upload Section */}
-             <div className="bg-white p-4 rounded-2xl border-2 border-beige-dark shadow-sm space-y-4">
+             <div className="bg-white p-4 rounded-2xl border-2 border-beige-dark shadow-sm space-y-4 min-w-0 overflow-hidden">
                 <div className="flex items-center justify-between">
                    <label className="text-xs font-black text-cocoa flex items-center gap-1.5">
                       <Camera size={14} className="text-sage" />
@@ -1683,7 +1682,7 @@ export const AddScheduleModal = ({
                       type="button"
                       disabled={isUploadingImage}
                       onClick={() => fileInputRef.current?.click()}
-                      className={`min-h-[90px] rounded-xl border-2 border-dashed border-sage/60 hover:border-sage bg-sage/5 hover:bg-sage/10 flex flex-col items-center justify-center gap-1 text-sage transition-all ${isUploadingImage ? 'opacity-60 cursor-wait' : 'cursor-pointer active:scale-95'}`}
+                      className={`${images.length === 0 ? 'col-span-full' : ''} min-h-[90px] rounded-xl border-2 border-dashed border-sage/60 hover:border-sage bg-sage/5 hover:bg-sage/10 flex flex-col items-center justify-center gap-1 text-sage transition-all ${isUploadingImage ? 'opacity-60 cursor-wait' : 'cursor-pointer active:scale-95'}`}
                    >
                       {isUploadingImage ? (
                          <>
@@ -1830,62 +1829,81 @@ export const AddScheduleModal = ({
                 )}
              </div>
 
-             <div className="bg-white p-4 rounded-2xl border-2 border-beige-dark shadow-sm">
-                <label htmlFor="schedule-notes-input" className="text-xs font-bold text-gray-400 flex items-center gap-1 mb-1"><AlignLeft size={12}/> 備註</label>
-                <textarea id="schedule-notes-input" value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full text-sm font-medium text-cocoa outline-none min-h-[80px] resize-none bg-transparent" placeholder="詳細資訊..." style={{ colorScheme: 'light' }}/>
+             <div className="bg-white p-4 rounded-2xl border-2 border-beige-dark shadow-sm min-w-0 overflow-hidden">
+                <label htmlFor="schedule-notes-input" className="text-xs font-bold text-gray-400 flex items-center gap-1 mb-1.5"><AlignLeft size={12}/> 備註</label>
+                <AutoWrapInput
+                  id="schedule-notes-input"
+                  allowNewlines
+                  rows={3}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="w-full max-w-full min-w-0 box-border px-1 py-0.5 text-sm font-medium text-cocoa outline-none min-h-[84px] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] bg-transparent placeholder:text-gray-300"
+                  placeholder="詳細資訊..."
+                  style={{ colorScheme: 'light' }}
+                />
              </div>
+           </div>
            </div>
 
            {saveError && (
-             <div className="mb-2 p-3 bg-red-50 border border-red-200 rounded-xl flex items-center gap-2 text-xs font-bold text-red-600 animate-fade-in">
-               <AlertCircle size={16} className="flex-shrink-0 text-red-500" />
-               <span className="flex-1">{saveError}</span>
-               <button
-                 type="button"
-                 onClick={() => setSaveError(null)}
-                 className="p-1 hover:bg-red-100 rounded-lg text-red-400"
-               >
-                 <X size={14} />
-               </button>
+             <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 mb-2">
+               <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-center gap-2 text-xs font-bold text-red-600 animate-fade-in">
+                 <AlertCircle size={16} className="flex-shrink-0 text-red-500" />
+                 <span className="flex-1">{saveError}</span>
+                 <button
+                   type="button"
+                   onClick={() => setSaveError(null)}
+                   className="p-1 hover:bg-red-100 rounded-lg text-red-400"
+                 >
+                   <X size={14} />
+                 </button>
+               </div>
              </div>
            )}
 
-           <div className="pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0 flex gap-3">
-             {initialData && onDelete && (
-               <button 
-                 type="button" 
-                 onClick={() => !isReadOnly && setIsDeleteScheduleConfirmOpen(true)}
-                 disabled={isReadOnly || isSaving}
-                 className="px-4 sm:px-5 py-4 rounded-2xl font-bold bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-600 border-2 border-red-200 transition-all active:translate-y-1 flex items-center justify-center gap-2 text-base flex-shrink-0 shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
-                 title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除此行程項目'}
-               >
-                 <Trash2 size={18} strokeWidth={2.5} />
-                 <span>刪除項目</span>
-               </button>
-             )}
-             <button 
-               type="button"
-               onClick={() => !isReadOnly && handleSubmit()} 
-               disabled={isReadOnly || isSaving || isUploadingImage}
-               title={isReadOnly ? TRIP_READONLY_NOTICE : undefined}
-               className="flex-1 py-4 rounded-2xl bg-sage text-white text-lg font-bold shadow-hard-sage active:translate-y-1 active:shadow-none transition-all border-2 border-sage disabled:bg-gray-400 disabled:border-gray-400 disabled:shadow-none disabled:cursor-not-allowed flex items-center justify-center gap-2"
-             >
-               {isReadOnly ? (
-                 '唯讀模式'
-               ) : isSaving ? (
-                 <>
-                   <Loader2 size={20} className="animate-spin" />
-                   <span>儲存中...</span>
-                 </>
-               ) : isUploadingImage ? (
-                 <>
-                   <Loader2 size={20} className="animate-spin" />
-                   <span>照片處理中...</span>
-                 </>
-               ) : (
-                 initialData ? '確認修改' : '確認新增'
+           <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
+             <div className="flex gap-3 pr-1.5 pb-1.5">
+               {initialData && onDelete && (
+                 <button 
+                   type="button" 
+                   onClick={() => !isReadOnly && setIsDeleteScheduleConfirmOpen(true)}
+                   disabled={isReadOnly || isSaving}
+                   className="px-4 sm:px-5 py-3 rounded-2xl font-black bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-600 border-2 border-red-200 transition-all active:translate-y-1 flex items-center justify-center gap-2 text-sm flex-shrink-0 shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
+                   title={isReadOnly ? TRIP_READONLY_NOTICE : '刪除此行程項目'}
+                 >
+                   <Trash2 size={16} strokeWidth={2.5} />
+                   <span>刪除項目</span>
+                 </button>
                )}
-             </button>
+               <button 
+                 type="button"
+                 onClick={() => !isReadOnly && handleSubmit()} 
+                 disabled={isReadOnly || isSaving || isUploadingImage}
+                 title={isReadOnly ? TRIP_READONLY_NOTICE : undefined}
+                 className="flex-1 py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white text-sm font-black shadow-hard-sage active:translate-y-1 active:shadow-none transition-all border-2 border-sage-dark disabled:bg-gray-400 disabled:border-gray-400 disabled:shadow-none disabled:cursor-not-allowed flex items-center justify-center gap-2"
+               >
+                 {isReadOnly ? (
+                   '唯讀模式'
+                 ) : isSaving ? (
+                   <>
+                     <Loader2 size={18} className="animate-spin" />
+                     <span>儲存中...</span>
+                   </>
+                 ) : isUploadingImage ? (
+                   <>
+                     <Loader2 size={18} className="animate-spin" />
+                     <span>照片處理中...</span>
+                   </>
+                 ) : initialData ? (
+                   <span>確認修改</span>
+                 ) : (
+                   <>
+                     <Check size={16} strokeWidth={2.5} />
+                     <span>確認新增</span>
+                   </>
+                 )}
+               </button>
+             </div>
            </div>
           </div>
         )}

@@ -819,19 +819,16 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
 
   return (
     <div 
-      className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[70] flex flex-col items-center justify-center p-3 sm:p-4 animate-fade-in" 
+      className="fixed inset-0 bg-[#FAF8F2] z-[70] flex flex-col animate-fade-in" 
       onClick={onClose}
-      style={{
-        paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
-        paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
-      }}
     >
       <div 
-        className="bg-[#FAF8F2] w-full max-w-2xl max-h-[92vh] max-h-[92dvh] rounded-3xl sm:rounded-[2.5rem] shadow-2xl border-2 sm:border-4 border-beige-dark flex flex-col overflow-hidden"
+        className="bg-[#FAF8F2] w-full h-full flex flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         {/* Header with Switchable Tabs */}
-        <div className="bg-white px-4 sm:px-6 pt-5 pb-3 border-b-2 border-beige-dark flex-shrink-0">
+        <div className="bg-white border-b-2 border-beige-dark flex-shrink-0 pt-[max(0.75rem,env(safe-area-inset-top))]">
+          <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-3 pb-3">
           <div className="flex justify-between items-center mb-4">
             <div className="flex items-center gap-2">
               <span className="text-xl font-black text-cocoa">口袋名單筆記</span>
@@ -1048,10 +1045,12 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
               )}
             </div>
           </div>
+          </div>
         </div>
 
         {/* Content Body - Card List */}
-        <div ref={listContainerRef} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 no-scrollbar">
+        <div ref={listContainerRef} className="flex-1 overflow-y-auto no-scrollbar">
+          <div className="w-full max-w-3xl mx-auto p-4 sm:p-6 space-y-3">
           {filteredItems.length === 0 ? (
             <div className="text-center py-12 px-4 bg-white/70 rounded-3xl border-2 border-dashed border-beige-dark">
               <div className={`w-16 h-16 mx-auto rounded-full ${currentTheme.lightBg} flex items-center justify-center mb-3`}>
@@ -1231,10 +1230,12 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
               )}
             </>
           )}
+          </div>
         </div>
 
         {/* Footer */}
-        <div className="bg-white p-4 border-t border-beige-dark flex justify-between items-center flex-shrink-0">
+        <div className="bg-white border-t border-beige-dark flex-shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 py-4 flex justify-between items-center">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold text-gray-400">狀態篩選：</span>
             <button
@@ -1269,24 +1270,21 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
           >
             關閉
           </button>
+          </div>
         </div>
       </div>
 
       {/* Add / Edit Item Sub-Modal */}
       {isFormOpen && (
         <div 
-          className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[80] flex flex-col items-center justify-center p-3 sm:p-4 animate-fade-in" 
+          className="fixed inset-0 bg-[#FAF8F2] z-[80] flex flex-col animate-fade-in" 
           onClick={() => setIsFormOpen(false)}
-          style={{
-            paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
-            paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
-          }}
         >
           <div 
-            className="bg-[#FAF8F2] w-full max-w-lg max-h-[90vh] max-h-[90dvh] rounded-3xl sm:rounded-[2.5rem] p-5 sm:p-6 shadow-2xl border-2 sm:border-4 border-beige-dark flex flex-col justify-between overflow-hidden"
+            className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col justify-between overflow-hidden"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+            <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
               <div className="flex items-center gap-2">
                 <div className={`w-8 h-8 rounded-full ${
                   formData.category === 'food' ? 'bg-orange-100 text-orange-600' : formData.category === 'spot' ? 'bg-teal-100 text-teal-700' : 'bg-rose-100 text-rose-600'
@@ -1305,8 +1303,9 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveForm} className="flex flex-col h-full min-h-0 overflow-hidden justify-between">
-              <div className="space-y-4 overflow-y-auto custom-scroll flex-1 min-h-0 py-4 pr-1">
+            <form onSubmit={handleSaveForm} className="flex flex-col flex-1 min-h-0 justify-between">
+              <div className="overflow-y-auto custom-scroll flex-1 min-h-0">
+              <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-4">
               {/* Category selector */}
               <div>
                 <label className="text-xs font-black text-gray-400 block mb-1.5 uppercase">類型</label>
@@ -1607,53 +1606,63 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
               </div>
 
               </div>
+              </div>
 
               {/* Submit Buttons */}
-              <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
-                {editingId && (
+              <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
+                <div className="flex gap-3 pr-1.5 pb-1.5">
+                  {editingId && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteItem(editingId, formData.title)}
+                      className="px-4 py-3 rounded-2xl bg-red-50 text-red-500 border-2 border-red-200 hover:bg-red-100 transition-colors flex items-center justify-center flex-shrink-0"
+                      title="刪除此項目"
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => handleDeleteItem(editingId, formData.title)}
-                    className="px-4 py-3.5 rounded-2xl bg-red-50 text-red-500 border-2 border-red-200 hover:bg-red-100 transition-colors flex items-center justify-center flex-shrink-0"
-                    title="刪除此項目"
+                    onClick={() => setIsFormOpen(false)}
+                    className="flex-1 py-3 rounded-2xl bg-white border-2 border-beige-dark font-black text-gray-400 hover:bg-gray-50 text-sm transition-colors"
                   >
-                    <Trash2 size={20} />
+                    取消
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setIsFormOpen(false)}
-                  className="flex-1 py-3.5 rounded-2xl border-2 border-beige-dark font-black text-gray-400 hover:bg-gray-50 text-sm transition-colors"
-                >
-                  取消
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSaving || formImages.some(img => !img.isReady)}
-                  className={`flex-1 py-3.5 rounded-2xl ${
-                    isSaving || formImages.some(img => !img.isReady)
-                      ? 'bg-gray-400 cursor-not-allowed opacity-80'
-                      : formData.category === 'food' 
-                      ? 'bg-orange-500 hover:bg-orange-600 active:scale-95' 
-                      : formData.category === 'spot'
-                      ? 'bg-teal-600 hover:bg-teal-700 active:scale-95'
-                      : 'bg-rose-500 hover:bg-rose-600 active:scale-95'
-                  } text-white font-black text-sm shadow-md transition-all flex items-center justify-center gap-2`}
-                >
-                  {isSaving ? (
-                    <>
-                      <Loader2 size={16} className="animate-spin" />
-                      <span>儲存資料中...</span>
-                    </>
-                  ) : formImages.some(img => !img.isReady) ? (
-                    <>
-                      <Loader2 size={16} className="animate-spin" />
-                      <span>圖片處理中...</span>
-                    </>
-                  ) : (
-                    editingId ? '儲存變更' : '新增項目'
-                  )}
-                </button>
+                  <button
+                    type="submit"
+                    disabled={isSaving || formImages.some(img => !img.isReady)}
+                    className={`flex-1 py-3 rounded-2xl ${
+                      isSaving || formImages.some(img => !img.isReady)
+                        ? 'bg-gray-400 border-2 border-gray-400 cursor-not-allowed opacity-80'
+                        : editingId
+                        ? 'bg-sage hover:bg-sage-dark border-2 border-sage-dark shadow-hard-sage active:translate-y-1 active:shadow-none'
+                        : formData.category === 'food' 
+                        ? 'bg-orange-500 hover:bg-orange-600 border-2 border-orange-600 shadow-md active:scale-95' 
+                        : formData.category === 'spot'
+                        ? 'bg-teal-600 hover:bg-teal-700 border-2 border-teal-700 shadow-md active:scale-95'
+                        : 'bg-rose-500 hover:bg-rose-600 border-2 border-rose-600 shadow-md active:scale-95'
+                    } text-white font-black text-sm transition-all flex items-center justify-center gap-2`}
+                  >
+                    {isSaving ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" />
+                        <span>儲存資料中...</span>
+                      </>
+                    ) : formImages.some(img => !img.isReady) ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" />
+                        <span>圖片處理中...</span>
+                      </>
+                    ) : editingId ? (
+                      <span>確認修改</span>
+                    ) : (
+                      <>
+                        <Check size={16} strokeWidth={2.5} />
+                        <span>新增項目</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -1662,12 +1671,12 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
 
       {/* Add To Schedule Modal */}
       {addToScheduleTarget && (
-        <div className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[80] flex flex-col items-center justify-end sm:justify-center sm:p-4 animate-fade-in" onClick={() => setAddToScheduleTarget(null)}>
+        <div className="fixed inset-0 bg-[#FAF8F2] z-[80] flex flex-col animate-fade-in" onClick={() => setAddToScheduleTarget(null)}>
           <div 
-            className="bg-[#FAF8F2] w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-sm sm:rounded-[2.5rem] rounded-none p-5 sm:p-6 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col justify-between overflow-hidden"
+            className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col justify-between overflow-hidden"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+            <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
               <h3 className="text-lg font-black text-cocoa flex items-center gap-2">
                 <CalendarPlus size={20} className="text-sage" /> 加入行程安排
               </h3>
@@ -1679,7 +1688,8 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
               </button>
             </div>
 
-            <div className="overflow-y-auto custom-scroll flex-1 py-4">
+            <div className="overflow-y-auto custom-scroll flex-1">
+            <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4">
               <p className="text-xs font-bold text-gray-500 mb-4">
                 將「<span className="text-cocoa font-black">{addToScheduleTarget.title}</span>」加到行程中：
               </p>
@@ -1711,22 +1721,25 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
                 </div>
               </div>
             </div>
+            </div>
 
-            <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
-              <button
-                type="button"
-                onClick={() => setAddToScheduleTarget(null)}
-                className="flex-1 py-3.5 rounded-2xl border-2 border-beige-dark text-gray-400 font-bold text-sm bg-white hover:bg-gray-50 transition-colors"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                onClick={confirmAddToSchedule}
-                className="flex-1 py-3.5 rounded-2xl bg-sage hover:bg-sage/90 text-white font-black text-sm shadow-md transition-all active:scale-95"
-              >
-                確認加入
-              </button>
+            <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
+              <div className="flex gap-3 pr-1.5 pb-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAddToScheduleTarget(null)}
+                  className="flex-1 py-3 rounded-2xl border-2 border-beige-dark text-gray-400 font-bold text-sm bg-white hover:bg-gray-50 transition-colors"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmAddToSchedule}
+                  className="flex-1 py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black text-sm shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all"
+                >
+                  確認加入
+                </button>
+              </div>
             </div>
           </div>
         </div>

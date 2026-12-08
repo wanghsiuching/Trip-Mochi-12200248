@@ -634,18 +634,14 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
       {/* Add / Edit Journal Modal */}
       {showModal && (
         <div 
-          className="fixed inset-0 bg-cocoa/60 z-[150] flex flex-col items-center justify-center p-3 sm:p-4 backdrop-blur-sm animate-fade-in" 
+          className="fixed inset-0 bg-[#FAF8F2] z-[150] flex flex-col animate-fade-in" 
           onClick={() => setShowModal(false)}
-          style={{
-            paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
-            paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
-          }}
         >
             <div 
-              className="bg-[#FAF8F2] w-full max-w-lg max-h-[90vh] max-h-[90dvh] rounded-3xl sm:rounded-[2.5rem] p-4 sm:p-6 shadow-2xl border-2 sm:border-4 border-beige-dark flex flex-col overflow-hidden" 
+              className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden" 
               onClick={e => e.stopPropagation()}
             >
-                <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
                     <h3 className="font-black text-xl text-cocoa flex items-center gap-2">
                       <PenTool size={20} className="text-sage" />
                       {editingJournal ? '編輯旅行日誌' : '寫新日誌'}
@@ -655,7 +651,8 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
                     </button>
                 </div>
                 
-                <div className="overflow-y-auto custom-scroll flex-1 min-h-0 py-4 space-y-4 pr-1 overscroll-contain">
+                <div className="overflow-y-auto custom-scroll flex-1 min-h-0 overscroll-contain">
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-4">
                     <DateTimePickerField
                         label="記錄日期與時間"
                         value={form.date}
@@ -771,38 +768,43 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
                         ></textarea>
                     </div>
                 </div>
+                </div>
 
-                <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0 bg-[#FAF8F2]">
-                    <button 
-                      type="button"
-                      onClick={() => setShowModal(false)} 
-                      className="flex-1 py-3.5 sm:py-4 rounded-2xl bg-white text-gray-400 font-bold hover:bg-gray-50 border-2 border-beige-dark transition-colors"
-                    >
-                      取消
-                    </button>
-                    <button 
-                      type="button"
-                      onClick={handleSave} 
-                      disabled={(!form.content && formImages.length === 0) || isSaving || formImages.some(img => !img.isReady)}
-                      className="flex-1 py-3.5 sm:py-4 rounded-2xl bg-sage text-white font-bold shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all disabled:opacity-50 disabled:bg-gray-400 disabled:border-gray-400 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
-                    >
-                      {isSaving ? (
-                        <>
-                          <Loader2 size={16} className="animate-spin" />
-                          <span>保存日誌中...</span>
-                        </>
-                      ) : formImages.some(img => !img.isReady) ? (
-                        <>
-                          <Loader2 size={16} className="animate-spin" />
-                          <span>圖片處理中...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Check size={16} />
-                          <span>保存日誌</span>
-                        </>
-                      )}
-                    </button>
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0 bg-[#FAF8F2]">
+                    <div className="flex gap-3 pr-1.5 pb-1.5">
+                        <button 
+                          type="button"
+                          onClick={() => setShowModal(false)} 
+                          className="flex-1 py-3 rounded-2xl bg-white text-gray-400 font-bold hover:bg-gray-50 border-2 border-beige-dark transition-colors text-sm"
+                        >
+                          取消
+                        </button>
+                        <button 
+                          type="button"
+                          onClick={handleSave} 
+                          disabled={(!form.content && formImages.length === 0) || isSaving || formImages.some(img => !img.isReady)}
+                          className="flex-1 py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all disabled:opacity-50 disabled:bg-gray-400 disabled:border-gray-400 disabled:shadow-none disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm"
+                        >
+                          {isSaving ? (
+                            <>
+                              <Loader2 size={16} className="animate-spin" />
+                              <span>保存日誌中...</span>
+                            </>
+                          ) : formImages.some(img => !img.isReady) ? (
+                            <>
+                              <Loader2 size={16} className="animate-spin" />
+                              <span>圖片處理中...</span>
+                            </>
+                          ) : editingJournal ? (
+                            <span>確認修改</span>
+                          ) : (
+                            <>
+                              <Check size={16} strokeWidth={2.5} />
+                              <span>保存日誌</span>
+                            </>
+                          )}
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

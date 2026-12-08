@@ -70,22 +70,19 @@ export const EditDayDetailsModal = ({
     if (!isOpen) return null;
     return (
         <div
-          className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[70] flex flex-col items-center justify-center p-3 sm:p-4 animate-fade-in"
+          className="fixed inset-0 bg-[#FAF8F2] z-[70] flex flex-col animate-fade-in"
           onClick={onClose}
-          style={{
-            paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
-            paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
-          }}
         >
-            <div className="bg-[#FAF8F2] w-full max-w-md max-h-[90vh] max-h-[90dvh] rounded-3xl sm:rounded-[2.5rem] p-5 sm:p-6 shadow-2xl border-2 sm:border-4 border-beige-dark flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
-                <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+            <div className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
                     <h3 className="text-xl font-black text-cocoa">編輯行程資訊</h3>
                     <button onClick={onClose} className="p-2 bg-white rounded-full text-gray-400 hover:text-red-400 border border-beige-dark shadow-sm transition-colors">
                         <X size={18} />
                     </button>
                 </div>
 
-                <div className="overflow-y-auto custom-scroll flex-1 min-h-0 py-4 space-y-4 pr-1">
+                <div className="overflow-y-auto custom-scroll flex-1 min-h-0">
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-4">
                     {isReadOnly && (
                         <div className="bg-[#FBF2F2] border border-[#E5B8B8] rounded-2xl px-3.5 py-2.5 text-xs font-black text-[#8A2A2A]">
                             {TRIP_READONLY_NOTICE}
@@ -155,23 +152,26 @@ export const EditDayDetailsModal = ({
                         <p className="text-[10px] text-gray-400 font-bold text-center italic">* 確認修改時將會隨機更換水果圖示</p>
                     </div>
                 </div>
+                </div>
 
-                <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
-                    <button onClick={onClose} className="flex-1 py-4 rounded-2xl font-bold text-gray-400 bg-white border-2 border-beige-dark hover:bg-gray-50 transition-colors">取消</button>
-                    <button
-                        type="button"
-                        onClick={handleConfirm}
-                        disabled={!canSubmit}
-                        className="flex-1 py-4 rounded-2xl font-bold text-white bg-sage hover:bg-sage-dark shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all disabled:opacity-40 disabled:shadow-none disabled:cursor-not-allowed text-sm"
-                    >
-                        {isReadOnly
-                            ? '唯讀模式'
-                            : !isDateValid
-                            ? '日期格式無效'
-                            : isDuplicateDate
-                            ? '該日期已存在（無法修改）'
-                            : '確認修改'}
-                    </button>
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
+                    <div className="flex gap-3 pr-1.5 pb-1.5">
+                        <button onClick={onClose} className="flex-1 py-3 rounded-2xl font-bold text-gray-400 bg-white border-2 border-beige-dark hover:bg-gray-50 transition-colors text-sm">取消</button>
+                        <button
+                            type="button"
+                            onClick={handleConfirm}
+                            disabled={!canSubmit}
+                            className="flex-1 py-3 rounded-2xl font-black text-white bg-sage hover:bg-sage-dark shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all disabled:opacity-40 disabled:shadow-none disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm"
+                        >
+                            {isReadOnly
+                                ? '唯讀模式'
+                                : !isDateValid
+                                ? '日期格式無效'
+                                : isDuplicateDate
+                                ? '該日期已存在（無法修改）'
+                                : <span>確認修改</span>}
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

@@ -4,7 +4,7 @@ import {
   Plane, Bed, Car, Plus, MapPin, Compass, House, PenTool, Briefcase, 
   Info, Luggage, Navigation, Leaf, Link as LinkIcon, ExternalLink, X, 
   Calendar as CalendarIcon, ArrowRightLeft, Users, Clock, DollarSign, 
-  Trash2, Moon, Sparkles, Building, CheckCircle2, TrendingUp, HelpCircle, Camera
+  Trash2, Moon, Sparkles, Building, CheckCircle2, TrendingUp, HelpCircle, Camera, Check, Loader2
 } from 'lucide-react';
 import { BookingFlight, BookingAccommodation, BookingCarRental, BookingTicket, Currency, Member } from '../types';
 import { ToggleSwitch, PhotoUploadSection } from './modals';
@@ -980,16 +980,17 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
         </div>
 
         {showFlightModal && editingFlight && createPortal(
-            <div className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[150] flex flex-col items-center justify-end sm:justify-center sm:p-4 animate-fade-in" onClick={() => setShowFlightModal(false)}>
-                <div className="bg-[#FAF8F2] w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-md sm:rounded-[2.5rem] rounded-none p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col justify-between overflow-hidden" onClick={e => e.stopPropagation()}>
-                    <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+            <div className="fixed inset-0 bg-[#FAF8F2] z-[150] flex flex-col animate-fade-in" onClick={() => setShowFlightModal(false)}>
+                <div className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col justify-between overflow-hidden" onClick={e => e.stopPropagation()}>
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
                         <h3 className="font-black text-xl text-cocoa">{flights.find(f => String(f.id) === String(editingFlight.id)) ? '編輯航班' : '新增航班'}</h3>
                         <button onClick={() => setShowFlightModal(false)} className="p-2 bg-white rounded-full text-gray-400 hover:text-red-400 border border-beige-dark shadow-sm transition-colors">
                             <X size={18} />
                         </button>
                     </div>
                     
-                    <div className="space-y-3 overflow-y-auto custom-scroll flex-1 py-4 pr-1">
+                    <div className="overflow-y-auto custom-scroll flex-1">
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-3">
                         <div className="flex bg-white p-1 rounded-xl border-2 border-beige-dark mb-4">
                             {['oneway', 'roundtrip'].map((type) => (
                                 <button
@@ -1305,22 +1306,35 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                             <textarea value={editingFlight.note} onChange={e => setEditingFlight({...editingFlight, note: e.target.value})} className="w-full bg-white p-3 rounded-xl border-2 border-beige-dark outline-none font-bold h-20 text-cocoa placeholder:text-gray-300" placeholder="例如：在 2 航廈集合..."></textarea>
                         </div>
                     </div>
+                    </div>
 
                     {saveError && (
-                        <div className="mt-2 px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-bold flex items-center justify-between gap-2">
-                            <span>{saveError}</span>
-                            <button type="button" onClick={() => setSaveError(null)} className="text-red-400 hover:text-red-600"><X size={14}/></button>
+                        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 mt-2">
+                            <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-bold flex items-center justify-between gap-2">
+                                <span>{saveError}</span>
+                                <button type="button" onClick={() => setSaveError(null)} className="text-red-400 hover:text-red-600"><X size={14}/></button>
+                            </div>
                         </div>
                     )}
 
-                    <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
-                        {editingFlight.id && flights.find(f => String(f.id) === String(editingFlight.id)) && (
-                            <button onClick={deleteFlight} disabled={isSaving} type="button" className={`px-5 py-3.5 rounded-2xl bg-red-50 text-red-400 font-bold border-2 border-red-100 flex items-center justify-center gap-2 hover:bg-red-100 transition-colors ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}>
-                                <Trash2 size={18}/> 刪除
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
+                        <div className="flex gap-3 pr-1.5 pb-1.5">
+                            {editingFlight.id && flights.find(f => String(f.id) === String(editingFlight.id)) && (
+                                <button onClick={deleteFlight} disabled={isSaving} type="button" className={`px-5 py-3 rounded-2xl bg-red-50 text-red-400 font-bold border-2 border-red-100 flex items-center justify-center gap-2 hover:bg-red-100 transition-colors text-sm ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                                    <Trash2 size={16}/> 刪除
+                                </button>
+                            )}
+                            <button onClick={() => setShowFlightModal(false)} disabled={isSaving} className="flex-1 py-3 rounded-2xl bg-white text-gray-400 font-bold border-2 border-beige-dark hover:bg-gray-50 transition-colors text-sm">取消</button>
+                            <button onClick={saveFlight} disabled={isUploadingPhoto || isSaving} className={`flex-1 py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-2 text-sm ${(isUploadingPhoto || isSaving) ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                                {isSaving ? (
+                                    <><Loader2 size={16} className="animate-spin" /><span>保存中...</span></>
+                                ) : editingFlight.id && flights.find(f => String(f.id) === String(editingFlight.id)) ? (
+                                    <span>確認修改</span>
+                                ) : (
+                                    <><Check size={16} strokeWidth={2.5} /><span>保存</span></>
+                                )}
                             </button>
-                        )}
-                        <button onClick={() => setShowFlightModal(false)} disabled={isSaving} className="flex-1 py-3.5 rounded-2xl bg-white text-gray-400 font-bold border-2 border-beige-dark hover:bg-gray-50 transition-colors">取消</button>
-                        <button onClick={saveFlight} disabled={isUploadingPhoto || isSaving} className={`flex-1 py-3.5 rounded-2xl bg-sage text-white font-bold shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all ${(isUploadingPhoto || isSaving) ? 'opacity-50 cursor-not-allowed' : ''}`}>{isSaving ? '保存中...' : '保存'}</button>
+                        </div>
                     </div>
                 </div>
             </div>,
@@ -1328,15 +1342,16 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
         )}
 
         {showAccModal && editingAcc && createPortal(
-            <div className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[150] flex flex-col items-center justify-end sm:justify-center sm:p-4 animate-fade-in" onClick={() => setShowAccModal(false)}>
-                <div className="bg-[#FAF8F2] w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-md sm:rounded-[2.5rem] rounded-none p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col justify-between overflow-hidden" onClick={e => e.stopPropagation()}>
-                    <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+            <div className="fixed inset-0 bg-[#FAF8F2] z-[150] flex flex-col animate-fade-in" onClick={() => setShowAccModal(false)}>
+                <div className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col justify-between overflow-hidden" onClick={e => e.stopPropagation()}>
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
                         <h3 className="font-black text-xl text-cocoa">{editingAcc.id && accommodations.find(a => a.id === editingAcc.id) ? '編輯住宿' : '新增住宿'}</h3>
                         <button onClick={() => setShowAccModal(false)} className="p-2 bg-white rounded-full text-gray-400 hover:text-red-400 border border-beige-dark shadow-sm transition-colors">
                             <X size={18} />
                         </button>
                     </div>
-                    <div className="space-y-4 overflow-y-auto custom-scroll flex-1 py-4 pr-1">
+                    <div className="overflow-y-auto custom-scroll flex-1">
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-4">
                         <div className="grid grid-cols-2 gap-2">
                             <div><label className="text-[10px] font-bold text-gray-400 ml-1">平台</label><AutoWrapInput value={editingAcc.platform} onChange={e => setEditingAcc({...editingAcc, platform: e.target.value})} className="w-full bg-white p-3 rounded-xl border-2 border-beige-dark outline-none font-bold text-cocoa text-sm" placeholder="Agoda"/></div>
                             <div><label className="text-[10px] font-bold text-gray-400 ml-1">城市</label><AutoWrapInput value={editingAcc.city} onChange={e => setEditingAcc({...editingAcc, city: e.target.value})} className="w-full bg-white p-3 rounded-xl border-2 border-beige-dark outline-none font-bold text-cocoa text-sm" placeholder="釜山"/></div>
@@ -1450,35 +1465,48 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
 
                         <div><label className="text-[10px] font-bold text-gray-400 ml-1">備註</label><textarea value={editingAcc.note} onChange={e => setEditingAcc({...editingAcc, note: e.target.value})} className="w-full bg-white p-3 rounded-xl border-2 border-beige-dark outline-none font-bold h-20 text-cocoa"></textarea></div>
                     </div>
+                    </div>
                     {saveError && (
-                        <div className="mt-2 px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-bold flex items-center justify-between gap-2">
-                            <span>{saveError}</span>
-                            <button type="button" onClick={() => setSaveError(null)} className="text-red-400 hover:text-red-600"><X size={14}/></button>
+                        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 mt-2">
+                            <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-bold flex items-center justify-between gap-2">
+                                <span>{saveError}</span>
+                                <button type="button" onClick={() => setSaveError(null)} className="text-red-400 hover:text-red-600"><X size={14}/></button>
+                            </div>
                         </div>
                     )}
-                    <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
-                        {editingAcc.id && accommodations.find(a => String(a.id) === String(editingAcc.id)) && (
-                            <button onClick={async () => {
-                                if (isSaving) return;
-                                if (window.confirm('確定刪除此住宿紀錄？')) {
-                                    setIsSaving(true);
-                                    setSaveError(null);
-                                    try {
-                                        await onDeleteAccommodation(editingAcc.id);
-                                        setShowAccModal(false);
-                                    } catch (err: any) {
-                                        console.error('刪除住宿失敗:', err);
-                                        setSaveError(err?.message || '刪除失敗，請稍後再試。');
-                                    } finally {
-                                        setIsSaving(false);
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
+                        <div className="flex gap-3 pr-1.5 pb-1.5">
+                            {editingAcc.id && accommodations.find(a => String(a.id) === String(editingAcc.id)) && (
+                                <button onClick={async () => {
+                                    if (isSaving) return;
+                                    if (window.confirm('確定刪除此住宿紀錄？')) {
+                                        setIsSaving(true);
+                                        setSaveError(null);
+                                        try {
+                                            await onDeleteAccommodation(editingAcc.id);
+                                            setShowAccModal(false);
+                                        } catch (err: any) {
+                                            console.error('刪除住宿失敗:', err);
+                                            setSaveError(err?.message || '刪除失敗，請稍後再試。');
+                                        } finally {
+                                            setIsSaving(false);
+                                        }
                                     }
-                                }
-                            }} disabled={isSaving} type="button" className={`px-5 py-3.5 rounded-2xl bg-red-50 text-red-400 font-bold border-2 border-red-100 flex items-center justify-center gap-2 hover:bg-red-100 transition-colors ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}>
-                                <Trash2 size={18}/> 刪除
+                                }} disabled={isSaving} type="button" className={`px-5 py-3 rounded-2xl bg-red-50 text-red-400 font-bold border-2 border-red-100 flex items-center justify-center gap-2 hover:bg-red-100 transition-colors text-sm ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                                    <Trash2 size={16}/> 刪除
+                                </button>
+                            )}
+                            <button onClick={() => setShowAccModal(false)} disabled={isSaving} className="flex-1 py-3 rounded-2xl bg-white text-gray-400 font-bold border-2 border-beige-dark hover:bg-gray-50 transition-colors text-sm">取消</button>
+                            <button onClick={saveAcc} disabled={isUploadingPhoto || isSaving} className={`flex-1 py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-2 text-sm ${(isUploadingPhoto || isSaving) ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                                {isSaving ? (
+                                    <><Loader2 size={16} className="animate-spin" /><span>保存中...</span></>
+                                ) : editingAcc.id && accommodations.find(a => a.id === editingAcc.id) ? (
+                                    <span>確認修改</span>
+                                ) : (
+                                    <><Check size={16} strokeWidth={2.5} /><span>保存</span></>
+                                )}
                             </button>
-                        )}
-                        <button onClick={() => setShowAccModal(false)} disabled={isSaving} className="flex-1 py-3.5 rounded-2xl bg-white text-gray-400 font-bold border-2 border-beige-dark hover:bg-gray-50 transition-colors">取消</button>
-                        <button onClick={saveAcc} disabled={isUploadingPhoto || isSaving} className={`flex-1 py-3.5 rounded-2xl bg-sage text-white font-bold shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all ${(isUploadingPhoto || isSaving) ? 'opacity-50 cursor-not-allowed' : ''}`}>{isSaving ? '保存中...' : '保存'}</button>
+                        </div>
                     </div>
                 </div>
             </div>,
@@ -1486,15 +1514,16 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
         )}
 
         {showCarModal && editingCar && createPortal(
-            <div className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[150] flex flex-col items-center justify-end sm:justify-center sm:p-4 animate-fade-in" onClick={() => setShowCarModal(false)}>
-                <div className="bg-[#FAF8F2] w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-md sm:rounded-[2.5rem] rounded-none p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col justify-between overflow-hidden" onClick={e => e.stopPropagation()}>
-                    <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+            <div className="fixed inset-0 bg-[#FAF8F2] z-[150] flex flex-col animate-fade-in" onClick={() => setShowCarModal(false)}>
+                <div className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col justify-between overflow-hidden" onClick={e => e.stopPropagation()}>
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
                         <h3 className="font-black text-xl text-cocoa">{carRentals.find(c => String(c.id) === String(editingCar.id)) ? '編輯租車' : '新增租車'}</h3>
                         <button onClick={() => setShowCarModal(false)} className="p-2 bg-white rounded-full text-gray-400 hover:text-red-400 border border-beige-dark shadow-sm transition-colors">
                             <X size={18} />
                         </button>
                     </div>
-                    <div className="space-y-4 overflow-y-auto custom-scroll flex-1 py-4 pr-1">
+                    <div className="overflow-y-auto custom-scroll flex-1">
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-4">
                         <div className="grid grid-cols-2 gap-2">
                             <div><label className="text-[10px] font-bold text-gray-400 ml-1">平台</label><AutoWrapInput value={editingCar.platform} onChange={e => setEditingCar({...editingCar, platform: e.target.value})} className="w-full bg-white p-3 rounded-xl border-2 border-beige-dark outline-none font-bold text-cocoa text-sm" placeholder="Klook"/></div>
                             <div><label className="text-[10px] font-bold text-gray-400 ml-1">租車公司</label><AutoWrapInput value={editingCar.company} onChange={e => setEditingCar({...editingCar, company: e.target.value})} className="w-full bg-white p-3 rounded-xl border-2 border-beige-dark outline-none font-bold text-cocoa text-sm" placeholder="Lotte"/></div>
@@ -1583,20 +1612,33 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
 
                         <div><label className="text-[10px] font-bold text-gray-400 ml-1">備註</label><textarea value={editingCar.note} onChange={e => setEditingCar({...editingCar, note: e.target.value})} className="w-full bg-white p-3 rounded-xl border-2 border-beige-dark outline-none font-bold h-20 text-cocoa"></textarea></div>
                     </div>
+                    </div>
                     {saveError && (
-                        <div className="mt-2 px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-bold flex items-center justify-between gap-2">
-                            <span>{saveError}</span>
-                            <button type="button" onClick={() => setSaveError(null)} className="text-red-400 hover:text-red-600"><X size={14}/></button>
+                        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 mt-2">
+                            <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs font-bold flex items-center justify-between gap-2">
+                                <span>{saveError}</span>
+                                <button type="button" onClick={() => setSaveError(null)} className="text-red-400 hover:text-red-600"><X size={14}/></button>
+                            </div>
                         </div>
                     )}
-                    <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
-                        {carRentals.find(c => String(c.id) === String(editingCar.id)) && (
-                            <button onClick={deleteCar} disabled={isSaving} type="button" className={`px-5 py-3.5 rounded-2xl bg-red-50 text-red-400 font-bold border-2 border-red-100 flex items-center justify-center gap-2 hover:bg-red-100 transition-colors ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}>
-                                <Trash2 size={18}/> 刪除
+                    <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
+                        <div className="flex gap-3 pr-1.5 pb-1.5">
+                            {carRentals.find(c => String(c.id) === String(editingCar.id)) && (
+                                <button onClick={deleteCar} disabled={isSaving} type="button" className={`px-5 py-3 rounded-2xl bg-red-50 text-red-400 font-bold border-2 border-red-100 flex items-center justify-center gap-2 hover:bg-red-100 transition-colors text-sm ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                                    <Trash2 size={16}/> 刪除
+                                </button>
+                            )}
+                            <button onClick={() => setShowCarModal(false)} disabled={isSaving} className="flex-1 py-3 rounded-2xl bg-white text-gray-400 font-bold border-2 border-beige-dark hover:bg-gray-50 transition-colors text-sm">取消</button>
+                            <button onClick={saveCar} disabled={isUploadingPhoto || isSaving} className={`flex-1 py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-2 text-sm ${(isUploadingPhoto || isSaving) ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                                {isSaving ? (
+                                    <><Loader2 size={16} className="animate-spin" /><span>保存中...</span></>
+                                ) : carRentals.find(c => String(c.id) === String(editingCar.id)) ? (
+                                    <span>確認修改</span>
+                                ) : (
+                                    <><Check size={16} strokeWidth={2.5} /><span>保存</span></>
+                                )}
                             </button>
-                        )}
-                        <button onClick={() => setShowCarModal(false)} disabled={isSaving} className="flex-1 py-3.5 rounded-2xl bg-white text-gray-400 font-bold border-2 border-beige-dark hover:bg-gray-50 transition-colors">取消</button>
-                        <button onClick={saveCar} disabled={isUploadingPhoto || isSaving} className={`flex-1 py-3.5 rounded-2xl bg-sage text-white font-bold shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all ${(isUploadingPhoto || isSaving) ? 'opacity-50 cursor-not-allowed' : ''}`}>{isSaving ? '保存中...' : '保存'}</button>
+                        </div>
                     </div>
                 </div>
             </div>,

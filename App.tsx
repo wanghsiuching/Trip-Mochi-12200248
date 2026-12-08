@@ -1397,12 +1397,22 @@ function AuthenticatedApp() {
         <div className="flex flex-col gap-3">
         {savedTrips.length === 0 ? (<div className="py-10 border-2 border-dashed border-beige-dark rounded-3xl bg-white/50 flex flex-col items-center justify-center text-gray-300"><BookOpen size={40} className="mb-2" /><p className="font-bold">還沒有行程</p></div>) : 
           savedTrips.map(trip => (
-            <div key={trip.id} onClick={() => handleOpenSavedTrip(trip.id, trip.name)} className="group relative bg-white p-4 rounded-3xl shadow-hard-sm border-2 border-beige-dark active:scale-[0.98] transition-transform cursor-pointer flex justify-between items-center hover:border-sage">
-               <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-sage-light rounded-2xl flex items-center justify-center text-sage border-2 border-white shadow-sm"><Plane size={20} className="rotate-[-45deg]" strokeWidth={2.5} /></div>
-                  <div className="text-left"><h3 className="font-bold text-cocoa text-lg">{trip.name}</h3><p className="text-xs text-gray-400 font-sans tabular-nums font-bold bg-gray-100 px-2 py-0.5 rounded-md inline-block">Code: {trip.id}</p></div>
+            <div key={trip.id} onClick={() => handleOpenSavedTrip(trip.id, trip.name)} className="group relative bg-white p-4 rounded-3xl shadow-hard-sm border-2 border-beige-dark active:scale-[0.98] transition-transform cursor-pointer flex justify-between items-center gap-3 hover:border-sage">
+               <div className="flex items-center gap-4 flex-1 min-w-0">
+                  <div className="w-12 h-12 flex-shrink-0 bg-sage-light rounded-2xl flex items-center justify-center border-2 border-white shadow-sm p-1.5">
+                    <img
+                      src="/assets/aistudio/deepseek_svg_20261207_f01809_09b6c9b8.png"
+                      alt=""
+                      aria-hidden="true"
+                      className="w-full h-full object-contain select-none pointer-events-none"
+                    />
+                  </div>
+                  <div className="text-left flex-1 min-w-0">
+                    <h3 className="font-bold text-cocoa text-lg leading-snug break-words">{trip.name}</h3>
+                    <p className="text-xs text-gray-400 font-sans tabular-nums font-bold bg-gray-100 px-2 py-0.5 rounded-md inline-block mt-1">Code: {trip.id}</p>
+                  </div>
                </div>
-               <button onClick={(e) => { e.stopPropagation(); setDeleteModalTarget(trip.id); }} className="p-3 text-gray-300 hover:text-red-400 hover:bg-red-50 rounded-xl"><Trash2 size={20} /></button>
+               <button onClick={(e) => { e.stopPropagation(); setDeleteModalTarget(trip.id); }} className="p-3 flex-shrink-0 text-gray-300 hover:text-red-400 hover:bg-red-50 rounded-xl"><Trash2 size={20} /></button>
             </div>
           ))
         }
@@ -2329,7 +2339,7 @@ function AuthenticatedApp() {
                                         );
                                     })()}
                                     {item.notes && (
-                                        <div className="flex gap-2 items-start bg-yellow-50/50 p-2.5 rounded-xl border border-yellow-100/50"><StickyNote size={15} className="text-yellow-500 mt-0.5 flex-shrink-0" /><p className="text-[11pt] font-medium text-cocoa font-sans whitespace-pre-wrap leading-relaxed">{item.notes}</p></div>
+                                        <div className="flex gap-2 items-start bg-yellow-50/50 p-2.5 rounded-xl border border-yellow-100/50 min-w-0 overflow-hidden"><StickyNote size={15} className="text-yellow-500 mt-0.5 flex-shrink-0" /><p className="flex-1 min-w-0 text-[11pt] font-medium text-cocoa font-sans whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">{item.notes}</p></div>
                                     )}
                                     {participantNames && (
                                         <div className="mt-2 pt-2 border-t border-dashed border-[#EAE4D4] flex items-start gap-2"><Users size={12} className="text-gray-400 mt-0.5" /><div className="flex flex-col"><span className="text-[9px] font-black text-gray-400 uppercase font-sans">分攤成員</span><span className="text-xs font-bold text-cocoa font-sans">{participantNames}</span></div></div>

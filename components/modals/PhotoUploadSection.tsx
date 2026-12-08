@@ -206,7 +206,7 @@ export const PhotoUploadSection: React.FC<PhotoUploadSectionProps> = ({
           type="button"
           disabled={isUploadingImage}
           onClick={() => fileInputRef.current?.click()}
-          className={`min-h-[90px] rounded-xl border-2 border-dashed border-sage/60 hover:border-sage bg-sage/5 hover:bg-sage/10 flex flex-col items-center justify-center gap-1 text-sage transition-all ${isUploadingImage ? 'opacity-60 cursor-wait' : 'cursor-pointer active:scale-95'}`}
+          className={`${images.length === 0 ? 'col-span-full' : ''} min-h-[90px] rounded-xl border-2 border-dashed border-sage/60 hover:border-sage bg-sage/5 hover:bg-sage/10 flex flex-col items-center justify-center gap-1 text-sage transition-all ${isUploadingImage ? 'opacity-60 cursor-wait' : 'cursor-pointer active:scale-95'}`}
         >
           {isUploadingImage ? (
             <>

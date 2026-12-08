@@ -65,13 +65,13 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[70] flex flex-col items-center justify-end sm:justify-center sm:p-4 animate-fade-in" onClick={onClose}>
+    <div className="fixed inset-0 bg-[#FAF8F2] z-[70] flex flex-col animate-fade-in" onClick={onClose}>
       <div 
-        className="bg-[#FAF8F2] w-full max-h-[92vh] sm:max-w-lg sm:rounded-[2.5rem] rounded-t-[2.5rem] p-5 sm:p-6 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col overflow-hidden"
+        className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-2xl bg-sage/20 text-sage flex items-center justify-center border border-sage/30">
               <Share2 size={18} strokeWidth={2.5} />
@@ -90,7 +90,8 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
         </div>
 
         {/* Scope Selector Tabs */}
-        <div className="flex gap-2 my-4 p-1.5 bg-white rounded-2xl border-2 border-beige-dark flex-shrink-0">
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex-shrink-0">
+        <div className="flex gap-2 my-4 p-1.5 bg-white rounded-2xl border-2 border-beige-dark">
           <button
             type="button"
             onClick={() => setScope('day')}
@@ -116,9 +117,10 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
             <span>分享全部 ({dates.length} 天)</span>
           </button>
         </div>
+        </div>
 
         {/* Text Preview Area */}
-        <div className="flex-1 overflow-hidden flex flex-col min-h-0">
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex-1 overflow-hidden flex flex-col min-h-0">
           <div className="flex justify-between items-center mb-1.5 px-1">
             <span className="text-[10px] font-black text-gray-400 uppercase tracking-wider flex items-center gap-1">
               <Sparkles size={11} className="text-sage" /> 文字預覽 (點擊即可分享或複製)
@@ -135,14 +137,16 @@ export const ShareTripModal: React.FC<ShareTripModalProps> = ({
 
         {/* Toast alert */}
         {toastMessage && (
-          <div className="mt-3 py-2 px-3 bg-sage text-white text-xs font-black rounded-xl text-center shadow-lg animate-bounce flex items-center justify-center gap-1.5">
-            <Check size={14} /> {toastMessage}
+          <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 mt-3">
+            <div className="py-2 px-3 bg-sage text-white text-xs font-black rounded-xl text-center shadow-lg animate-bounce flex items-center justify-center gap-1.5">
+              <Check size={14} /> {toastMessage}
+            </div>
           </div>
         )}
 
         {/* Action Buttons */}
-        <div className="pt-3 border-t-2 border-beige-dark mt-2.5 flex flex-col gap-2 flex-shrink-0">
-          <div className="flex gap-2.5">
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-2.5 flex flex-col gap-2 flex-shrink-0">
+          <div className="flex gap-2.5 pr-1.5 pb-1.5">
             <button
               type="button"
               onClick={handleCopyOnly}

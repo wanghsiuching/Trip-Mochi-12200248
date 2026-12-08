@@ -209,20 +209,17 @@ export const PotentialExpensesModal = ({
 
     return createPortal(
         <div 
-          className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[350] flex flex-col items-center justify-center p-3 sm:p-4 animate-fade-in" 
+          className="fixed inset-0 bg-[#FAF8F2] z-[350] flex flex-col animate-fade-in" 
           onClick={onClose}
-          style={{
-            paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
-            paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))',
-          }}
         >
-            <div className="bg-[#FAF8F2] w-full max-w-lg max-h-[92vh] max-h-[92dvh] rounded-3xl sm:rounded-[2.5rem] p-5 sm:p-6 shadow-2xl border-2 sm:border-4 border-beige-dark flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
-                <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+            <div className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
                     <h3 className="text-xl font-black text-cocoa flex items-center gap-2"><Coins size={20} className="text-yellow-500"/> 潛在花費清單</h3>
                     <button onClick={onClose} className="p-2 bg-white rounded-full text-gray-400 hover:text-red-400 border border-beige-dark shadow-sm transition-colors"><X size={18}/></button>
                 </div>
                 
-                <div className="overflow-y-auto custom-scroll flex-1 min-h-0 py-4 pr-1 space-y-6">
+                <div className="overflow-y-auto custom-scroll flex-1 min-h-0">
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-6">
                     <div className="bg-yellow-50 p-4 rounded-2xl border-2 border-yellow-200 space-y-1.5 shadow-sm">
                         <div className="flex justify-between items-center">
                             <span className="font-bold text-yellow-800 text-sm">預估總額 (約略 TWD)</span>
@@ -319,9 +316,10 @@ export const PotentialExpensesModal = ({
                         )}
                     </div>
                 </div>
+                </div>
 
-                <div className="pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
-                    <button onClick={onClose} className="w-full py-3.5 rounded-2xl font-bold text-cocoa bg-white border-2 border-beige-dark hover:bg-gray-50 transition-colors">關閉</button>
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0 pr-5.5 pb-1.5">
+                    <button onClick={onClose} className="w-full py-3 rounded-2xl font-bold text-cocoa bg-white border-2 border-beige-dark hover:bg-gray-50 transition-colors text-sm">關閉</button>
                 </div>
             </div>
         </div>,

@@ -248,15 +248,15 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
 
   return (
     <div 
-      className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[70] flex flex-col items-center justify-end sm:justify-center sm:p-4 animate-fade-in"
+      className="fixed inset-0 bg-[#FAF8F2] z-[70] flex flex-col animate-fade-in"
       onClick={onClose}
     >
       <div 
-        className="bg-[#FAF8F2] w-full h-[94vh] sm:max-w-2xl sm:rounded-[2.5rem] rounded-t-[2.5rem] p-4 sm:p-7 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col overflow-hidden"
+        className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+        <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 pr-2">
             <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-400 text-white flex items-center justify-center shadow-md flex-shrink-0">
               <Lightbulb size={22} className="fill-white" />
@@ -298,7 +298,7 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
         </div>
 
         {/* Search Bar & Tabs */}
-        <div className="pt-3 pb-2 space-y-2.5 flex-shrink-0">
+        <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-3 pb-2 space-y-2.5 flex-shrink-0">
           {isReadOnly && (
             <div className="bg-[#F6DEDE] border border-[#E5B8B8] rounded-2xl px-3.5 py-2 text-xs font-bold text-[#8A2A2A] flex items-center gap-2">
               <AlertCircle size={15} className="flex-shrink-0" />
@@ -383,7 +383,8 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
         </div>
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto no-scrollbar py-2 space-y-3">
+        <div className="flex-1 overflow-y-auto no-scrollbar">
+        <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 py-2 space-y-3">
           {/* TAB 1: 每日行程 TIP 總覽 */}
           {activeTab === 'daily' && (
             <div className="space-y-3">
@@ -643,9 +644,10 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
             </div>
           )}
         </div>
+        </div>
 
         {/* Footer */}
-        <div className="pt-3 border-t-2 border-beige-dark flex justify-between items-center flex-shrink-0">
+        <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark flex justify-between items-center flex-shrink-0 pr-5.5 pb-1.5">
           <span className="text-xs font-bold text-gray-400">
             💡 TIP 與相片皆自動雲端同步
           </span>
@@ -681,15 +683,15 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
       {/* 2. General Tip Editor Modal (Harmonized layout matching DayTipModal) */}
       {isEditorOpen && (
         <div 
-          className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[85] flex flex-col items-center justify-end sm:justify-center sm:p-4 animate-fade-in"
+          className="fixed inset-0 bg-[#FAF8F2] z-[85] flex flex-col animate-fade-in"
           onClick={() => setIsEditorOpen(false)}
         >
           <div 
-            className="bg-[#FAF8F2] w-full max-h-[92vh] sm:max-w-lg sm:rounded-[2.5rem] rounded-t-[2.5rem] p-5 sm:p-6 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col overflow-hidden"
+            className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden"
             onClick={e => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex justify-between items-center pb-3.5 border-b-2 border-beige-dark flex-shrink-0">
+            <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3.5 border-b-2 border-beige-dark flex-shrink-0">
               <div>
                 <div className="flex items-center gap-1.5">
                   <span className="bg-amber-400 text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase">
@@ -729,7 +731,8 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
             </div>
 
             {/* Content Body */}
-            <div className="flex-1 overflow-y-auto no-scrollbar py-4 space-y-4">
+            <div className="flex-1 overflow-y-auto no-scrollbar">
+            <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-4">
               {/* Category Selector */}
               <div className="space-y-1">
                 <label className="text-xs font-black text-cocoa block">分類標籤</label>
@@ -855,24 +858,27 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
                 )}
               </div>
             </div>
+            </div>
 
             {/* Footer Buttons */}
-            <div className="pt-3 border-t-2 border-beige-dark flex gap-2 flex-shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsEditorOpen(false)}
-                className="flex-1 py-3 rounded-2xl font-bold text-gray-400 bg-white border-2 border-beige-dark hover:bg-gray-50 transition-colors text-xs sm:text-sm cursor-pointer"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveEditor}
-                className="flex-1 py-3 rounded-2xl font-black text-white bg-amber-500 hover:bg-amber-600 shadow-hard-sm border-2 border-amber-600 active:translate-y-0.5 active:shadow-none transition-all flex items-center justify-center gap-1.5 text-xs sm:text-sm cursor-pointer"
-              >
-                <Lightbulb size={15} className="fill-white" />
-                <span>保存通用須知</span>
-              </button>
+            <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark flex-shrink-0">
+              <div className="flex gap-2 pr-1.5 pb-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsEditorOpen(false)}
+                  className="flex-1 py-3 rounded-2xl font-bold text-gray-400 bg-white border-2 border-beige-dark hover:bg-gray-50 transition-colors text-xs sm:text-sm cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveEditor}
+                  className="flex-1 py-3 rounded-2xl font-black text-white bg-amber-500 hover:bg-amber-600 shadow-hard-sm border-2 border-amber-600 active:translate-y-0.5 active:shadow-none transition-all flex items-center justify-center gap-1.5 text-xs sm:text-sm cursor-pointer"
+                >
+                  <Lightbulb size={15} className="fill-white" />
+                  <span>保存通用須知</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

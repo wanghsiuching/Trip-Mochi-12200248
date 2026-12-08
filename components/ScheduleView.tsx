@@ -271,16 +271,17 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
 
       {/* Edit/Add Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-cocoa/60 z-[2000] flex flex-col items-center justify-end sm:justify-center sm:p-4 backdrop-blur-sm animate-fade-in" onClick={() => setShowModal(false)}>
-            <div className="bg-[#FDFDF5] w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-md sm:rounded-[2.5rem] rounded-none p-5 sm:p-6 shadow-2xl border-0 sm:border-4 sm:border-[#E0E5D5] relative flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
-                <div className="flex justify-between items-center pb-3 border-b border-[#E0E5D5] flex-shrink-0">
+        <div className="fixed inset-0 bg-[#FDFDF5] z-[2000] flex flex-col animate-fade-in" onClick={() => setShowModal(false)}>
+            <div className="bg-[#FDFDF5] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] relative flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b border-[#E0E5D5] flex-shrink-0">
                     <h3 className="font-black text-lg text-cocoa">{isEditing ? '編輯行程' : '新增行程'}</h3>
                     <button onClick={() => setShowModal(false)} className="p-2 bg-white rounded-full text-gray-400 hover:text-red-400 border border-[#E0E5D5] shadow-sm transition-colors">
                       <i className="fa-solid fa-xmark"></i>
                     </button>
                 </div>
                 
-                <div className="space-y-4 overflow-y-auto custom-scroll flex-1 py-4 pr-1">
+                <div className="overflow-y-auto custom-scroll flex-1">
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-4">
                     {/* Title */}
                     <div>
                         <label className="text-xs text-gray-400 block mb-1 font-bold ml-1"><span className="text-red-400 font-black mr-0.5">*</span>活動名稱</label>
@@ -332,11 +333,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                         <textarea value={modalEvent.note || modalEvent.notes} onChange={e => setModalEvent({...modalEvent, note: e.target.value, notes: e.target.value})} placeholder="備註事項" className="w-full bg-white text-cocoa p-3.5 rounded-2xl outline-none text-sm border-2 border-[#E0E5D5] font-bold placeholder-[#D6CDB6] h-24 resize-none" />
                     </div>
                 </div>
-                <div className="flex gap-3 pt-3 border-t border-[#E0E5D5] mt-auto flex-shrink-0 bg-[#FDFDF5]">
-                    <button onClick={() => setShowModal(false)} className="flex-1 py-3.5 rounded-2xl bg-[#F0EAD6] text-gray-400 font-black hover:bg-[#E0DCCF] border-2 border-[#D6CDB6] text-sm">取消</button>
-                    <button onClick={handleSave} className="flex-1 py-3.5 rounded-2xl bg-sage text-white font-black shadow-[0_4px_0_rgb(89,136,64)] active:shadow-none active:translate-y-[4px] transition-all hover:bg-[#68A04B] border-2 border-[#68A04B] text-sm">
-                        保存
-                    </button>
+                </div>
+                <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t border-[#E0E5D5] mt-auto flex-shrink-0 bg-[#FDFDF5]">
+                    <div className="flex gap-3 pr-1.5 pb-1.5">
+                        <button onClick={() => setShowModal(false)} className="flex-1 py-3 rounded-2xl bg-[#F0EAD6] text-gray-400 font-black hover:bg-[#E0DCCF] border-2 border-[#D6CDB6] text-sm">取消</button>
+                        <button onClick={handleSave} className="flex-1 py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage active:translate-y-1 active:shadow-none transition-all border-2 border-sage-dark flex items-center justify-center gap-2 text-sm">
+                            {isEditing ? (
+                              <span>確認修改</span>
+                            ) : (
+                              <><Check size={16} strokeWidth={2.5} /><span>保存</span></>
+                            )}
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -344,30 +352,33 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
 
       {/* Detail View Modal */}
       {viewingItem && (
-        <div className="fixed inset-0 bg-cocoa/70 z-[200] flex flex-col items-center justify-end sm:justify-center sm:p-4 backdrop-blur-sm animate-fade-in" onClick={() => setViewingItem(null)}>
-            <div className="bg-[#FDFDF5] w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-xl sm:rounded-[2.5rem] rounded-none shadow-2xl border-0 sm:border-4 sm:border-[#E0E5D5] relative overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-[#FDFDF5] z-[200] flex flex-col animate-fade-in" onClick={() => setViewingItem(null)}>
+            <div className="bg-[#FDFDF5] w-full h-full pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] relative overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
                 
                 {/* Clean Header Section */}
-                <div className="p-5 pb-4 border-b border-[#E0E5D5] bg-white relative z-10 flex-shrink-0">
-                    <button onClick={() => setViewingItem(null)} className="absolute top-4 right-4 w-9 h-9 bg-[#F9FAFB] rounded-full text-[#B0A590] border border-[#E0E5D5] flex items-center justify-center hover:bg-cocoa hover:text-white transition-colors">
-                        <i className="fa-solid fa-xmark"></i>
-                    </button>
+                <div className="border-b border-[#E0E5D5] bg-white relative z-10 flex-shrink-0">
+                    <div className="w-full max-w-2xl mx-auto p-4 sm:p-5 relative">
+                        <button onClick={() => setViewingItem(null)} className="absolute top-4 right-4 sm:right-6 w-9 h-9 bg-[#F9FAFB] rounded-full text-[#B0A590] border border-[#E0E5D5] flex items-center justify-center hover:bg-cocoa hover:text-white transition-colors">
+                            <i className="fa-solid fa-xmark"></i>
+                        </button>
 
-                    <div className="flex flex-col gap-2.5 pr-10">
-                         <div className="flex items-center gap-2">
-                             <span className={`px-3 py-1 rounded-full text-[10px] font-black text-white shadow-sm ${getCategoryColor(viewingItem.type)}`}>
-                                 {getCategoryLabel(viewingItem.type)}
-                             </span>
-                             <span className="bg-[#F0EAD6] text-cocoa border border-[#E0E5D5] px-3 py-1 rounded-full text-[10px] font-black">
-                                 <i className="fa-regular fa-clock mr-1"></i> {viewingItem.time}
-                             </span>
-                         </div>
-                         <h2 className="text-2xl font-black text-cocoa leading-tight tracking-tight">{viewingItem.title}</h2>
+                        <div className="flex flex-col gap-2.5 pr-10">
+                             <div className="flex items-center gap-2">
+                                 <span className={`px-3 py-1 rounded-full text-[10px] font-black text-white shadow-sm ${getCategoryColor(viewingItem.type)}`}>
+                                     {getCategoryLabel(viewingItem.type)}
+                                 </span>
+                                 <span className="bg-[#F0EAD6] text-cocoa border border-[#E0E5D5] px-3 py-1 rounded-full text-[10px] font-black">
+                                     <i className="fa-regular fa-clock mr-1"></i> {viewingItem.time}
+                                 </span>
+                             </div>
+                             <h2 className="text-2xl font-black text-cocoa leading-tight tracking-tight">{viewingItem.title}</h2>
+                        </div>
                     </div>
                 </div>
 
                 {/* Scrollable Content */}
-                <div className="p-5 overflow-y-auto custom-scroll flex-1 space-y-5 bg-[#FDFDF5]">
+                <div className="overflow-y-auto custom-scroll flex-1 bg-[#FDFDF5]">
+                <div className="w-full max-w-2xl mx-auto p-4 sm:p-6 space-y-5">
                     
                     {/* Location Info */}
                     {(viewingItem.location || viewingItem.address) && (
@@ -422,15 +433,18 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                         </div>
                     )}
                 </div>
+                </div>
 
                 {/* Footer Actions */}
-                <div className="p-4 bg-white border-t border-[#E0E5D5] flex gap-3 flex-shrink-0">
-                     <button onClick={() => { if(window.confirm('確定刪除此行程？')) handleDeleteItem(viewingItem.id); }} className="px-5 py-3.5 rounded-2xl bg-[#FFF5F5] text-red-400 font-black border-2 border-red-100 hover:bg-red-50 hover:border-red-200 transition-colors">
-                         <i className="fa-solid fa-trash-can"></i>
-                     </button>
-                     <button onClick={() => openEditModal(viewingItem)} className="flex-1 py-3.5 rounded-2xl bg-sage text-white font-black shadow-[0_4px_0_rgb(89,136,64)] active:shadow-none active:translate-y-[4px] transition-all border-2 border-[#68A04B] flex items-center justify-center gap-2 text-sm">
-                         <i className="fa-solid fa-pen"></i> 編輯行程
-                     </button>
+                <div className="bg-white border-t border-[#E0E5D5] flex-shrink-0">
+                    <div className="w-full max-w-2xl mx-auto p-4 sm:px-6 flex gap-3 pr-1.5 pb-1.5">
+                         <button onClick={() => { if(window.confirm('確定刪除此行程？')) handleDeleteItem(viewingItem.id); }} className="px-5 py-3 rounded-2xl bg-[#FFF5F5] text-red-400 font-black border-2 border-red-100 hover:bg-red-50 hover:border-red-200 transition-colors">
+                             <i className="fa-solid fa-trash-can"></i>
+                         </button>
+                         <button onClick={() => openEditModal(viewingItem)} className="flex-1 py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage active:translate-y-1 active:shadow-none transition-all border-2 border-sage-dark flex items-center justify-center gap-2 text-sm">
+                             <i className="fa-solid fa-pen"></i> 編輯行程
+                         </button>
+                    </div>
                 </div>
             </div>
         </div>

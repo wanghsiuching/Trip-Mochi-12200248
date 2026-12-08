@@ -1407,9 +1407,9 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
        {/* Edit Public/Split Modal */}
        {showEditModal && editForm && typeof document !== 'undefined' && createPortal(
-           <div className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[150] flex items-center justify-center p-4 animate-fade-in" onClick={() => setShowEditModal(false)}>
-               <div className="bg-[#FAF8F2] w-full max-h-[92vh] max-w-md rounded-[2.5rem] p-5 sm:p-6 shadow-2xl border-4 border-beige-dark flex flex-col justify-between overflow-hidden animate-scale-in my-auto" onClick={e => e.stopPropagation()}>
-                   <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+           <div className="fixed inset-0 bg-[#FAF8F2] z-[150] flex flex-col animate-fade-in" onClick={() => setShowEditModal(false)}>
+               <div className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col justify-between overflow-hidden" onClick={e => e.stopPropagation()}>
+                   <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
                        <h3 className="font-black text-xl text-cocoa flex items-center gap-2">
                            <Wallet className="text-sage" size={22}/>
                            {editForm.fundType ? (editForm.fundType === 'deposit' ? '編輯公費入金' : '編輯公費支出') : '編輯分帳支出'}
@@ -1419,7 +1419,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                        </button>
                    </div>
                    
-                   <div className="overflow-y-auto custom-scroll flex-1 py-4 pr-1 space-y-3">
+                   <div className="overflow-y-auto custom-scroll flex-1">
+                   <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-3">
                        {!editForm.fundType && (
                            <>
                                <div className="grid grid-cols-2 gap-2">
@@ -1758,33 +1759,36 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                            </div>
                        )}
                    </div>
+                   </div>
                    
-                   <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
-                       <button 
-                           type="button" 
-                           onClick={() => {
-                               setShowEditModal(false);
-                               handleDeleteClick(editingExpense!.id);
-                           }} 
-                           className="px-4 py-3.5 rounded-2xl bg-red-50 text-red-500 border-2 border-red-200 hover:bg-red-100 transition-colors flex items-center justify-center flex-shrink-0"
-                           title="刪除此項目"
-                       >
-                           <Trash2 size={20}/>
-                       </button>
-                       <button 
-                           type="button" 
-                           onClick={() => setShowEditModal(false)} 
-                           className="flex-1 py-3.5 rounded-2xl bg-white text-gray-400 font-bold border-2 border-beige-dark hover:bg-gray-50 transition-colors"
-                       >
-                           取消
-                       </button>
-                       <button 
-                           type="button" 
-                           onClick={handleSaveEdit} 
-                           className="flex-1 py-3.5 rounded-2xl bg-sage text-white font-bold shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all"
-                       >
-                           保存修改
-                       </button>
+                   <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
+                       <div className="flex gap-3 pr-1.5 pb-1.5">
+                           <button 
+                               type="button" 
+                               onClick={() => {
+                                   setShowEditModal(false);
+                                   handleDeleteClick(editingExpense!.id);
+                               }} 
+                               className="px-4 py-3 rounded-2xl bg-red-50 text-red-500 border-2 border-red-200 hover:bg-red-100 transition-colors flex items-center justify-center flex-shrink-0"
+                               title="刪除此項目"
+                           >
+                               <Trash2 size={18}/>
+                           </button>
+                           <button 
+                               type="button" 
+                               onClick={() => setShowEditModal(false)} 
+                               className="flex-1 py-3 rounded-2xl bg-white text-gray-400 font-bold border-2 border-beige-dark hover:bg-gray-50 transition-colors text-sm"
+                           >
+                               取消
+                           </button>
+                           <button 
+                               type="button" 
+                               onClick={handleSaveEdit} 
+                               className="flex-1 py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-2 text-sm"
+                           >
+                               <span>確認修改</span>
+                           </button>
+                       </div>
                    </div>
                </div>
            </div>,
@@ -1793,9 +1797,9 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
        {/* Fund Input Modal - Full-Screen Responsive */}
        {showFundInputModal && typeof document !== 'undefined' && createPortal(
-           <div className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[150] flex flex-col items-center justify-end sm:justify-center sm:p-4 animate-fade-in" onClick={() => setShowFundInputModal(false)}>
-               <div className="bg-[#FAF8F2] w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-md sm:rounded-[2.5rem] rounded-none p-5 sm:p-6 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col justify-between overflow-hidden sm:my-auto" onClick={e => e.stopPropagation()}>
-                   <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
+           <div className="fixed inset-0 bg-[#FAF8F2] z-[150] flex flex-col animate-fade-in" onClick={() => setShowFundInputModal(false)}>
+               <div className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col justify-between overflow-hidden" onClick={e => e.stopPropagation()}>
+                   <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
                        <h3 className="font-black text-xl text-cocoa flex items-center gap-2">
                            {fundForm.type === 'deposit' ? <PiggyBank className="text-teal-600" /> : <HandCoins className="text-orange-500" />}
                            {fundForm.type === 'deposit' ? '公費入金' : '公費支出'}
@@ -1805,7 +1809,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                        </button>
                    </div>
 
-                   <div className="overflow-y-auto custom-scroll flex-1 py-4 pr-1 space-y-4">
+                   <div className="overflow-y-auto custom-scroll flex-1">
+                   <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-4">
                         <div className="bg-white p-3.5 rounded-2xl border-2 border-beige-dark shadow-sm">
                             <label className="text-[10px] font-bold text-gray-400 ml-1 block mb-1">金額 {fundForm.type === 'deposit' ? '(每人)' : ''}</label>
                             <div className="grid grid-cols-4 gap-2">
@@ -1875,10 +1880,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                             />
                         </div>
                    </div>
+                   </div>
 
-                   <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
-                       <button onClick={() => setShowFundInputModal(false)} className="flex-1 py-3.5 rounded-2xl bg-white text-gray-400 font-bold border-2 border-beige-dark hover:bg-gray-50 transition-colors">取消</button>
-                       <button onClick={handleAddFund} className={`flex-1 py-3.5 rounded-2xl text-white font-bold shadow-md border-2 active:translate-y-1 transition-all ${fundForm.type === 'deposit' ? 'bg-teal-500 border-teal-600 shadow-hard-teal' : 'bg-red-400 border-red-500'}`}>確認</button>
+                   <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
+                       <div className="flex gap-3 pr-1.5 pb-1.5">
+                           <button onClick={() => setShowFundInputModal(false)} className="flex-1 py-3 rounded-2xl bg-white text-gray-400 font-bold border-2 border-beige-dark hover:bg-gray-50 transition-colors text-sm">取消</button>
+                           <button onClick={handleAddFund} className={`flex-1 py-3 rounded-2xl text-white font-black shadow-md border-2 active:translate-y-1 transition-all text-sm ${fundForm.type === 'deposit' ? 'bg-teal-500 border-teal-600 shadow-hard-teal' : 'bg-red-400 border-red-500'}`}>確認</button>
+                       </div>
                    </div>
                </div>
            </div>,

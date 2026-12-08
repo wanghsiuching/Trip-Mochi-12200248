@@ -108,15 +108,15 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
   return (
     <>
       <div 
-        className={`fixed inset-0 bg-cocoa/60 backdrop-blur-sm ${zIndex} flex flex-col items-center justify-end sm:justify-center sm:p-4 animate-fade-in`}
+        className={`fixed inset-0 bg-[#FAF8F2] ${zIndex} flex flex-col animate-fade-in`}
         onClick={onClose}
       >
         <div 
-          className="bg-[#FAF8F2] w-full max-h-[92vh] sm:max-w-lg sm:rounded-[2.5rem] rounded-t-[2.5rem] p-5 sm:p-6 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col overflow-hidden"
+          className="bg-[#FAF8F2] w-full h-full pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden"
           onClick={e => e.stopPropagation()}
         >
           {/* Header */}
-          <div className="flex justify-between items-center pb-3.5 border-b-2 border-beige-dark flex-shrink-0">
+          <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 flex justify-between items-center pb-3.5 border-b-2 border-beige-dark flex-shrink-0">
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="bg-amber-400 text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase">
@@ -154,7 +154,8 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
           </div>
 
           {/* Content Body */}
-          <div className="flex-1 overflow-y-auto no-scrollbar py-4 space-y-4">
+          <div className="flex-1 overflow-y-auto no-scrollbar">
+          <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 space-y-4">
             {isReadOnly && (
               <div className="bg-[#F6DEDE] border border-[#E5B8B8] rounded-2xl px-3.5 py-2.5 text-xs font-bold text-[#8A2A2A] flex items-center gap-2">
                 <AlertCircle size={15} className="flex-shrink-0" />
@@ -278,40 +279,43 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
               </div>
             )}
           </div>
-        </div>
+          </div>
+          </div>
 
         {/* Footer Buttons */}
-        <div className="pt-3 border-t-2 border-beige-dark flex flex-col sm:flex-row gap-2.5 flex-shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenTipsCenter();
-            }}
-            className="w-full sm:w-auto px-4 py-3 rounded-2xl font-black text-amber-800 bg-amber-100/70 hover:bg-amber-200/80 border border-amber-300 transition-colors text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
-          >
-            <Compass size={14} />
-            <span>全旅程 TIP 中心</span>
-          </button>
+        <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark flex-shrink-0">
+          <div className="flex flex-col sm:flex-row gap-2.5 pr-1.5 pb-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenTipsCenter();
+              }}
+              className="w-full sm:w-auto px-4 py-3 rounded-2xl font-black text-amber-800 bg-amber-100/70 hover:bg-amber-200/80 border border-amber-300 transition-colors text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
+            >
+              <Compass size={14} />
+              <span>全旅程 TIP 中心</span>
+            </button>
 
-          <div className="flex gap-2 flex-1 w-full">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 py-3 rounded-2xl font-bold text-gray-400 bg-white border-2 border-beige-dark hover:bg-gray-50 transition-colors text-xs sm:text-sm cursor-pointer"
-            >
-              {isReadOnly ? '關閉' : '取消'}
-            </button>
-            <button
-              type="button"
-              disabled={isReadOnly}
-              onClick={handleSave}
-              title={isReadOnly ? TRIP_READONLY_NOTICE : '保存當日 TIP'}
-              className="flex-1 py-3 rounded-2xl font-black text-white bg-amber-500 hover:bg-amber-600 shadow-hard-sm border-2 border-amber-600 active:translate-y-0.5 active:shadow-none transition-all flex items-center justify-center gap-1.5 text-xs sm:text-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none"
-            >
-              <Lightbulb size={15} className="fill-white" />
-              <span>保存當日 TIP</span>
-            </button>
+            <div className="flex gap-2 flex-1 w-full">
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 py-3 rounded-2xl font-bold text-gray-400 bg-white border-2 border-beige-dark hover:bg-gray-50 transition-colors text-xs sm:text-sm cursor-pointer"
+              >
+                {isReadOnly ? '關閉' : '取消'}
+              </button>
+              <button
+                type="button"
+                disabled={isReadOnly}
+                onClick={handleSave}
+                title={isReadOnly ? TRIP_READONLY_NOTICE : '保存當日 TIP'}
+                className="flex-1 py-3 rounded-2xl font-black text-white bg-amber-500 hover:bg-amber-600 shadow-hard-sm border-2 border-amber-600 active:translate-y-0.5 active:shadow-none transition-all flex items-center justify-center gap-1.5 text-xs sm:text-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none"
+              >
+                <Lightbulb size={15} className="fill-white" />
+                <span>保存當日 TIP</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
