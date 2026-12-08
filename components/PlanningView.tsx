@@ -7,6 +7,8 @@ import { DocumentsView } from './DocumentsView';
 import { PackingList } from './PackingList';
 import { AutoWrapInput } from './AutoWrapInput';
 import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
+import { normalizeSafeHttpUrl } from '../utils/safeUrl';
+import { randomId } from '../utils/secureRandom';
 
 interface PlanningViewProps {
   lists: { 
@@ -18,9 +20,9 @@ interface PlanningViewProps {
   };
   members: Member[];
   onAdd: (type: 'todo' | 'packing' | 'wish' | 'shopping', text: string, assignee: string | string[], image?: string, note?: string, url?: string, category?: string) => void;
-  onToggle: (type: 'todo' | 'packing' | 'wish' | 'shopping', id: number, memberName?: string) => void;
-  onUpdate: (type: 'todo' | 'packing' | 'wish' | 'shopping', id: number, updates: Partial<TodoItem>) => void;
-  onDelete: (type: 'todo' | 'packing' | 'wish' | 'shopping', id: number) => void;
+  onToggle: (type: 'todo' | 'packing' | 'wish' | 'shopping', id: string | number, memberName?: string) => void;
+  onUpdate: (type: 'todo' | 'packing' | 'wish' | 'shopping', id: string | number, updates: Partial<TodoItem>) => void;
+  onDelete: (type: 'todo' | 'packing' | 'wish' | 'shopping', id: string | number) => void;
   onAddDocument?: (doc: Omit<TravelDocument, 'id' | 'createdAt'>) => void;
   onUpdateDocument?: (id: string | number, updates: Partial<TravelDocument>) => void;
   onDeleteDocument?: (id: string | number) => void;
@@ -50,18 +52,18 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   
   const [filterSelection, setFilterSelection] = useState<string[]>(['全體']);
 
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<string | number | null>(null);
   const [editingForm, setEditingForm] = useState<{text: string, note: string, url: string}>({text: '', note: '', url: ''});
 
-  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<string | number | null>(null);
 
   // Inline Comment State
-  const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>({});
-  const [commentAuthors, setCommentAuthors] = useState<Record<number, string>>({});
+  const [commentDrafts, setCommentDrafts] = useState<Record<string | number, string>>({});
+  const [commentAuthors, setCommentAuthors] = useState<Record<string | number, string>>({});
   
   // Comment Edit/Delete State
-  const [editingComment, setEditingComment] = useState<{ itemId: number, commentId: string, text: string } | null>(null);
-  const [deletingComment, setDeletingComment] = useState<{ itemId: number, commentId: string } | null>(null);
+  const [editingComment, setEditingComment] = useState<{ itemId: string | number, commentId: string, text: string } | null>(null);
+  const [deletingComment, setDeletingComment] = useState<{ itemId: string | number, commentId: string } | null>(null);
 
   useEffect(() => {
       setFilterSelection(['全體']);
@@ -145,14 +147,14 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
       setEditingId(null);
   };
 
-  const promptDelete = (e: React.MouseEvent, id: number) => {
+  const promptDelete = (e: React.MouseEvent, id: string | number) => {
       e.preventDefault(); e.stopPropagation();
       if (isReadOnly) return;
       setDeletingId(id);
       setEditingId(null);
   };
 
-  const confirmDelete = (e: React.MouseEvent, id: number) => {
+  const confirmDelete = (e: React.MouseEvent, id: string | number) => {
       e.preventDefault(); e.stopPropagation();
       if (isReadOnly) return;
       if (currentList !== 'documents') {
@@ -162,11 +164,11 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   };
 
   // --- Inline Comment Logic ---
-  const handleInlineCommentChange = (id: number, text: string) => {
+  const handleInlineCommentChange = (id: string | number, text: string) => {
       setCommentDrafts(prev => ({ ...prev, [id]: text }));
   };
 
-  const selectCommentAuthor = (itemId: number, memberId: string) => {
+  const selectCommentAuthor = (itemId: string | number, memberId: string) => {
       setCommentAuthors(prev => ({ ...prev, [itemId]: memberId }));
   };
 
@@ -178,7 +180,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
 
       const authorId = commentAuthors[item.id] || members[0]?.id;
       const newComment: Comment = {
-          id: Date.now().toString(),
+          id: randomId(),
           authorId,
           text: text.trim(),
           createdAt: new Date().toISOString()
@@ -191,7 +193,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   };
 
   // --- Comment Actions ---
-  const startEditComment = (itemId: number, comment: Comment) => {
+  const startEditComment = (itemId: string | number, comment: Comment) => {
       if (isReadOnly) return;
       setDeletingComment(null);
       setEditingComment({ itemId, commentId: comment.id, text: comment.text });
@@ -210,7 +212,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
       setEditingComment(null);
   };
 
-  const promptDeleteComment = (itemId: number, commentId: string) => {
+  const promptDeleteComment = (itemId: string | number, commentId: string) => {
       if (isReadOnly) return;
       setEditingComment(null);
       setDeletingComment({ itemId, commentId });
@@ -486,7 +488,12 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                         <div>
                                             <span className={`block font-bold text-base leading-relaxed break-words whitespace-pre-line ${item.done ? 'text-gray-300 line-through' : 'text-cocoa'}`}>{item.text}</span>
                                             {item.note && <p className={`text-xs mt-1 whitespace-pre-line font-bold ${item.done ? 'text-gray-300' : 'text-gray-400'}`}>{item.note}</p>}
-                                            {item.url && <a href={item.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1.5 mt-2 text-xs font-bold bg-blue-50 text-blue-500 px-3 py-1.5 rounded-lg hover:bg-blue-100 transition-colors border border-blue-100"><Link size={12} /> 相關連結</a>}
+                                            {(() => {
+                                                const safeItemUrl = normalizeSafeHttpUrl(item.url);
+                                                return safeItemUrl ? (
+                                                    <a href={safeItemUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1.5 mt-2 text-xs font-bold bg-blue-50 text-blue-500 px-3 py-1.5 rounded-lg hover:bg-blue-100 transition-colors border border-blue-100"><Link size={12} /> 相關連結</a>
+                                                ) : null;
+                                            })()}
                                         </div>
                                     )}
 

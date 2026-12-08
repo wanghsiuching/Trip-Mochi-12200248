@@ -6,6 +6,8 @@ import { TimePickerField, DateTimePickerField } from './TimePickerComponents';
 import { formatTripAsText, executeShareOrCopy } from '../utils/shareTrip';
 import { ShareTripModal } from './modals/ShareTripModal';
 import { AutoWrapInput } from './AutoWrapInput';
+import { safeHttpUrl } from '../utils/safeUrl';
+import { randomId } from '../utils/secureRandom';
 
 export { formatTripAsText, executeShareOrCopy };
 
@@ -84,7 +86,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
 
   const openAddModal = () => {
     setIsEditing(false);
-    setModalEvent({ id: Date.now().toString(), title: '', time: '09:00', type: 'spot', location: '', address: '', googleMapUrl: '', naverMapUrl: '', note: '', images: [], date: selectedDate.date });
+    setModalEvent({ id: randomId(), title: '', time: '09:00', type: 'spot', location: '', address: '', googleMapUrl: '', naverMapUrl: '', note: '', images: [], date: selectedDate.date });
     setShowModal(true);
   };
 
@@ -108,10 +110,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
 
   const openMap = (e: React.MouseEvent, url?: string, query?: string) => {
       e.stopPropagation();
-      if (url) {
-          window.open(url, '_blank');
+      const safeUrl = safeHttpUrl(url);
+      if (safeUrl) {
+          window.open(safeUrl, '_blank', 'noopener,noreferrer');
       } else if (query) {
-          window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`, '_blank');
+          window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`, '_blank', 'noopener,noreferrer');
       }
   };
 
@@ -380,24 +383,28 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({
                             </div>
                             
                             {/* Map Buttons */}
-                            {(viewingItem.googleMapUrl || viewingItem.naverMapUrl) ? (
-                                <div className="flex gap-2 pt-1">
-                                    {viewingItem.googleMapUrl && (
-                                        <a href={viewingItem.googleMapUrl} target="_blank" className="flex-1 py-2.5 rounded-xl bg-white border-2 border-[#E0E5D5] text-[#4285F4] font-black text-xs flex items-center justify-center gap-1.5 hover:border-[#4285F4] hover:bg-[#4285F4]/5 transition-all shadow-sm">
-                                            <i className="fa-brands fa-google text-sm"></i> Google
-                                        </a>
-                                    )}
-                                    {viewingItem.naverMapUrl && (
-                                        <a href={viewingItem.naverMapUrl} target="_blank" className="flex-1 py-2.5 rounded-xl bg-white border-2 border-[#E0E5D5] text-[#2DB400] font-black text-xs flex items-center justify-center gap-1.5 hover:border-[#2DB400] hover:bg-[#2DB400]/5 transition-all shadow-sm">
-                                            <i className="fa-solid fa-n text-sm"></i> Naver
-                                        </a>
-                                    )}
-                                </div>
-                            ) : (
-                                <div className="text-center text-[10px] text-[#D6CDB6] font-bold bg-[#F9FAFB] py-2 rounded-xl border border-dashed border-[#E0E5D5]">
-                                    未提供地圖連結
-                                </div>
-                            )}
+                            {(() => {
+                                const safeGoogleUrl = safeHttpUrl(viewingItem.googleMapUrl);
+                                const safeNaverUrl = safeHttpUrl(viewingItem.naverMapUrl);
+                                return (safeGoogleUrl || safeNaverUrl) ? (
+                                    <div className="flex gap-2 pt-1">
+                                        {safeGoogleUrl && (
+                                            <a href={safeGoogleUrl} target="_blank" rel="noopener noreferrer" className="flex-1 py-2.5 rounded-xl bg-white border-2 border-[#E0E5D5] text-[#4285F4] font-black text-xs flex items-center justify-center gap-1.5 hover:border-[#4285F4] hover:bg-[#4285F4]/5 transition-all shadow-sm">
+                                                <i className="fa-brands fa-google text-sm"></i> Google
+                                            </a>
+                                        )}
+                                        {safeNaverUrl && (
+                                            <a href={safeNaverUrl} target="_blank" rel="noopener noreferrer" className="flex-1 py-2.5 rounded-xl bg-white border-2 border-[#E0E5D5] text-[#2DB400] font-black text-xs flex items-center justify-center gap-1.5 hover:border-[#2DB400] hover:bg-[#2DB400]/5 transition-all shadow-sm">
+                                                <i className="fa-solid fa-n text-sm"></i> Naver
+                                            </a>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <div className="text-center text-[10px] text-[#D6CDB6] font-bold bg-[#F9FAFB] py-2 rounded-xl border border-dashed border-[#E0E5D5]">
+                                        未提供地圖連結
+                                    </div>
+                                );
+                            })()}
                         </div>
                     )}
 

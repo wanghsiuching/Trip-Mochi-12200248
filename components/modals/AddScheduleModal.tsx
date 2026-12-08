@@ -16,6 +16,7 @@ import { resolveParticipantIds, parseStrictNumber } from '../../src/utils/partic
 import { AutoWrapInput } from '../AutoWrapInput';
 import { Avatar } from '../../src/avatar/Avatar';
 import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
+import { randomId } from '../../utils/secureRandom';
 
 const CuteButton = ({ checked, onChange, icon: Icon, label, activeColor = 'bg-orange-100 text-orange-500 border-orange-200' }: any) => (
     <button
@@ -495,7 +496,7 @@ export const AddScheduleModal = ({
 
   // Helper for opening maps
   const openExternalMap = (query: string) => {
-      window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`, '_blank');
+      window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`, '_blank', 'noopener,noreferrer');
   };
 
   // Image Upload Handlers
@@ -552,7 +553,7 @@ export const AddScheduleModal = ({
   };
 
   // Rental Expense Helpers
-  const addRentalExpense = () => setRentalExpenses([...rentalExpenses, { id: Date.now().toString(), name: '', amount: '', currency: 'TWD', hasServiceFee: false, serviceFeePercentage: '' }]);
+  const addRentalExpense = () => setRentalExpenses([...rentalExpenses, { id: randomId('exp'), name: '', amount: '', currency: 'TWD', hasServiceFee: false, serviceFeePercentage: '' }]);
   const updateRentalExpense = (id: string, field: keyof ExpenseItem, value: any) => setRentalExpenses(prev => prev.map(item => item.id === id ? { ...item, [field]: value } : item));
   const removeRentalExpense = (id: string) => setRentalExpenses(prev => prev.filter(item => item.id !== id));
   const confirmRemoveExpense = () => { if (expenseToDelete) { removeRentalExpense(expenseToDelete); setExpenseToDelete(null); } };

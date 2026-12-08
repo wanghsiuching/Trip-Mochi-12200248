@@ -10,6 +10,7 @@ import { AutoWrapInput } from './AutoWrapInput';
 import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 import { convertToTWD, formatMissingRateWarning, formatMissingRatesSummary } from '../utils/currency';
 import { resolveParticipantIds, hasDuplicateMemberName } from '../src/utils/participants';
+import { randomId } from '../utils/secureRandom';
 
 interface MembersViewProps {
   members: Member[];
@@ -413,7 +414,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
               onClick={() => { 
                 if (isReadOnly) return;
                 setPendingAction({type: 'add'}); 
-                setForm({ id: '', name: '', avatar: defaultAvatarId(`member-${Date.now()}`) }); 
+                setForm({ id: '', name: '', avatar: defaultAvatarId(randomId('member')) }); 
                 setMemberNameError('');
                 setShowMemberModal(true); 
               }} 

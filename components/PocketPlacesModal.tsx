@@ -12,6 +12,8 @@ import { DeleteItemConfirmModal } from './modals/DeleteItemConfirmModal';
 import { compressImageToBase64, uploadOrCompressImage, calculateImageBudget, compressBase64IfNeeded } from '../utils/imageService';
 import { AutoWrapInput } from './AutoWrapInput';
 import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
+import { normalizeSafeHttpUrl } from '../utils/safeUrl';
+import { randomId } from '../utils/secureRandom';
 
 interface FormImageItem {
   id: string;
@@ -241,21 +243,24 @@ const PocketItemCard: React.FC<PocketItemCardProps> = React.memo(({
       )}
 
       {/* URL Hyperlink */}
-      {displayUrl && (
-        <div className="mb-2">
-          <a
-            href={displayUrl.startsWith('http') ? displayUrl : `https://${displayUrl}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 bg-blue-50/80 hover:bg-blue-100 px-3 py-1.5 rounded-xl border border-blue-200/80 transition-colors break-all"
-          >
-            <ExternalLink size={13} className="flex-shrink-0" />
-            <span className="break-all">
-              {displayUrl.replace(/^https?:\/\//, '')}
-            </span>
-          </a>
-        </div>
-      )}
+      {(() => {
+        const safeDisplayUrl = normalizeSafeHttpUrl(displayUrl);
+        return safeDisplayUrl ? (
+          <div className="mb-2">
+            <a
+              href={safeDisplayUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 bg-blue-50/80 hover:bg-blue-100 px-3 py-1.5 rounded-xl border border-blue-200/80 transition-colors break-all"
+            >
+              <ExternalLink size={13} className="flex-shrink-0" />
+              <span className="break-all">
+                {displayUrl.replace(/^https?:\/\//, '')}
+              </span>
+            </a>
+          </div>
+        ) : null;
+      })()}
 
       {/* Photo Thumbnails */}
       {displayImages.length > 0 && (
@@ -549,7 +554,7 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
 
     setFormImages(
       existingImages.map((imgUrl, i) => ({
-        id: `existing-${item.id}-${i}-${Date.now()}`,
+        id: randomId(`existing-${item.id}-${i}`),
         url: imgUrl,
         progress: 100,
         isReady: true,
@@ -586,7 +591,7 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
         console.warn('URL.createObjectURL failed:', err);
       }
       return {
-        id: `upload-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 7)}`,
+        id: randomId(`upload-${idx}`),
         url: previewUrl,
         progress: 30,
         isReady: false,
@@ -652,7 +657,7 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
 
     try {
       // Filter only fully compressed base64 / valid URLs and deduplicate
-      let finalImages = Array.from(new Set(
+      let finalImages: string[] = Array.from(new Set<string>(
         formImages
           .filter(img => img.isReady && img.url && (img.url.startsWith('data:image/') || img.url.startsWith('http')))
           .map(img => img.url)

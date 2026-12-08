@@ -145,8 +145,9 @@ export interface TripTipItem {
 
 export interface TripDate extends TripDay {
     dayNum: number;
-    month: number;
-    day: number;
+    month?: number;
+    day?: number;
+    monthDay?: string;
     weekday: string;
     full?: string;
 }
@@ -289,7 +290,7 @@ export interface Comment {
 }
 
 export interface Expense {
-    id: number;
+    id: string | number;
     amount: number;
     title: string;
     currency: string;
@@ -320,7 +321,7 @@ export interface Expense {
 }
 
 export interface TodoItem {
-    id: number;
+    id: string | number;
     text: string;
     done: boolean;
     assignee: string | string[];
@@ -356,7 +357,7 @@ export interface TravelDocument {
 }
 
 export interface Journal {
-    id: number;
+    id: string | number;
     date: string;
     author: string;
     content: string;
@@ -366,7 +367,7 @@ export interface Journal {
 
 // Added missing Booking interfaces
 export interface BookingFlight {
-  id: number;
+  id: string | number;
   airline: string;
   code: string;
   date: string;
@@ -427,7 +428,7 @@ export interface BookingFlight {
 }
 
 export interface BookingAccommodation {
-  id: number;
+  id: string | number;
   name: string;
   city: string;
   platform: string;
@@ -457,7 +458,7 @@ export interface BookingAccommodation {
 }
 
 export interface BookingCarRental {
-  id: number;
+  id: string | number;
   company: string;
   platform: string;
   carModel: string;
@@ -485,7 +486,7 @@ export interface BookingCarRental {
 }
 
 export interface BookingTicket {
-  id: number;
+  id: string | number;
   name: string;
   date: string;
   cost: number;

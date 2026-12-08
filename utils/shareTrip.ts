@@ -1,5 +1,6 @@
 import { ScheduleItem, TripDate, TransitLeg } from '../types';
 import { resolveStayDetails, resolveTransitDetails, formatTicketAmount } from '../src/utils/splitCost';
+import { parseLocalDate } from './dateUtils';
 
 const DIVIDER = '━━━━━━━━━━━━━━';
 
@@ -228,7 +229,13 @@ export const formatTripAsText = ({
     // 1. 每日標題 Header 區塊
     dayLines.push(DIVIDER);
     const weekdayShort = (day.weekday || '').replace('週', '').replace('星期', '');
-    dayLines.push(`📅 ${day.monthDay}（${weekdayShort}）Day ${day.dayNum}`);
+    const parsedDay = parseLocalDate(day.date);
+    const monthDayLabel =
+      day.monthDay ||
+      (!Number.isNaN(parsedDay.getTime())
+        ? `${parsedDay.getMonth() + 1}/${parsedDay.getDate()}`
+        : day.date);
+    dayLines.push(`📅 ${monthDayLabel}（${weekdayShort}）Day ${day.dayNum}`);
     
     const dayIcon = day.fruit || '🇨🇭';
     const dayLocation = day.location && day.location !== '旅行地點' ? day.location : '';

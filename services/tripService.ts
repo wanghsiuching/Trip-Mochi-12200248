@@ -24,6 +24,8 @@ import { compressBase64IfNeeded, calculateImageBudget, balanceImagesForDocument 
 import { buildDuplicateTripPayload, partitionWritesIntoBatches, SubcollectionWriteOp } from '../src/utils/duplicateTripHelpers';
 import { fetchAppConfig } from '../src/services/userService';
 import { computeDefaultTripLimits, formatTripErrorMessage } from '../src/utils/tripLimits';
+import { randomCode } from '../utils/secureRandom';
+import { formatLocalDate } from '../utils/dateUtils';
 
 const BOOKING_SUBCOLLECTIONS = new Set(['flights', 'accommodations', 'carRentals']);
 
@@ -196,11 +198,7 @@ export const queueWrite = <T>(op: () => Promise<T>): Promise<T> => {
  */
 export const generateTripCode = (): string => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return code;
+  return randomCode(6, chars);
 };
 
 export interface TripOwnerContext {
@@ -248,7 +246,7 @@ export const createTrip = async (name: string, owner?: TripOwnerContext): Promis
       id: code,
       name,
       createdAt: Timestamp.now(),
-      tripDays: [{ date: new Date().toISOString().split('T')[0], location: '第一天' }],
+      tripDays: [{ date: formatLocalDate(new Date()), location: '第一天' }],
       dayCount: 1,
       scheduleItems: [],
       members: [{ id: '1', name: owner?.displayName?.trim() || '我', fruit: '🍎' }],
@@ -683,7 +681,7 @@ export const fetchUserTrips = async (uid: string): Promise<SavedTrip[]> => {
       const firstDate =
         Array.isArray(data.tripDays) && data.tripDays[0]?.date
           ? String(data.tripDays[0].date)
-          : new Date().toISOString().split('T')[0];
+          : formatLocalDate(new Date());
       return {
         id: d.id,
         name: typeof data.name === 'string' && data.name.trim() ? data.name.trim() : '未命名行程',

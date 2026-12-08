@@ -1,5 +1,6 @@
 import type { Member, StayDetails, TransitFareDetails, TransitLeg, TransitPassType } from '../../types';
 import { resolveParticipantIds } from './participants';
+import { diffDays } from '../../utils/dateUtils';
 
 export interface SplitInput {
   total: number;        // 訂單總價
@@ -57,10 +58,8 @@ export function calculateNights(checkIn?: string, checkOut?: string): number {
   const outMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(checkOut.trim());
   if (!inMatch || !outMatch) return 0;
 
-  const inUtc = Date.UTC(Number(inMatch[1]), Number(inMatch[2]) - 1, Number(inMatch[3]));
-  const outUtc = Date.UTC(Number(outMatch[1]), Number(outMatch[2]) - 1, Number(outMatch[3]));
-  const diffDays = Math.round((outUtc - inUtc) / (1000 * 60 * 60 * 24));
-  return diffDays > 0 ? diffDays : 0;
+  const nights = diffDays(inMatch[0], outMatch[0]);
+  return Number.isFinite(nights) && nights > 0 ? nights : 0;
 }
 
 export interface ResolvedStayDetails {

@@ -4,6 +4,7 @@ import { defaultAvatarId, parseAvatarId } from '../src/avatar/avatarSvg';
 import { addTripItem, updateTripField } from '../services/tripService';
 import { formatTripErrorMessage, isTripReadOnly, TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 import { hasDuplicateMemberName, resolveParticipantIds } from '../src/utils/participants';
+import { randomId, randomInt } from '../utils/secureRandom';
 
 export const useMembersData = (
   currentTripId: string,
@@ -36,11 +37,11 @@ export const useMembersData = (
       '🍈', '🍒', '🍑', '🥭', '🍍', '🥥', '🥝', '🍅', '🥑', '🍆',
       '🥕', '🌽', '🌶️', '🫑', '🥒', '🥬', '🥦', '🍄', '栗', '🌰'
     ];
-    const randomFruit = fruits[Math.floor(Math.random() * fruits.length)];
+    const randomFruit = fruits[randomInt(fruits.length)];
     const parsed = parseAvatarId(avatar);
-    const finalAvatar = parsed ? avatar! : defaultAvatarId(trimmed || `member-${Date.now()}`);
+    const finalAvatar = parsed ? avatar! : defaultAvatarId(trimmed || randomId('member'));
     addTripItem(currentTripId, 'members', {
-      id: Date.now().toString(),
+      id: randomId(),
       name: trimmed,
       avatar: finalAvatar,
       fruit: randomFruit

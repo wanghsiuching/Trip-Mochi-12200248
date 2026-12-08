@@ -1,4 +1,5 @@
 import type { AppConfig, TripLimits, TripMeta, UserProfile } from '../../types';
+import { randomCode } from '../../utils/secureRandom';
 
 export const DEFAULT_APP_CONFIG: AppConfig = {
   defaultMaxDays: 14,
@@ -181,11 +182,7 @@ export function canAddTripDay(
 export const INVITE_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export function generateInviteCode(length = 8): string {
-  let code = '';
-  for (let i = 0; i < length; i++) {
-    code += INVITE_CODE_ALPHABET.charAt(Math.floor(Math.random() * INVITE_CODE_ALPHABET.length));
-  }
-  return code;
+  return randomCode(length, INVITE_CODE_ALPHABET);
 }
 
 export function normalizeInviteCode(raw: string): string {

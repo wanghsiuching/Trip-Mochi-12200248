@@ -18,6 +18,9 @@ import { formatTripErrorMessage, TRIP_READONLY_NOTICE } from '../src/utils/tripL
 import { getExchangeRate as getUnifiedExchangeRate, getAllowedCurrencyCodes, isTwdCurrency, formatMissingRateWarning } from '../utils/currency';
 import { resolveParticipantIds } from '../src/utils/participants';
 import { formatTicketAmount } from '../src/utils/splitCost';
+import { addDays, diffDays, formatLocalDate, formatLocalDateTime, parseLocalDate } from '../utils/dateUtils';
+import { normalizeSafeHttpUrl } from '../utils/safeUrl';
+import { randomId } from '../utils/secureRandom';
 
 interface BookingsViewProps {
   tripId?: string;
@@ -30,16 +33,16 @@ interface BookingsViewProps {
   members: Member[];
   onAddFlight: (flight: BookingFlight) => Promise<void> | void;
   onUpdateFlight: (flight: BookingFlight) => Promise<void> | void;
-  onDeleteFlight: (id: number) => Promise<void> | void;
+  onDeleteFlight: (id: string | number) => Promise<void> | void;
   onUpdateAccommodation: (acc: BookingAccommodation) => Promise<void> | void;
-  onDeleteAccommodation: (id: number) => Promise<void> | void;
+  onDeleteAccommodation: (id: string | number) => Promise<void> | void;
   onAddAccommodation: (acc: BookingAccommodation) => Promise<void> | void;
   onAddCar: (car: BookingCarRental) => Promise<void> | void;
   onUpdateCar: (car: BookingCarRental) => Promise<void> | void;
-  onDeleteCar: (id: number) => Promise<void> | void;
+  onDeleteCar: (id: string | number) => Promise<void> | void;
   onAddTicket: (ticket: BookingTicket) => Promise<void> | void;
   onUpdateTicket: (ticket: BookingTicket) => Promise<void> | void;
-  onDeleteTicket: (id: number) => Promise<void> | void;
+  onDeleteTicket: (id: string | number) => Promise<void> | void;
   isReadOnly?: boolean;
 }
 
@@ -161,9 +164,20 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   };
 
   // --- Flight Logic ---
-  const toLocalDateTimeStr = (d: Date) => {
-      const pad = (n: number) => String(n).padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const toLocalDateTimeStr = (d: Date) => formatLocalDateTime(d);
+
+  const parseBookingDateTime = (raw?: string): Date => {
+      if (!raw) return new Date(NaN);
+      const s = raw.trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return parseLocalDate(s);
+      const dtMatch = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/.exec(s);
+      if (dtMatch) {
+          const base = parseLocalDate(dtMatch[1]);
+          if (Number.isNaN(base.getTime())) return new Date(NaN);
+          base.setHours(Number(dtMatch[2]), Number(dtMatch[3]), 0, 0);
+          return base;
+      }
+      return new Date(s);
   };
 
   const normalizeDateTimeInput = (val?: string, fallbackTime?: string) => {
@@ -211,7 +225,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
           const nowLocal = toLocalDateTimeStr(new Date());
           const nowTime = nowLocal.slice(11, 16);
           const newFlight: BookingFlight = {
-              id: Date.now(),
+              id: randomId(),
               airline: '',
               code: '',
               date: nowLocal,
@@ -311,16 +325,13 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   // --- Accommodation Logic ---
   const calculateStayNights = (inDate?: string, outDate?: string, fallbackNights?: number) => {
       if (!inDate || !outDate) return fallbackNights || 1;
-      try {
-          const d1 = new Date(inDate);
-          const d2 = new Date(outDate);
-          const d1Zero = new Date(d1.getFullYear(), d1.getMonth(), d1.getDate()).getTime();
-          const d2Zero = new Date(d2.getFullYear(), d2.getMonth(), d2.getDate()).getTime();
-          const diffDays = Math.round((d2Zero - d1Zero) / (1000 * 60 * 60 * 24));
-          return diffDays > 0 ? diffDays : (fallbackNights || 1);
-      } catch {
-          return fallbackNights || 1;
+      const inDay = inDate.trim().slice(0, 10);
+      const outDay = outDate.trim().slice(0, 10);
+      const nights = diffDays(inDay, outDay);
+      if (Number.isFinite(nights) && nights > 0) {
+          return nights;
       }
+      return fallbackNights || 1;
   };
 
   const openAccEdit = (acc?: BookingAccommodation) => {
@@ -340,18 +351,12 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
               photoOffsetY: acc.photoOffsetY ?? 50
           });
       } else {
-          const today = new Date();
-          today.setHours(15, 0, 0, 0);
-          const tomorrow = new Date(today);
-          tomorrow.setDate(tomorrow.getDate() + 1);
-          tomorrow.setHours(11, 0, 0, 0);
-
-          const timeOffset = today.getTimezoneOffset() * 60000;
-          const localToday = new Date(today.getTime() - timeOffset).toISOString().slice(0, 16);
-          const localTomorrow = new Date(tomorrow.getTime() - timeOffset).toISOString().slice(0, 16);
+          const todayStr = formatLocalDate(new Date());
+          const localToday = `${todayStr}T15:00`;
+          const localTomorrow = `${addDays(todayStr, 1)}T11:00`;
 
           setEditingAcc({ 
-              id: Date.now(), 
+              id: randomId(), 
               name: '', 
               city: '', 
               platform: '',
@@ -394,7 +399,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
           const stayNights = calculateStayNights(editingAcc.checkInDate, editingAcc.checkOutDate, editingAcc.nights);
           const syncedImages = editingAcc.images || editingAcc.photos || [];
           const accToSave: BookingAccommodation = { ...editingAcc, nights: stayNights, images: syncedImages, photos: undefined };
-          if (accommodations.find(a => a.id === editingAcc.id)) {
+          if (accommodations.find(a => String(a.id) === String(editingAcc.id))) {
               await onUpdateAccommodation(accToSave);
           } else {
               await onAddAccommodation(accToSave);
@@ -426,8 +431,10 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
       if (target) {
           // If it is a web URL or Google Maps share link (http://, https://, maps.app.goo.gl, goo.gl, www., etc.)
           if (/^(https?:\/\/|www\.|maps\.app\.goo\.gl|goo\.gl)/i.test(target)) {
-              const fullUrl = /^https?:\/\//i.test(target) ? target : `https://${target}`;
-              window.open(fullUrl, '_blank', 'noopener,noreferrer');
+              const safeUrl = normalizeSafeHttpUrl(target);
+              if (safeUrl) {
+                  window.open(safeUrl, '_blank', 'noopener,noreferrer');
+              }
               return;
           }
 
@@ -444,9 +451,9 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   };
 
   const openWebLink = (url?: string) => {
-      if (!url) return;
-      const formatted = (url.startsWith('http://') || url.startsWith('https://')) ? url : `https://${url}`;
-      window.open(formatted, '_blank', 'noopener,noreferrer');
+      const safeUrl = normalizeSafeHttpUrl(url);
+      if (!safeUrl) return;
+      window.open(safeUrl, '_blank', 'noopener,noreferrer');
   };
 
   const openNav = (address: string, gps?: string) => {
@@ -467,11 +474,13 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
               photoOffsetY: car.photoOffsetY ?? 50
           });
       } else {
+          const nowLocal = formatLocalDateTime(new Date());
+          const tomorrowLocal = `${addDays(nowLocal.slice(0, 10), 1)}T${nowLocal.slice(11, 16)}`;
           const initialCar: BookingCarRental = { 
-              id: Date.now(),
+              id: randomId(),
               company: '', platform: '', carModel: '', ref: '', 
-              pickupDate: new Date().toISOString().slice(0, 16), pickupTime: '10:00', pickupLocation: '', 
-              returnDate: new Date(Date.now() + 86400000).toISOString().slice(0, 16), returnTime: '10:00', returnLocation: '', 
+              pickupDate: nowLocal, pickupTime: '10:00', pickupLocation: '', 
+              returnDate: tomorrowLocal, returnTime: '10:00', returnLocation: '', 
               gps: '', url: '', note: '', 
               price: 0, currency: 'TWD', hasServiceFee: false, serviceFeePercentage: 0, 
               pax: 4, participants: members.map(m => m.id),
@@ -494,7 +503,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
       setIsSaving(true);
       setSaveError(null);
       try {
-          if (carRentals.find(c => c.id === editingCar.id)) {
+          if (carRentals.find(c => String(c.id) === String(editingCar.id))) {
               await onUpdateCar(editingCar);
           } else {
               await onAddCar(editingCar);
@@ -593,7 +602,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                                 item={item}
                                                 defaultExpanded={false}
                                                 onEdit={isReadOnly ? undefined : () => openFlightEdit(flight)}
-                                                onDelete={isReadOnly ? undefined : () => onDeleteFlight(Number(flight.id))}
+                                                onDelete={isReadOnly ? undefined : () => onDeleteFlight(flight.id)}
                                                 onOpenLightbox={openLightbox}
                                             />
                                         ))}
@@ -649,8 +658,10 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                         const accSplitCount = accResolvedParts.totalCount;
                         const perPerson = accSplitCount > 0 ? Math.round(totalCost / accSplitCount) : 0;
                         const accRate = getExchangeRate(acc.currency);
-                        const checkInDisplay = new Date(acc.checkInDate).toLocaleDateString('zh-TW', {month:'numeric', day:'numeric'}) + ' ' + new Date(acc.checkInDate).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
-                        const checkOutDisplay = new Date(acc.checkOutDate).toLocaleDateString('zh-TW', {month:'numeric', day:'numeric'}) + ' ' + new Date(acc.checkOutDate).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+                        const checkInParsed = parseBookingDateTime(acc.checkInDate);
+                        const checkOutParsed = parseBookingDateTime(acc.checkOutDate);
+                        const checkInDisplay = checkInParsed.toLocaleDateString('zh-TW', {month:'numeric', day:'numeric'}) + ' ' + checkInParsed.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+                        const checkOutDisplay = checkOutParsed.toLocaleDateString('zh-TW', {month:'numeric', day:'numeric'}) + ' ' + checkOutParsed.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
                         const hasAddress = !!(acc.address && acc.address.trim());
                         const accImages = (acc.images && acc.images.length > 0) ? acc.images : (acc.photos || []);
                         const accPlacement = acc.photoPlacement || 'middle';
@@ -864,7 +875,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                     <div className="bg-white z-10 pr-4">
                                         <span className="text-[11px] font-bold text-gray-400 uppercase block mb-1">取車時間</span>
                                         <div className="text-[15px] sm:text-base font-black text-cocoa font-sans tabular-nums tracking-tight">
-                                            {new Date(car.pickupDate).toLocaleString('zh-TW', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'})}
+                                            {parseBookingDateTime(car.pickupDate).toLocaleString('zh-TW', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'})}
                                         </div>
                                     </div>
                                     <div className="bg-white z-10 px-2">
@@ -875,7 +886,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                     <div className="bg-white z-10 pl-4 text-right">
                                         <span className="text-[11px] font-bold text-gray-400 uppercase block mb-1">還車時間</span>
                                         <div className="text-[15px] sm:text-base font-black text-cocoa font-sans tabular-nums tracking-tight">
-                                            {new Date(car.returnDate).toLocaleString('zh-TW', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'})}
+                                            {parseBookingDateTime(car.returnDate).toLocaleString('zh-TW', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'})}
                                         </div>
                                     </div>
                                 </div>
@@ -916,11 +927,14 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                             <MapPin size={14}/> GPS 導航
                                         </button>
                                     )}
-                                    {car.url && (
-                                        <a href={car.url} target="_blank" className="flex-1 py-2 bg-white border-2 border-beige-dark rounded-xl text-xs font-bold text-blue-400 flex items-center justify-center gap-1 hover:bg-blue-50 transition-colors">
-                                            <LinkIcon size={14}/> 租車網站
-                                        </a>
-                                    )}
+                                    {(() => {
+                                        const safeCarUrl = normalizeSafeHttpUrl(car.url);
+                                        return safeCarUrl ? (
+                                            <a href={safeCarUrl} target="_blank" rel="noopener noreferrer" className="flex-1 py-2 bg-white border-2 border-beige-dark rounded-xl text-xs font-bold text-blue-400 flex items-center justify-center gap-1 hover:bg-blue-50 transition-colors">
+                                                <LinkIcon size={14}/> 租車網站
+                                            </a>
+                                        ) : null;
+                                    })()}
                                 </div>
                                 {car.note && <div className="mb-4 text-xs font-bold text-gray-500 bg-yellow-50 p-3 rounded-xl border border-yellow-100">{car.note}</div>}
 
@@ -1443,7 +1457,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                         </div>
                     )}
                     <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
-                        {editingAcc.id && accommodations.find(a => a.id === editingAcc.id) && (
+                        {editingAcc.id && accommodations.find(a => String(a.id) === String(editingAcc.id)) && (
                             <button onClick={async () => {
                                 if (isSaving) return;
                                 if (window.confirm('確定刪除此住宿紀錄？')) {
@@ -1475,7 +1489,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
             <div className="fixed inset-0 bg-cocoa/60 backdrop-blur-sm z-[150] flex flex-col items-center justify-end sm:justify-center sm:p-4 animate-fade-in" onClick={() => setShowCarModal(false)}>
                 <div className="bg-[#FAF8F2] w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-md sm:rounded-[2.5rem] rounded-none p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl border-0 sm:border-4 sm:border-beige-dark flex flex-col justify-between overflow-hidden" onClick={e => e.stopPropagation()}>
                     <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
-                        <h3 className="font-black text-xl text-cocoa">{carRentals.find(c => c.id === editingCar.id) ? '編輯租車' : '新增租車'}</h3>
+                        <h3 className="font-black text-xl text-cocoa">{carRentals.find(c => String(c.id) === String(editingCar.id)) ? '編輯租車' : '新增租車'}</h3>
                         <button onClick={() => setShowCarModal(false)} className="p-2 bg-white rounded-full text-gray-400 hover:text-red-400 border border-beige-dark shadow-sm transition-colors">
                             <X size={18} />
                         </button>
@@ -1576,7 +1590,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                         </div>
                     )}
                     <div className="flex gap-3 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0">
-                        {carRentals.find(c => c.id === editingCar.id) && (
+                        {carRentals.find(c => String(c.id) === String(editingCar.id)) && (
                             <button onClick={deleteCar} disabled={isSaving} type="button" className={`px-5 py-3.5 rounded-2xl bg-red-50 text-red-400 font-bold border-2 border-red-100 flex items-center justify-center gap-2 hover:bg-red-100 transition-colors ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}>
                                 <Trash2 size={18}/> 刪除
                             </button>

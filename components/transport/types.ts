@@ -58,6 +58,7 @@ export interface TransportSegmentModel {
     seat?: string;           // 座位 (例如: "24A", "2nd Class", "Car 3, Seat 42")
     carriage?: string;       // 車廂 (例如: "Car 4")
     classType?: string;      // 艙等/席別 (例如: "經濟艙", "頭等艙", "指定席", "2nd Class")
+    platform?: string;       // 月台/閘口 (例如: "Track 4", "2B")
     bookingReference?: string;// 訂位代號 / PNR (例如: "P7WX9K")
     baggage?: {
       checked?: string;      // 託運行李 (例如: "25kg", "23kg")

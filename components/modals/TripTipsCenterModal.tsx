@@ -10,6 +10,7 @@ import { DeleteTipConfirmModal } from './DeleteTipConfirmModal';
 import { DayTipModal } from './DayTipModal';
 import { AutoWrapInput } from '../AutoWrapInput';
 import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
+import { randomId } from '../../utils/secureRandom';
 
 interface TripTipsCenterModalProps {
   isOpen: boolean;
@@ -201,7 +202,7 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
     } else {
       // Create new general tip
       const newTip: TripTipItem = {
-        id: `tip-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        id: randomId('tip'),
         title: tipTitle.trim() || '未命名須知',
         content: tipContent.trim(),
         category: tipCategory,

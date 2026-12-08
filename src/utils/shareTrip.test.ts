@@ -59,6 +59,7 @@ describe('formatTripAsText - 今日路線依行程卡上下順序', () => {
               transportType: 'train',
             },
           ],
+          fare: { currency: 'CHF' },
         },
       },
     ];

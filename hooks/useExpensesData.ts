@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Expense, Currency, TripLimits } from '../types';
 import { addTripItem, updateTripField } from '../services/tripService';
 import { formatTripErrorMessage, isTripReadOnly, TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
+import { randomId } from '../utils/secureRandom';
 
 export const useExpensesData = (
   currentTripId: string,
@@ -21,7 +22,7 @@ export const useExpensesData = (
 
   const handleAddExpense = (newExpense: Omit<Expense, 'id'>) => {
     if (!ensureEditable()) return;
-    addTripItem(currentTripId, 'expenses', { ...newExpense, id: Date.now() }).catch((err) => {
+    addTripItem(currentTripId, 'expenses', { ...newExpense, id: randomId() }).catch((err) => {
       console.error('Failed to add expense:', err);
       onError?.(formatTripErrorMessage(err));
     });
@@ -29,15 +30,15 @@ export const useExpensesData = (
 
   const handleUpdateExpense = (updated: Expense) => {
     if (!ensureEditable()) return;
-    updateTripField(currentTripId, 'expenses', expenses.map(e => e.id === updated.id ? updated : e)).catch((err) => {
+    updateTripField(currentTripId, 'expenses', expenses.map(e => String(e.id) === String(updated.id) ? updated : e)).catch((err) => {
       console.error('Failed to update expense:', err);
       onError?.(formatTripErrorMessage(err));
     });
   };
 
-  const handleDeleteExpense = (id: number) => {
+  const handleDeleteExpense = (id: string | number) => {
     if (!ensureEditable()) return;
-    updateTripField(currentTripId, 'expenses', expenses.filter(e => e.id !== id)).catch((err) => {
+    updateTripField(currentTripId, 'expenses', expenses.filter(e => String(e.id) !== String(id))).catch((err) => {
       console.error('Failed to delete expense:', err);
       onError?.(formatTripErrorMessage(err));
     });

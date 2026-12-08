@@ -33,6 +33,7 @@ import { getCachedTrip, getCachedTripAsync, setCachedTrip, clearCachedTrip } fro
 import { getExchangeRate, formatMissingRateWarning } from './utils/currency';
 import { uploadOrCompressImage } from './utils/imageService';
 import { resolveStayDetails, formatTicketAmount } from './src/utils/splitCost';
+import { formatLocalDate, parseLocalDate } from './utils/dateUtils';
 import { resolveParticipantIds } from './src/utils/participants';
 import { buildCopiedScheduleItem } from './src/utils/copyScheduleItem';
 import { canAddTripDay, canUserCreateTrip, extractTripMeta, formatTripErrorMessage, getRemainingDaysInfo, getTripReadOnlyReason, isEightCharInviteCode, isTripReadOnly, TRIP_READONLY_NOTICE } from './src/utils/tripLimits';
@@ -287,20 +288,19 @@ function AuthenticatedApp() {
     let dateNum = 1;
     let weekday = '週一';
     if (day.date) {
-      const parts = day.date.split('-');
-      if (parts.length === 3) {
-        const year = parseInt(parts[0], 10);
-        month = parseInt(parts[1], 10);
-        dateNum = parseInt(parts[2], 10);
-        const d = new Date(year, month - 1, dateNum);
-        const chineseWeekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
-        weekday = chineseWeekdays[d.getDay()] || '週一';
+      const chineseWeekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+      const parsedLocal = parseLocalDate(day.date);
+      if (!Number.isNaN(parsedLocal.getTime())) {
+        month = parsedLocal.getMonth() + 1;
+        dateNum = parsedLocal.getDate();
+        weekday = chineseWeekdays[parsedLocal.getDay()] || '週一';
       } else {
         const d = new Date(day.date);
-        month = d.getMonth() + 1;
-        dateNum = d.getDate();
-        const chineseWeekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
-        weekday = chineseWeekdays[d.getDay()] || '週一';
+        if (!Number.isNaN(d.getTime())) {
+          month = d.getMonth() + 1;
+          dateNum = d.getDate();
+          weekday = chineseWeekdays[d.getDay()] || '週一';
+        }
       }
     }
     const monthDay = `${month}/${dateNum}`;
@@ -743,7 +743,7 @@ function AuthenticatedApp() {
     try {
         const newId = await createTrip(customName, ownerContext || undefined);
         incrementLocalTripsCreated();
-        const today = new Date().toISOString().split('T')[0];
+        const today = formatLocalDate(new Date());
         setSavedTrips(prev => [
           { id: newId, name: customName, date: today, ownerUid: ownerContext?.uid },
           ...prev.filter(t => t.id !== newId),
@@ -784,7 +784,7 @@ function AuthenticatedApp() {
         const firstDate =
           Array.isArray(tripSummary.tripDays) && tripSummary.tripDays[0]?.date
             ? String(tripSummary.tripDays[0].date)
-            : new Date().toISOString().split('T')[0];
+            : formatLocalDate(new Date());
 
         setSavedTrips(prev => [
           {
@@ -909,7 +909,7 @@ function AuthenticatedApp() {
         });
         incrementLocalTripsCreated();
         const newName = `${currentTripName} (副本)`;
-        const today = new Date().toISOString().split('T')[0];
+        const today = formatLocalDate(new Date());
         if (snapshotData) {
           setCachedTrip(newId, { ...snapshotData, id: newId, name: newName, ownerUid: ownerContext?.uid });
         }
@@ -1013,7 +1013,7 @@ function AuthenticatedApp() {
     setPendingCopyItem(null);
   };
 
-  const openMap = (location: string) => window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`, '_blank');
+  const openMap = (location: string) => window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`, '_blank', 'noopener,noreferrer');
 
   const confirmDeleteDay = () => {
     if (isReadOnly) return;

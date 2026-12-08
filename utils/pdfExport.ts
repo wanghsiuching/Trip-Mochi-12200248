@@ -18,6 +18,8 @@ import { resolveStayDetails, resolveTransitDetails } from '../src/utils/splitCos
 import { resolveParticipantIds } from '../src/utils/participants';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
+import { parseLocalDate } from './dateUtils';
+import { normalizeSafeHttpUrl } from './safeUrl';
 
 export interface TripExportData {
   tripId: string;
@@ -274,9 +276,11 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
     // 解析星期幾
     let weekdayStr = '';
     try {
-      const d = new Date(day.date + 'T00:00:00');
-      const weekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
-      weekdayStr = weekdays[d.getDay()] || '';
+      const d = parseLocalDate(day.date);
+      if (!Number.isNaN(d.getTime())) {
+        const weekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+        weekdayStr = weekdays[d.getDay()] || '';
+      }
     } catch (e) {}
 
     let itemsHtml = '';
@@ -799,12 +803,17 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
                         <span class="meta-val">${escapeHtml(item.priceRange)}</span>
                       </div>
                     ` : ''}
-                    ${item.url ? `
+                    ${item.url ? (() => {
+                      const safeUrl = normalizeSafeHttpUrl(item.url);
+                      return `
                       <div class="pocket-meta-row">
                         <span class="meta-label">🔗 網址/連結</span>
-                        <a href="${escapeHtml(item.url)}" target="_blank" class="meta-link">${escapeHtml(item.url)}</a>
+                        ${safeUrl
+                          ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="meta-link">${escapeHtml(item.url)}</a>`
+                          : `<span class="meta-val">${escapeHtml(item.url)}</span>`}
                       </div>
-                    ` : ''}
+                    `;
+                    })() : ''}
                   </div>
 
                   ${item.notes ? `

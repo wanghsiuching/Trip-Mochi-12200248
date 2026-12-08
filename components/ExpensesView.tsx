@@ -32,6 +32,7 @@ import {
   parseStrictNumber,
   DELETED_MEMBER_LABEL,
 } from '../src/utils/participants';
+import { formatLocalDate, formatLocalTime } from '../utils/dateUtils';
 
 interface ExpensesViewProps {
   expenses: Expense[];
@@ -39,7 +40,7 @@ interface ExpensesViewProps {
   currencies: Currency[];
   onAdd: (expense: Omit<Expense, 'id'>) => void;
   onUpdate: (expense: Expense) => void;
-  onDelete: (id: number) => void;
+  onDelete: (id: string | number) => void;
   onShowToast: (message: string, type: 'success' | 'error') => void;
   highlightId?: string | null;
   tripId?: string;
@@ -70,7 +71,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       paymentMethod: '現金', location: '', 
       isCreditCard: false, hasServiceFee: false, serviceFeePercentage: '1.5',
       expenseType: 'dining' as ExpenseCategoryKey,
-      date: new Date().toISOString().split('T')[0], time: new Date().toTimeString().slice(0, 5)
+      date: formatLocalDate(new Date()), time: formatLocalTime(new Date())
   });
 
   // Public Fund Form State (store canonical member IDs)
@@ -82,8 +83,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       expenseType: 'dining' as ExpenseCategoryKey,
       payers: [] as string[], // For Batch Deposit
       involvedMembers: [] as string[], // For Expense participants
-      date: new Date().toISOString().split('T')[0], 
-      time: new Date().toTimeString().slice(0, 5)
+      date: formatLocalDate(new Date()), 
+      time: formatLocalTime(new Date())
   });
   
   const [filter, setFilter] = useState('all');
@@ -95,7 +96,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
   const [settleConfirm, setSettleConfirm] = useState<{ exp: Expense, memberId: string, memberName: string, amount: number | null, origAmount: number, currency: string } | null>(null);
   const [showFundInputModal, setShowFundInputModal] = useState(false);
-  const [itemToDelete, setItemToDelete] = useState<number | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<string | number | null>(null);
 
   // Split Expense Image Upload State
   const [formImages, setFormImages] = useState<string[]>([]);
@@ -503,7 +504,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       onShowToast("修改成功", "success");
   };
 
-  const handleDeleteClick = (id: number) => {
+  const handleDeleteClick = (id: string | number) => {
       if (isReadOnly) return;
       setItemToDelete(id);
   };

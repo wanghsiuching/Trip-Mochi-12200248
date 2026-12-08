@@ -9,6 +9,7 @@ import {
     isValidIsoDate
 } from '../../src/utils/dateValidation';
 import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
+import { randomInt } from '../../utils/secureRandom';
 
 // Extensive fruit/food icon list
 const FRUIT_ICONS = [
@@ -24,7 +25,7 @@ const FRUIT_ICONS = [
 ];
 
 // Helper to get a random fruit
-const getRandomFruit = () => FRUIT_ICONS[Math.floor(Math.random() * FRUIT_ICONS.length)];
+const getRandomFruit = () => FRUIT_ICONS[randomInt(FRUIT_ICONS.length)];
 
 export const EditDayDetailsModal = ({
     isOpen,

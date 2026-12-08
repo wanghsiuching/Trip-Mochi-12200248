@@ -99,9 +99,9 @@ interface PackingListProps {
   items: TodoItem[];
   members: Member[];
   onAdd: (text: string, assignee: string | string[], category?: string) => void;
-  onToggle: (id: number) => void;
-  onUpdate: (id: number, updates: Partial<TodoItem>) => void;
-  onDelete: (id: number) => void;
+  onToggle: (id: string | number) => void;
+  onUpdate: (id: string | number, updates: Partial<TodoItem>) => void;
+  onDelete: (id: string | number) => void;
   isReadOnly?: boolean;
 }
 
@@ -146,7 +146,7 @@ export const PackingList: React.FC<PackingListProps> = ({
   const [globalCategory, setGlobalCategory] = useState<PackingCategoryKey>('clothes');
 
   // Item Editing state
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<string | number | null>(null);
   const [editName, setEditName] = useState('');
   const [editCategory, setEditCategory] = useState<PackingCategoryKey>('clothes');
 
@@ -232,7 +232,7 @@ export const PackingList: React.FC<PackingListProps> = ({
     setEditCategory(getItemCategory(item));
   };
 
-  const saveEdit = (id: number) => {
+  const saveEdit = (id: string | number) => {
     if (isReadOnly) return;
     if (!editName.trim()) return;
     onUpdate(id, {

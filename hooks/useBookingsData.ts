@@ -37,7 +37,7 @@ export const useBookingsData = (
     if (!ensureEditable()) return Promise.reject(new Error(TRIP_READONLY_NOTICE));
     return updateTripField(currentTripId, 'flights', bookingFlights.map(f => String(f.id) === String(updated.id) ? updated : f));
   };
-  const handleDeleteFlight = (id: number) => {
+  const handleDeleteFlight = (id: string | number) => {
     if (!ensureEditable()) return Promise.resolve();
     return guardWrite(updateTripField(currentTripId, 'flights', bookingFlights.filter(f => String(f.id) !== String(id))));
   };
@@ -49,11 +49,11 @@ export const useBookingsData = (
   };
   const handleUpdateAccommodation = (a: BookingAccommodation) => {
     if (!ensureEditable()) return Promise.reject(new Error(TRIP_READONLY_NOTICE));
-    return updateTripField(currentTripId, 'accommodations', bookingAccommodations.map(x => x.id === a.id ? a : x));
+    return updateTripField(currentTripId, 'accommodations', bookingAccommodations.map(x => String(x.id) === String(a.id) ? a : x));
   };
-  const handleDeleteAccommodation = (id: number) => {
+  const handleDeleteAccommodation = (id: string | number) => {
     if (!ensureEditable()) return Promise.resolve();
-    return guardWrite(updateTripField(currentTripId, 'accommodations', bookingAccommodations.filter(x => x.id !== id)));
+    return guardWrite(updateTripField(currentTripId, 'accommodations', bookingAccommodations.filter(x => String(x.id) !== String(id))));
   };
 
   // Car Rental handlers
@@ -65,7 +65,7 @@ export const useBookingsData = (
     if (!ensureEditable()) return Promise.reject(new Error(TRIP_READONLY_NOTICE));
     return updateTripField(currentTripId, 'carRentals', bookingCarRentals.map(c => String(c.id) === String(updated.id) ? updated : c));
   };
-  const handleDeleteCar = (id: number) => {
+  const handleDeleteCar = (id: string | number) => {
     if (!ensureEditable()) return Promise.resolve();
     return guardWrite(updateTripField(currentTripId, 'carRentals', bookingCarRentals.filter(c => String(c.id) !== String(id))));
   };
@@ -77,11 +77,11 @@ export const useBookingsData = (
   };
   const handleUpdateTicket = (t: BookingTicket) => {
     if (!ensureEditable()) return Promise.reject(new Error(TRIP_READONLY_NOTICE));
-    return updateTripField(currentTripId, 'tickets', bookingTickets.map(x => x.id === t.id ? t : x));
+    return updateTripField(currentTripId, 'tickets', bookingTickets.map(x => String(x.id) === String(t.id) ? t : x));
   };
-  const handleDeleteTicket = (id: number) => {
+  const handleDeleteTicket = (id: string | number) => {
     if (!ensureEditable()) return Promise.resolve();
-    return guardWrite(updateTripField(currentTripId, 'tickets', bookingTickets.filter(x => x.id !== id)));
+    return guardWrite(updateTripField(currentTripId, 'tickets', bookingTickets.filter(x => String(x.id) !== String(id))));
   };
 
   return {

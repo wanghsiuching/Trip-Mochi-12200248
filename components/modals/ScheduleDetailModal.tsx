@@ -38,7 +38,7 @@ export const ScheduleDetailModal = ({
     if (item.type === 'spot') { Icon = Camera; colorClass = 'bg-green-100 text-green-600'; }
     if (item.type === 'flight') { Icon = Plane; colorClass = 'bg-cyan-100 text-cyan-600'; }
 
-    const openMap = (location: string) => window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`, '_blank');
+    const openMap = (location: string) => window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`, '_blank', 'noopener,noreferrer');
 
     return (
         <div 

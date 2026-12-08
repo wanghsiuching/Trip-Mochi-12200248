@@ -7,6 +7,8 @@ import { uploadOrCompressImage, calculateImageBudget, balanceImagesForDocument, 
 import { Lightbox } from './Lightbox';
 import { AutoWrapInput } from './AutoWrapInput';
 import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
+import { formatLocalDateTime } from '../utils/dateUtils';
+import { randomId } from '../utils/secureRandom';
 
 interface FormImageItem {
   id: string;
@@ -21,7 +23,7 @@ interface JournalViewProps {
   members: Member[];
   onAdd: (journal: Journal) => Promise<void> | void;
   onUpdate: (journal: Journal) => Promise<void> | void;
-  onDelete: (id: number) => void;
+  onDelete: (id: string | number) => void;
   tripId?: string;
   isReadOnly?: boolean;
 }
@@ -31,12 +33,8 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
   const [editingJournal, setEditingJournal] = useState<Journal | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   
-  // Initialize with current date and time
-  const getCurrentDateTime = () => {
-    const now = new Date();
-    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-    return now.toISOString().slice(0, 16);
-  };
+  // Initialize with current local date and time
+  const getCurrentDateTime = () => formatLocalDateTime(new Date());
 
   const [form, setForm] = useState({ 
       content: '', 
@@ -54,15 +52,15 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
   const [lightboxIndex, setLightboxIndex] = useState(0);
   
   // Delete Confirmation State
-  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<string | number | null>(null);
 
   // Inline Comment State
-  const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>({});
-  const [commentAuthors, setCommentAuthors] = useState<Record<number, string>>({});
+  const [commentDrafts, setCommentDrafts] = useState<Record<string | number, string>>({});
+  const [commentAuthors, setCommentAuthors] = useState<Record<string | number, string>>({});
   
   // Comment Edit/Delete State
-  const [editingComment, setEditingComment] = useState<{ itemId: number, commentId: string, text: string } | null>(null);
-  const [deletingComment, setDeletingComment] = useState<{ itemId: number, commentId: string } | null>(null);
+  const [editingComment, setEditingComment] = useState<{ itemId: string | number, commentId: string, text: string } | null>(null);
+  const [deletingComment, setDeletingComment] = useState<{ itemId: string | number, commentId: string } | null>(null);
 
   const openAdd = () => {
       if (isReadOnly) return;
@@ -83,7 +81,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
       const existingPhotos = journal.photos || [];
       setForm({ ...journal, date: formattedDate, photos: existingPhotos });
       setFormImages(existingPhotos.map((url, idx) => ({
-        id: `existing-${idx}-${Date.now()}`,
+        id: randomId(`existing-${idx}`),
         url,
         progress: 100,
         isReady: true,
@@ -120,7 +118,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
         console.warn('URL.createObjectURL failed:', err);
       }
       return {
-        id: `upload-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 7)}`,
+        id: randomId(`upload-${idx}`),
         url: previewUrl,
         progress: 30,
         isReady: false,
@@ -238,7 +236,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
       if (editingJournal) {
         await onUpdate({ ...editingJournal, ...journalPayload });
       } else {
-        await onAdd({ id: Date.now(), ...journalPayload });
+        await onAdd({ id: randomId(), ...journalPayload });
       }
 
       // 儲存成功才關閉視窗，確保使用者輸入不遺失
@@ -264,11 +262,11 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
   };
 
   // --- Inline Comment Logic ---
-  const handleInlineCommentChange = (id: number, text: string) => {
+  const handleInlineCommentChange = (id: string | number, text: string) => {
       setCommentDrafts(prev => ({ ...prev, [id]: text }));
   };
 
-  const selectCommentAuthor = (journalId: number, memberId: string) => {
+  const selectCommentAuthor = (journalId: string | number, memberId: string) => {
       setCommentAuthors(prev => ({ ...prev, [journalId]: memberId }));
   };
 
@@ -280,7 +278,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
 
       const authorId = commentAuthors[journal.id] || members[0]?.id;
       const newComment: Comment = {
-          id: Date.now().toString(),
+          id: randomId(),
           authorId,
           text: text.trim(),
           createdAt: new Date().toISOString()
@@ -293,7 +291,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
   };
 
   // --- Comment Actions ---
-  const startEditComment = (journalId: number, comment: Comment) => {
+  const startEditComment = (journalId: string | number, comment: Comment) => {
       if (isReadOnly) return;
       setDeletingComment(null);
       setEditingComment({ itemId: journalId, commentId: comment.id, text: comment.text });
@@ -312,7 +310,7 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
       setEditingComment(null);
   };
 
-  const promptDeleteComment = (journalId: number, commentId: string) => {
+  const promptDeleteComment = (journalId: string | number, commentId: string) => {
       if (isReadOnly) return;
       setEditingComment(null);
       setDeletingComment({ itemId: journalId, commentId });

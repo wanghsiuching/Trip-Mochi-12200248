@@ -12,6 +12,7 @@ import {
 import { TransportItemModel, TransportSegmentModel } from './types';
 import { resolveAirportDisplay, AIRLINE_INFO_MAP } from './airlineMap';
 import { calculateDurationBetweenTimes } from './adapters';
+import { addDays } from '../../utils/dateUtils';
 
 interface FlightTransportCardProps {
   item: TransportItemModel;
@@ -158,11 +159,7 @@ export const FlightTransportCard: React.FC<FlightTransportCardProps> = ({
   };
 
   const addDaysToIsoDate = (dateStr: string, days: number): string => {
-    const match = dateStr.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (!match) return '';
-    const d = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    return addDays(dateStr.trim().slice(0, 10), days);
   };
 
   const rawDepDate = rawDep?.date || (isInbound ? item.rawBookingFlight?.returnDate?.slice(0, 10) : item.rawBookingFlight?.date?.slice(0, 10)) || '';

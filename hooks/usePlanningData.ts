@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { TodoItem, TravelDocument, Member, TripLimits } from '../types';
 import { updateTripField } from '../services/tripService';
 import { formatTripErrorMessage, isTripReadOnly, TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
+import { randomId } from '../utils/secureRandom';
 
 export interface PlanningListsState {
   todo: TodoItem[];
@@ -43,7 +44,7 @@ export const usePlanningData = (
     category?: string
   ) => {
     if (!ensureEditable()) return;
-    const newItem = { id: Date.now(), text, assignee, completedBy: [], done: false, image, note, url, category };
+    const newItem: TodoItem = { id: randomId(), text, assignee, completedBy: [], done: false, note, url, category };
     const currentList = planningLists[type] || [];
     const newLists = { ...planningLists, [type]: [...currentList, newItem] };
     setPlanningLists(newLists);
@@ -55,7 +56,7 @@ export const usePlanningData = (
 
   const handleTogglePlanning = (
     type: 'todo' | 'packing' | 'wish' | 'shopping',
-    id: number,
+    id: string | number,
     memberName?: string
   ) => {
     if (!ensureEditable()) return;
@@ -63,7 +64,7 @@ export const usePlanningData = (
     const newLists = {
       ...planningLists,
       [type]: currentList.map(item => {
-        if (item.id !== id) return item;
+        if (String(item.id) !== String(id)) return item;
         if (type === 'todo' && (item.assignee === '全體' || (Array.isArray(item.assignee) && item.assignee.length > 1))) {
           if (!memberName) return item;
           const currentCompleted = item.completedBy || [];
@@ -90,14 +91,14 @@ export const usePlanningData = (
 
   const handleUpdatePlanning = (
     type: 'todo' | 'packing' | 'wish' | 'shopping',
-    id: number,
+    id: string | number,
     updates: Partial<TodoItem>
   ) => {
     if (!ensureEditable()) return;
     const currentList = planningLists[type] || [];
     const newLists = {
       ...planningLists,
-      [type]: currentList.map(item => item.id === id ? { ...item, ...updates } : item)
+      [type]: currentList.map(item => String(item.id) === String(id) ? { ...item, ...updates } : item)
     };
     setPlanningLists(newLists);
     updateTripField(currentTripId, 'planning', newLists).catch((err) => {
@@ -108,13 +109,13 @@ export const usePlanningData = (
 
   const handleDeletePlanning = (
     type: 'todo' | 'packing' | 'wish' | 'shopping',
-    id: number
+    id: string | number
   ) => {
     if (!ensureEditable()) return;
     const currentList = planningLists[type] || [];
     const newLists = {
       ...planningLists,
-      [type]: currentList.filter(item => item.id !== id)
+      [type]: currentList.filter(item => String(item.id) !== String(id))
     };
     setPlanningLists(newLists);
     updateTripField(currentTripId, 'planning', newLists).catch((err) => {
@@ -127,7 +128,7 @@ export const usePlanningData = (
     if (!ensureEditable()) return;
     const docWithId: TravelDocument = {
       ...newDoc,
-      id: Date.now().toString(),
+      id: randomId(),
       createdAt: Date.now(),
     };
     const updatedDocs = [...(planningLists.documents || []), docWithId];

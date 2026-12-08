@@ -3,6 +3,7 @@ import { TransportItemModel, TransportSegmentModel, LocationNode, TransferInfo, 
 import { getTransportMeta } from './TransportIcon';
 import { resolveTransitDetails } from '../../src/utils/splitCost';
 import { getExchangeRate, isTwdCurrency } from '../../utils/currency';
+import { randomId } from '../../utils/secureRandom';
 
 /**
  * 輔助解析時間 (HH:mm) 差距為可讀字串 (例如 "1h 20m")
@@ -488,7 +489,7 @@ export const transitLegsToTransport = (
   const derivedSeat = seatParts.length > 0 ? seatParts.join(' · ') : (fare?.passUsed === 'pass_free' ? 'Pass 全包' : (fare?.passUsed === 'pass_discount' ? '半價優惠' : undefined));
 
   return {
-    id: itemId || `transit-${Date.now()}`,
+    id: itemId || randomId('transit'),
     type: primaryType,
     title: title || (safeLegs.length > 0 ? `${safeLegs[0].fromStation} → ${safeLegs[safeLegs.length - 1].toStation}` : '交通移動'),
     operator: firstLeg?.operator || primaryMeta.defaultOperator,
@@ -703,7 +704,7 @@ export const trainBookingToTransport = (
 ): TransportItemModel => {
   if (!booking) {
     return {
-      id: `train-${Date.now()}`,
+      id: randomId('train'),
       type: 'train',
       segments: [],
     };
@@ -823,7 +824,7 @@ export const trainBookingToTransport = (
   const combinedSeat = seatParts.length > 0 ? seatParts.join(' · ') : (b.seat || undefined);
 
   return {
-    id: `${detectedType}-${b.id || Date.now()}`,
+    id: `${detectedType}-${b.id || randomId()}`,
     type: detectedType,
     title: b.trainName || `${depStation} ➔ ${arrStation}`,
     operator: operatorName,

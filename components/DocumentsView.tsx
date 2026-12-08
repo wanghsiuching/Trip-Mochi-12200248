@@ -36,6 +36,7 @@ import { Avatar } from '../src/avatar/Avatar';
 import { processImageFilesWithCapacity } from '../utils/imageService';
 import { Lightbox } from './Lightbox';
 import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
+import { diffDays, formatLocalDate } from '../utils/dateUtils';
 
 interface DocumentsViewProps {
   documents: TravelDocument[];
@@ -152,51 +153,57 @@ export const getExpiryStatus = (expiryDate?: string) => {
     };
   }
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const exp = new Date(expiryDate);
-  exp.setHours(0, 0, 0, 0);
+  const daysLeft = diffDays(formatLocalDate(new Date()), expiryDate.trim().slice(0, 10));
+  if (!Number.isFinite(daysLeft)) {
+    return {
+      status: 'none' as const,
+      label: '無效期限制',
+      shortLabel: '常態有效',
+      badgeClass: 'bg-gray-100 text-gray-600 border-gray-200',
+      dotColor: 'bg-gray-400',
+      borderClass: 'border-beige-dark',
+      daysLeft: null,
+      icon: Check,
+    };
+  }
 
-  const diffTime = exp.getTime() - today.getTime();
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-  if (diffDays < 0) {
+  if (daysLeft < 0) {
     return {
       status: 'expired' as const,
-      label: `已過期 (${Math.abs(diffDays)} 天前)`,
+      label: `已過期 (${Math.abs(daysLeft)} 天前)`,
       shortLabel: '已過期',
       badgeClass: 'bg-red-500 text-white border-red-600 shadow-sm animate-pulse',
       cardBadge: 'bg-red-50 text-red-700 border-red-200 font-black',
       dotColor: 'bg-red-500',
       borderClass: 'border-red-300',
-      daysLeft: diffDays,
+      daysLeft,
       icon: XCircle,
       warningText: '此證件已失效，請務必重新辦理或換發！',
     };
-  } else if (diffDays <= 180) {
+  } else if (daysLeft <= 180) {
     return {
       status: 'warning' as const,
-      label: diffDays <= 30 ? `即將到期 • 剩 ${diffDays} 天` : `效期不足半年 • 剩 ${diffDays} 天`,
-      shortLabel: `剩 ${diffDays} 天`,
+      label: daysLeft <= 30 ? `即將到期 • 剩 ${daysLeft} 天` : `效期不足半年 • 剩 ${daysLeft} 天`,
+      shortLabel: `剩 ${daysLeft} 天`,
       badgeClass: 'bg-amber-500 text-white border-amber-600 shadow-sm',
       cardBadge: 'bg-amber-50 text-amber-800 border-amber-300 font-black',
       dotColor: 'bg-amber-500',
       borderClass: 'border-amber-300',
-      daysLeft: diffDays,
+      daysLeft,
       icon: AlertTriangle,
       warningText: '注意：出國旅行多數國家規定護照需有 6 個月以上效期！',
     };
   } else {
-    const years = (diffDays / 365).toFixed(1);
+    const years = (daysLeft / 365).toFixed(1);
     return {
       status: 'safe' as const,
-      label: `安全 • 剩 ${diffDays > 365 ? `${years} 年` : `${diffDays} 天`}`,
-      shortLabel: `安全 (${diffDays > 365 ? `${years}年` : `${diffDays}天`})`,
+      label: `安全 • 剩 ${daysLeft > 365 ? `${years} 年` : `${daysLeft} 天`}`,
+      shortLabel: `安全 (${daysLeft > 365 ? `${years}年` : `${daysLeft}天`})`,
       badgeClass: 'bg-emerald-600 text-white border-emerald-700 shadow-sm',
       cardBadge: 'bg-emerald-50 text-emerald-800 border-emerald-200 font-bold',
       dotColor: 'bg-emerald-500',
       borderClass: 'border-emerald-200/80',
-      daysLeft: diffDays,
+      daysLeft,
       icon: ShieldCheck,
     };
   }

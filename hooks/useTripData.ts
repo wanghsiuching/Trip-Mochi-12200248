@@ -18,6 +18,7 @@ import {
   updateTripDaysAndSchedule,
   updateTripDayDateAndDetails
 } from '../services/tripService';
+import { randomId } from '../utils/secureRandom';
 
 export type PlanResult<T> =
   | ({ ok: true } & T)
@@ -244,7 +245,7 @@ export const useTripData = (
         : 0;
       const newItem: ScheduleItem = {
         ...itemData,
-        id: Date.now().toString(),
+        id: randomId(),
         order: nextOrder
       };
       setScheduleItems(prev => sortScheduleItems([...prev, newItem]));

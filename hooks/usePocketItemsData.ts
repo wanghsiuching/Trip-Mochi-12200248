@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { PocketItem, ScheduleItem, Member, TripLimits } from '../types';
 import { savePocketItem, deletePocketItem, saveScheduleItem } from '../services/tripService';
 import { formatTripErrorMessage, isTripReadOnly, TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
+import { randomId } from '../utils/secureRandom';
 
 export const usePocketItemsData = (
   currentTripId: string,
@@ -24,7 +25,7 @@ export const usePocketItemsData = (
     }
     const newItem: PocketItem = {
       ...item,
-      id: Date.now().toString(),
+      id: randomId(),
       createdAt: Date.now(),
     };
     setPocketItems(prev => [newItem, ...prev.filter(p => p.id !== newItem.id)]);
@@ -67,7 +68,7 @@ export const usePocketItemsData = (
   ) => {
     if (!ensureEditable()) return;
     const newScheduleItem: ScheduleItem = {
-      id: Date.now().toString(),
+      id: randomId(),
       date: targetDate || fallbackDate,
       time: time || '12:00',
       title: item.title,

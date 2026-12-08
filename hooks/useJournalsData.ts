@@ -22,7 +22,7 @@ export const useJournalsData = (
     if (!ensureEditable()) {
       throw new Error(TRIP_READONLY_NOTICE);
     }
-    setJournals(prev => [newJournal, ...prev.filter(j => j.id !== newJournal.id)]);
+    setJournals(prev => [newJournal, ...prev.filter(j => String(j.id) !== String(newJournal.id))]);
     try {
       await saveJournalItem(currentTripId, newJournal);
     } catch (err) {
@@ -35,7 +35,7 @@ export const useJournalsData = (
     if (!ensureEditable()) {
       throw new Error(TRIP_READONLY_NOTICE);
     }
-    setJournals(prev => prev.map(j => j.id === updated.id ? updated : j));
+    setJournals(prev => prev.map(j => String(j.id) === String(updated.id) ? updated : j));
     try {
       await saveJournalItem(currentTripId, updated);
     } catch (err) {
@@ -44,9 +44,9 @@ export const useJournalsData = (
     }
   };
 
-  const handleDeleteJournal = (id: number) => {
+  const handleDeleteJournal = (id: string | number) => {
     if (!ensureEditable()) return;
-    setJournals(prev => prev.filter(j => j.id !== id));
+    setJournals(prev => prev.filter(j => String(j.id) !== String(id)));
     deleteJournalItem(currentTripId, id).catch(err => {
       console.error("Failed to delete journal:", err);
       onError?.(formatTripErrorMessage(err));

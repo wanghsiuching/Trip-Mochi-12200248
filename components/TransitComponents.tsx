@@ -24,6 +24,7 @@ import {
   splitTicketCost,
   formatTicketAmount
 } from '../src/utils/splitCost';
+import { randomId } from '../utils/secureRandom';
 
 export const TRANSPORT_TYPE_CONFIG: Record<UniversalTransportType, {
   label: string;
@@ -880,7 +881,7 @@ export const TransitLegEditor: React.FC<{
   const addLeg = () => {
     const lastLeg = legs[legs.length - 1];
     const newLeg: TransitLeg = {
-      id: Date.now().toString(),
+      id: randomId('leg'),
       fromStation: lastLeg ? lastLeg.toStation : '',
       toStation: '',
       departureTime: lastLeg ? lastLeg.arrivalTime : '',
@@ -1425,7 +1426,7 @@ export const TransitLegEditor: React.FC<{
               const newItems = [
                 ...list,
                 {
-                  id: `extra-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+                  id: randomId('extra'),
                   name: '',
                   amount: '',
                   currency: prev.currency || 'TWD',
