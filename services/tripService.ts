@@ -24,6 +24,7 @@ import { compressBase64IfNeeded, calculateImageBudget, balanceImagesForDocument 
 import { buildDuplicateTripPayload, partitionWritesIntoBatches, SubcollectionWriteOp } from '../src/utils/duplicateTripHelpers';
 import { fetchAppConfig } from '../src/services/userService';
 import { computeDefaultTripLimits, formatTripErrorMessage } from '../src/utils/tripLimits';
+import { NOT_TRIP_MEMBER_MESSAGE, isPermissionOrNotFoundError } from '../src/utils/tripAccess';
 import { randomCode } from '../utils/secureRandom';
 import { formatLocalDate } from '../utils/dateUtils';
 
@@ -495,6 +496,12 @@ export const duplicateTrip = async (
   }
 };
 
+const createCodedTripError = (message: string, code: string): Error & { code: string } => {
+  const err = new Error(message) as Error & { code: string };
+  err.code = code;
+  return err;
+};
+
 /**
  * Lightweight single-doc trip lookup (1 Firestore read) used before opening subscribeToTrip,
  * avoiding 6 redundant subcollection reads before real-time listeners mount.
@@ -505,14 +512,22 @@ export const fetchTripSummaryByCode = async (code: string): Promise<Record<strin
     if (!cleanCode) throw new Error('請輸入代碼');
     const snap = await getDoc(doc(db, 'trips', cleanCode));
     if (!snap.exists()) {
-      throw new Error('找不到此行程碼，請檢查是否輸入正確。');
+      throw createCodedTripError(NOT_TRIP_MEMBER_MESSAGE, 'not-found');
     }
-    return snap.data() as Record<string, any>;
+    const data = snap.data() as Record<string, any>;
+    return {
+      ...data,
+      id: snap.id,
+      ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : undefined,
+      memberUids: Array.isArray(data.memberUids) ? data.memberUids : undefined,
+    };
   } catch (error: any) {
-    const codeStr = String(error?.code || '');
-    const msg = String(error?.message || '').toLowerCase();
-    if (codeStr.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
-      throw new Error('權限不足，您尚未加入此行程（若為朋友分享請改輸入 8 碼邀請碼）。');
+    if (isPermissionOrNotFoundError(error)) {
+      const codeStr = String(error?.code || '').toLowerCase();
+      throw createCodedTripError(
+        NOT_TRIP_MEMBER_MESSAGE,
+        codeStr.includes('not-found') ? 'not-found' : 'permission-denied'
+      );
     }
     throw error;
   }
@@ -534,19 +549,27 @@ export const joinTripByCode = async (code: string): Promise<any> => {
     const accCol = collection(db, 'trips', cleanCode, 'accommodations');
     const carCol = collection(db, 'trips', cleanCode, 'carRentals');
 
-    // Run main document and all subcollections in parallel for lightning-fast loading
+    const catchSubcollectionNonAuth = (label: string) => (e: unknown) => {
+      if (isPermissionOrNotFoundError(e)) {
+        throw e;
+      }
+      console.warn(`Subcollection read fallback (${label}):`, e);
+      return null;
+    };
+
+    // Main document read MUST succeed; never merge/return partial subcollection data if main doc fails
     const [snap, scheduleSnap, pocketSnap, journalSnap, flightsSnap, accSnap, carSnap] = await Promise.all([
       getDoc(tripRef),
-      getDocs(scheduleCol).catch(e => { console.warn("Subcollection read fallback (schedule):", e); return null; }),
-      getDocs(pocketCol).catch(e => { console.warn("Subcollection read fallback (pocket):", e); return null; }),
-      getDocs(journalCol).catch(e => { console.warn("Subcollection read fallback (journal):", e); return null; }),
-      getDocs(flightsCol).catch(e => { console.warn("Subcollection read fallback (flights):", e); return null; }),
-      getDocs(accCol).catch(e => { console.warn("Subcollection read fallback (accommodations):", e); return null; }),
-      getDocs(carCol).catch(e => { console.warn("Subcollection read fallback (carRentals):", e); return null; })
+      getDocs(scheduleCol).catch(catchSubcollectionNonAuth('schedule')),
+      getDocs(pocketCol).catch(catchSubcollectionNonAuth('pocket')),
+      getDocs(journalCol).catch(catchSubcollectionNonAuth('journal')),
+      getDocs(flightsCol).catch(catchSubcollectionNonAuth('flights')),
+      getDocs(accCol).catch(catchSubcollectionNonAuth('accommodations')),
+      getDocs(carCol).catch(catchSubcollectionNonAuth('carRentals')),
     ]);
 
     if (!snap.exists()) {
-      throw new Error("找不到此行程碼，請檢查是否輸入正確。");
+      throw createCodedTripError(NOT_TRIP_MEMBER_MESSAGE, 'not-found');
     }
 
     const data = snap.data();
@@ -655,28 +678,36 @@ export const joinTripByCode = async (code: string): Promise<any> => {
 
     return data;
   } catch (error: any) {
-    if (error?.message !== '請輸入代碼' && error?.message !== '找不到此行程碼，請檢查是否輸入正確。') {
+    if (error?.message !== '請輸入代碼' && !isPermissionOrNotFoundError(error)) {
       console.warn("Failed to join trip:", error);
     }
-    const code = String(error?.code || '');
-    const msg = String(error?.message || '').toLowerCase();
-    if (code.includes('permission-denied') || msg.includes('missing or insufficient permissions')) {
-      throw new Error('權限不足，您尚未加入此行程（若為朋友分享請改輸入 8 碼邀請碼）。');
+    if (isPermissionOrNotFoundError(error)) {
+      const codeStr = String(error?.code || '').toLowerCase();
+      throw createCodedTripError(
+        NOT_TRIP_MEMBER_MESSAGE,
+        codeStr.includes('not-found') ? 'not-found' : 'permission-denied'
+      );
     }
     throw error;
   }
 };
 
 
+export interface FetchUserTripsResult {
+  trips: SavedTrip[];
+  fromServer: boolean;
+}
+
 /**
  * Fetches trips where the signed-in user is in `memberUids` (single query, NOT onSnapshot).
+ * Distinguishes an empty server result (`fromServer: true`) from a network/offline failure (`fromServer: false`).
  */
-export const fetchUserTrips = async (uid: string): Promise<SavedTrip[]> => {
-  if (!uid) return [];
+export const fetchUserTrips = async (uid: string): Promise<FetchUserTripsResult> => {
+  if (!uid) return { trips: [], fromServer: false };
   try {
     const q = query(collection(db, 'trips'), where('memberUids', 'array-contains', uid), limit(50));
     const snap = await getDocs(q);
-    return snap.docs.map((d) => {
+    const trips = snap.docs.map((d) => {
       const data = d.data() as Record<string, any>;
       const firstDate =
         Array.isArray(data.tripDays) && data.tripDays[0]?.date
@@ -689,9 +720,10 @@ export const fetchUserTrips = async (uid: string): Promise<SavedTrip[]> => {
         ownerUid: typeof data.ownerUid === 'string' ? data.ownerUid : undefined,
       };
     });
+    return { trips, fromServer: true };
   } catch (err) {
     console.warn('fetchUserTrips fallback (local cache preserved):', err);
-    return [];
+    return { trips: [], fromServer: false };
   }
 };
 
@@ -975,7 +1007,11 @@ export const deleteJournalItem = async (tripId: string, journalId: number | stri
  * Subscribes to real-time updates for a specific trip.
  * Automatically synchronizes subcollections `scheduleItems`, `pocketItems`, and `journals` to avoid 1MB document limit.
  */
-export const subscribeToTrip = (tripId: string, onUpdate: (data: any) => void) => {
+export const subscribeToTrip = (
+  tripId: string,
+  onUpdate: (data: any) => void,
+  onPermissionDenied?: (error: unknown) => void
+) => {
   try {
     const tripRef = doc(db, 'trips', tripId);
     const scheduleColRef = collection(db, 'trips', tripId, 'scheduleItems');
@@ -1171,9 +1207,24 @@ export const subscribeToTrip = (tripId: string, onUpdate: (data: any) => void) =
         hasTripDoc = true;
         currentTripData = docSnap.data();
         tryInitialNotify();
+      } else {
+        if (initialSyncTimer) {
+          clearTimeout(initialSyncTimer);
+          initialSyncTimer = null;
+        }
+        currentTripData = null;
+        onPermissionDenied?.({ code: 'not-found' });
       }
     }, (error) => {
       console.error("Real-time sync error (trip doc):", error);
+      if (isPermissionOrNotFoundError(error)) {
+        if (initialSyncTimer) {
+          clearTimeout(initialSyncTimer);
+          initialSyncTimer = null;
+        }
+        currentTripData = null;
+        onPermissionDenied?.(error);
+      }
     });
 
     // 2. Subscribe to scheduleItems subcollection

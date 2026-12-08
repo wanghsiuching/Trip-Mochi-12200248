@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   User,
   createUserWithEmailAndPassword,
@@ -13,6 +13,7 @@ import {
 import { auth, googleProvider } from '../../firebase';
 import { UserProfile } from '../../types';
 import {
+  clearAllCachedUserProfiles,
   clearCachedUserProfile,
   ensureUserProfileOnLogin,
   fetchUserProfile,
@@ -20,6 +21,7 @@ import {
   mapFirebaseAuthError,
   setCachedUserProfile,
 } from '../services/userService';
+import { clearAllTripCaches, purgeLegacyTripCaches } from '../../utils/tripCache';
 
 export type AuthGateState =
   | 'loading'
@@ -62,6 +64,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authError, setAuthError] = useState<string | null>(null);
   const [isRechecking, setIsRechecking] = useState(false);
   const [recheckNotice, setRecheckNotice] = useState<string | null>(null);
+  const previousUidRef = useRef<string | null>(null);
 
   const syncSignedInUser = useCallback(async (user: User) => {
     const cached = getCachedUserProfile(user.uid);
@@ -102,6 +105,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!mounted) return;
+      const prevUid = previousUidRef.current;
+      const nextUid = user?.uid ?? null;
+      previousUidRef.current = nextUid;
+
+      if (prevUid && prevUid !== nextUid) {
+        clearCachedUserProfile(prevUid);
+        clearAllCachedUserProfiles();
+        await clearAllTripCaches();
+      } else if (nextUid) {
+        purgeLegacyTripCaches(nextUid);
+      } else {
+        purgeLegacyTripCaches(null);
+      }
+
       setFirebaseUser(user);
       setRecheckNotice(null);
 
@@ -220,6 +237,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOutUser = useCallback(async () => {
     const currentUid = firebaseUser?.uid;
     clearCachedUserProfile(currentUid);
+    clearAllCachedUserProfiles();
+    await clearAllTripCaches();
     setUserProfile(null);
     setAuthError(null);
     setRecheckNotice(null);

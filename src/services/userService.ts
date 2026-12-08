@@ -56,6 +56,20 @@ export function clearCachedUserProfile(uid?: string): void {
   }
 }
 
+export function clearAllCachedUserProfiles(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    for (let i = window.localStorage.length - 1; i >= 0; i--) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(USER_PROFILE_CACHE_PREFIX)) {
+        window.localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // Ignore
+  }
+}
+
 export function inferAuthProvider(user: Pick<User, 'providerData'>): AuthProviderType {
   const isGoogle = user.providerData?.some((p) => p?.providerId === 'google.com');
   return isGoogle ? 'google' : 'password';

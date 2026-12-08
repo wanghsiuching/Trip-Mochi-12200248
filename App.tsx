@@ -29,7 +29,16 @@ import { JournalView } from './components/JournalView';
 import { PlanningView } from './components/PlanningView';
 import { MembersView } from './components/MembersView';
 import { createTrip, fetchTripSummaryByCode, subscribeToTrip, addTripItem, updateTripField, duplicateTrip, sortScheduleItems, fetchUserTrips, type TripOwnerContext } from './services/tripService';
-import { getCachedTrip, getCachedTripAsync, setCachedTrip, clearCachedTrip } from './utils/tripCache';
+import {
+  getCachedTrip,
+  getCachedTripAsync,
+  setCachedTrip,
+  clearCachedTrip,
+  clearAllTripCaches,
+  purgeLegacyTripCaches,
+  getCachedSavedTrips,
+  setCachedSavedTrips,
+} from './utils/tripCache';
 import { getExchangeRate, formatMissingRateWarning } from './utils/currency';
 import { uploadOrCompressImage } from './utils/imageService';
 import { resolveStayDetails, formatTicketAmount } from './src/utils/splitCost';
@@ -37,6 +46,15 @@ import { formatLocalDate, parseLocalDate } from './utils/dateUtils';
 import { resolveParticipantIds } from './src/utils/participants';
 import { buildCopiedScheduleItem } from './src/utils/copyScheduleItem';
 import { canAddTripDay, canUserCreateTrip, extractTripMeta, formatTripErrorMessage, getRemainingDaysInfo, getTripReadOnlyReason, isEightCharInviteCode, isTripReadOnly, TRIP_READONLY_NOTICE } from './src/utils/tripLimits';
+import {
+  canOpenTrip,
+  deduplicateSavedTrips,
+  isNetworkOrOfflineError,
+  isPermissionOrNotFoundError,
+  NOT_TRIP_MEMBER_MESSAGE,
+  OFFLINE_CACHE_READONLY_MESSAGE,
+  TRIP_PERMISSION_REVOKED_MESSAGE,
+} from './src/utils/tripAccess';
 import { 
   useTripData, 
   useBookingsData, 
@@ -51,7 +69,7 @@ import {
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { useAuth } from './src/contexts/AuthContext';
-import { getInitials } from './src/services/userService';
+import { clearAllCachedUserProfiles, getInitials } from './src/services/userService';
 import {
   AccountSettingsModal,
   AuthErrorScreen,
@@ -104,6 +122,7 @@ function AuthenticatedApp() {
   const [currentTripId, setCurrentTripId] = useState<string>('');
   const [currentTripName, setCurrentTripName] = useState('');
   const [savedTrips, setSavedTrips] = useState<SavedTrip[]>([]);
+  const [isOfflineReadOnly, setIsOfflineReadOnly] = useState(false);
 
   const showLimitNotice = useCallback((msg: string, tone: 'error' | 'success' = 'error') => {
     setLimitNotice({ message: msg, tone });
@@ -261,8 +280,8 @@ function AuthenticatedApp() {
     [currentTripMeta?.limits]
   );
   const isReadOnly = useMemo(
-    () => isTripReadOnly(currentTripMeta),
-    [currentTripMeta]
+    () => isOfflineReadOnly || isTripReadOnly(currentTripMeta),
+    [isOfflineReadOnly, currentTripMeta]
   );
   const remainingDaysInfo = useMemo(
     () => getRemainingDaysInfo(currentTripMeta?.limits),
@@ -397,9 +416,9 @@ function AuthenticatedApp() {
       setCoverPhoto(urlOrBase64);
       pendingCoverOffsetRef.current = 50;
       setCoverPhotoOffsetY(50);
-      const cached = getCachedTrip(currentTripId);
+      const cached = getCachedTrip(currentTripId, currentUserUid);
       if (cached) {
-        setCachedTrip(currentTripId, { ...cached, coverPhoto: urlOrBase64, coverPhotoOffsetY: 50 });
+        setCachedTrip(currentTripId, { ...cached, coverPhoto: urlOrBase64, coverPhotoOffsetY: 50 }, currentUserUid);
       }
       await Promise.all([
         updateTripField(currentTripId, 'coverPhoto', urlOrBase64),
@@ -415,22 +434,22 @@ function AuthenticatedApp() {
       setIsUploadingCoverPhoto(false);
       if (coverPhotoInputRef.current) coverPhotoInputRef.current.value = '';
     }
-  }, [currentTripId, isReadOnly, readOnlyReason?.title, showLimitNotice]);
+  }, [currentTripId, currentUserUid, isReadOnly, readOnlyReason?.title, showLimitNotice]);
 
   const handleChangeCoverPhotoOffsetY = useCallback((val: number) => {
     if (isReadOnly) return;
     pendingCoverOffsetRef.current = val;
     setCoverPhotoOffsetY(val);
     if (!currentTripId) return;
-    const cached = getCachedTrip(currentTripId);
+    const cached = getCachedTrip(currentTripId, currentUserUid);
     if (cached) {
-      setCachedTrip(currentTripId, { ...cached, coverPhotoOffsetY: val });
+      setCachedTrip(currentTripId, { ...cached, coverPhotoOffsetY: val }, currentUserUid);
     }
     updateTripField(currentTripId, 'coverPhotoOffsetY', val).catch(err => {
       console.error('Failed to update coverPhotoOffsetY:', err);
       showLimitNotice(formatTripErrorMessage(err));
     });
-  }, [currentTripId, isReadOnly, showLimitNotice]);
+  }, [currentTripId, currentUserUid, isReadOnly, showLimitNotice]);
 
   const handleRemoveCoverPhoto = useCallback(() => {
     if (isReadOnly) return;
@@ -438,15 +457,15 @@ function AuthenticatedApp() {
     setCoverPhoto('');
     setIsEditingCoverOffset(false);
     if (!currentTripId) return;
-    const cached = getCachedTrip(currentTripId);
+    const cached = getCachedTrip(currentTripId, currentUserUid);
     if (cached) {
-      setCachedTrip(currentTripId, { ...cached, coverPhoto: '' });
+      setCachedTrip(currentTripId, { ...cached, coverPhoto: '' }, currentUserUid);
     }
     updateTripField(currentTripId, 'coverPhoto', '').catch(err => {
       console.error('Failed to remove cover photo:', err);
       showLimitNotice(formatTripErrorMessage(err));
     });
-  }, [currentTripId, isReadOnly, showLimitNotice]);
+  }, [currentTripId, currentUserUid, isReadOnly, showLimitNotice]);
 
   const handleToggleEditCoverOffset = useCallback((next?: boolean) => {
     setIsEditingCoverOffset((prev) => (typeof next === 'boolean' ? next : !prev));
@@ -483,26 +502,6 @@ function AuthenticatedApp() {
   };
 
   useEffect(() => {
-    const storedTrips = localStorage.getItem('trip_mochi_index');
-    if (storedTrips) {
-      try {
-        const parsed = JSON.parse(storedTrips);
-        if (Array.isArray(parsed)) {
-          // Deduplicate trips by id to avoid duplicate React keys
-          const seen = new Set<string>();
-          const uniqueTrips: SavedTrip[] = [];
-          for (const trip of parsed) {
-            if (trip && trip.id && !seen.has(trip.id)) {
-              seen.add(trip.id);
-              uniqueTrips.push(trip);
-            }
-          }
-          setSavedTrips(uniqueTrips);
-        }
-      } catch (e) {
-        console.error("Failed to parse saved trips", e);
-      }
-    }
     try {
       const params = new URLSearchParams(window.location.search);
       const urlInviteCode = params.get('inviteCode');
@@ -515,37 +514,60 @@ function AuthenticatedApp() {
     }
   }, []);
 
-  const mergeSavedTrips = useCallback((prev: SavedTrip[], cloudTrips: SavedTrip[]): SavedTrip[] => {
-    const mergedMap = new Map<string, SavedTrip>();
-    for (const t of cloudTrips) {
-      mergedMap.set(t.id, t);
-    }
-    for (const t of prev) {
-      const existing = mergedMap.get(t.id);
-      if (existing) {
-        mergedMap.set(t.id, { ...t, ...existing });
-      } else {
-        mergedMap.set(t.id, t);
-      }
-    }
-    return Array.from(mergedMap.values());
-  }, []);
+  const savedTripsRef = useRef<SavedTrip[]>(savedTrips);
+  useEffect(() => {
+    savedTripsRef.current = savedTrips;
+  }, [savedTrips]);
 
-  // Single-query cloud trip sync once per signed-in session (no onSnapshot)
+  // Server-authoritative savedTrips sync + complete cache/state cleanup on uid switch
+  const lastActiveUidRef = useRef<string>(currentUserUid);
   const lastFetchedTripsUidRef = useRef<string>('');
   useEffect(() => {
-    if (!currentUserUid || lastFetchedTripsUidRef.current === currentUserUid) return;
+    const prevUid = lastActiveUidRef.current;
+    if (prevUid !== currentUserUid) {
+      if (prevUid) {
+        void clearAllTripCaches(savedTripsRef.current.map((t) => t.id));
+        clearAllCachedUserProfiles();
+        clearTripStates();
+        setSavedTrips([]);
+        setCurrentTripId('');
+        setCurrentTripName('');
+        setIsOfflineReadOnly(false);
+        setView('landing');
+        lastFetchedTripsUidRef.current = '';
+        try {
+          window.history.replaceState({ path: window.location.pathname }, '', window.location.pathname);
+        } catch {}
+      }
+      lastActiveUidRef.current = currentUserUid;
+    }
+
+    if (!currentUserUid) return;
+
+    purgeLegacyTripCaches(currentUserUid);
+
+    if (lastFetchedTripsUidRef.current === currentUserUid) return;
+
+    // Load user-scoped temporary index while fetching authoritative list from server
+    const tempSavedTrips = getCachedSavedTrips(currentUserUid);
+    if (tempSavedTrips.length > 0) {
+      setSavedTrips(tempSavedTrips);
+    }
+
     let active = true;
-    fetchUserTrips(currentUserUid).then((cloudTrips) => {
+    fetchUserTrips(currentUserUid).then((result) => {
       if (!active) return;
-      lastFetchedTripsUidRef.current = currentUserUid;
-      if (cloudTrips.length === 0) return;
-      setSavedTrips((prev) => mergeSavedTrips(prev, cloudTrips));
+      if (result.fromServer) {
+        lastFetchedTripsUidRef.current = currentUserUid;
+        const uniqueServerTrips = deduplicateSavedTrips(result.trips);
+        setSavedTrips(uniqueServerTrips);
+        setCachedSavedTrips(currentUserUid, uniqueServerTrips);
+      }
     });
     return () => {
       active = false;
     };
-  }, [currentUserUid, mergeSavedTrips]);
+  }, [currentUserUid]);
 
   const handleRefreshLanding = useCallback(async () => {
     if (isRefreshingLanding || isRechecking) return;
@@ -554,10 +576,12 @@ function AuthenticatedApp() {
       await Promise.all([
         recheckUserStatus(),
         currentUserUid
-          ? fetchUserTrips(currentUserUid).then((cloudTrips) => {
-              lastFetchedTripsUidRef.current = currentUserUid;
-              if (cloudTrips.length > 0) {
-                setSavedTrips((prev) => mergeSavedTrips(prev, cloudTrips));
+          ? fetchUserTrips(currentUserUid).then((result) => {
+              if (result.fromServer) {
+                lastFetchedTripsUidRef.current = currentUserUid;
+                const uniqueServerTrips = deduplicateSavedTrips(result.trips);
+                setSavedTrips(uniqueServerTrips);
+                setCachedSavedTrips(currentUserUid, uniqueServerTrips);
               }
             })
           : Promise.resolve(),
@@ -568,7 +592,7 @@ function AuthenticatedApp() {
     } finally {
       setIsRefreshingLanding(false);
     }
-  }, [currentUserUid, isRechecking, isRefreshingLanding, mergeSavedTrips, recheckUserStatus, showLimitNotice]);
+  }, [currentUserUid, isRechecking, isRefreshingLanding, recheckUserStatus, showLimitNotice]);
 
   const applyTripData = useCallback((data: any) => {
     if (!data) return;
@@ -665,28 +689,42 @@ function AuthenticatedApp() {
     setPocketItems
   ]);
 
+  const exitRevokedTrip = useCallback((revokedTripId: string, message = TRIP_PERMISSION_REVOKED_MESSAGE) => {
+    if (revokedTripId && currentUserUid) {
+      clearCachedTrip(revokedTripId, currentUserUid);
+    }
+    setSavedTrips((prev) => prev.filter((t) => t.id !== revokedTripId));
+    clearTripStates();
+    setIsOfflineReadOnly(false);
+    setIsSettingsModalOpen(false);
+    setIsAccessModalOpen(false);
+    setView('landing');
+    setCurrentTripId('');
+    setCurrentTripName('');
+    setIsTripLoading(false);
+    setLoading(false);
+    try {
+      window.history.pushState({ path: window.location.pathname }, '', window.location.pathname);
+    } catch {}
+    setSearchError(message);
+    showLimitNotice(message);
+  }, [currentUserUid, clearTripStates, setIsSettingsModalOpen, setSearchError, showLimitNotice]);
+
   useEffect(() => {
-      if (!currentTripId) return;
+      if (!currentTripId || !currentUserUid) return;
 
-      // 1. Instant Synchronous Pre-render from memory/localStorage
-      const cached = getCachedTrip(currentTripId);
-      if (cached) {
-        applyTripData(cached);
-        setIsTripLoading(false);
-      }
-
-      // 2. Hydrate asynchronously from high-capacity IndexedDB for full high-res photos
-      getCachedTripAsync(currentTripId).then((idbData) => {
-        if (idbData) {
-          applyTripData(idbData);
-          setIsTripLoading(false);
-        }
-      }).catch(() => {});
-
-      const unsubscribe = subscribeToTrip(currentTripId, (data) => {
+      const unsubscribe = subscribeToTrip(
+        currentTripId,
+        (data) => {
+          const access = canOpenTrip(data, currentUserUid, isSuperAdmin);
+          if (!access.allowed) {
+            exitRevokedTrip(currentTripId, TRIP_PERMISSION_REVOKED_MESSAGE);
+            return;
+          }
+          setIsOfflineReadOnly(false);
           applyTripData(data);
-          // Persist to local cache for instant future loads
-          setCachedTrip(currentTripId, data);
+          // Persist to user-scoped local cache for instant offline viewing
+          setCachedTrip(currentTripId, data, currentUserUid);
           if (data && typeof data === 'object') {
             const ownerUid = typeof data.ownerUid === 'string' && data.ownerUid.trim() ? data.ownerUid.trim() : undefined;
             setSavedTrips(prev => {
@@ -704,13 +742,18 @@ function AuthenticatedApp() {
           }
           setIsTripLoading(false);
           setLoading(false);
-      });
+        },
+        () => {
+          exitRevokedTrip(currentTripId, TRIP_PERMISSION_REVOKED_MESSAGE);
+        }
+      );
       return () => unsubscribe();
-  }, [currentTripId, applyTripData]);
+  }, [currentTripId, currentUserUid, isSuperAdmin, applyTripData, exitRevokedTrip]);
 
   useEffect(() => {
-      if (savedTrips.length > 0) localStorage.setItem('trip_mochi_index', JSON.stringify(savedTrips));
-  }, [savedTrips]);
+      if (!currentUserUid) return;
+      setCachedSavedTrips(currentUserUid, savedTrips);
+  }, [savedTrips, currentUserUid]);
 
   const handleRenameTrip = useCallback(async (newName: string) => {
       if (isReadOnly) {
@@ -721,16 +764,148 @@ function AuthenticatedApp() {
       if (!trimmed || !currentTripId) return;
       setCurrentTripName(trimmed);
       setSavedTrips(prev => prev.map(t => t.id === currentTripId ? { ...t, name: trimmed } : t));
-      const cached = getCachedTrip(currentTripId);
+      const cached = getCachedTrip(currentTripId, currentUserUid);
       if (cached) {
-          setCachedTrip(currentTripId, { ...cached, name: trimmed });
+          setCachedTrip(currentTripId, { ...cached, name: trimmed }, currentUserUid);
       }
       try {
           await updateTripField(currentTripId, 'name', trimmed);
       } catch (e) {
           showLimitNotice(formatTripErrorMessage(e, '更新行程名稱失敗'));
       }
-  }, [currentTripId, setCurrentTripName, isReadOnly, readOnlyReason?.title, showLimitNotice]);
+  }, [currentTripId, currentUserUid, setCurrentTripName, isReadOnly, readOnlyReason?.title, showLimitNotice]);
+
+  const commitOpenTrip = (
+    id: string,
+    name: string,
+    options?: { offlineReadOnly?: boolean; preloadedCache?: any }
+  ) => {
+    if (!currentUserUid) return;
+    const offlineMode = Boolean(options?.offlineReadOnly);
+    setIsOfflineReadOnly(offlineMode);
+    setCurrentTripId(id);
+    setCurrentTripName(name);
+
+    const syncCache = options?.preloadedCache ?? getCachedTrip(id, currentUserUid);
+    if (syncCache) {
+      applyTripData(syncCache);
+      setIsTripLoading(false);
+    } else {
+      clearTripStates();
+      setIsTripLoading(true);
+    }
+
+    if (!options?.preloadedCache) {
+      getCachedTripAsync(id, currentUserUid).then((fullData) => {
+        if (fullData) {
+          applyTripData(fullData);
+          setIsTripLoading(false);
+        }
+      }).catch(() => {});
+    }
+
+    try {
+      const newUrl = `${window.location.pathname}?tripCode=${id}`;
+      window.history.pushState({ path: newUrl }, '', newUrl);
+    } catch (e) {}
+    setView('app');
+    window.scrollTo(0, 0);
+  };
+
+  const openTripWithVerification = async (
+    id: string,
+    fallbackName = '我的行程',
+    options?: { throwOnError?: boolean }
+  ): Promise<boolean> => {
+    const cleanId = id.trim().toUpperCase();
+    if (!cleanId) return false;
+    if (!currentUserUid) {
+      if (options?.throwOnError) throw new Error(NOT_TRIP_MEMBER_MESSAGE);
+      setSearchError(NOT_TRIP_MEMBER_MESSAGE);
+      return false;
+    }
+
+    try {
+      const tripSummary = await fetchTripSummaryByCode(cleanId);
+      const access = canOpenTrip(tripSummary, currentUserUid, isSuperAdmin);
+      if (!access.allowed) {
+        clearCachedTrip(cleanId, currentUserUid);
+        setSavedTrips((prev) => prev.filter((t) => t.id !== cleanId));
+        if (options?.throwOnError) {
+          throw new Error(NOT_TRIP_MEMBER_MESSAGE);
+        }
+        setSearchError(NOT_TRIP_MEMBER_MESSAGE);
+        return false;
+      }
+
+      const resolvedName =
+        typeof tripSummary.name === 'string' && tripSummary.name.trim()
+          ? tripSummary.name.trim()
+          : fallbackName;
+      const firstDate =
+        Array.isArray(tripSummary.tripDays) && tripSummary.tripDays[0]?.date
+          ? String(tripSummary.tripDays[0].date)
+          : formatLocalDate(new Date());
+
+      setSavedTrips((prev) =>
+        deduplicateSavedTrips([
+          {
+            id: cleanId,
+            name: resolvedName,
+            date: firstDate,
+            ownerUid: typeof tripSummary.ownerUid === 'string' ? tripSummary.ownerUid : undefined,
+          },
+          ...prev.filter((t) => t.id !== cleanId),
+        ])
+      );
+      commitOpenTrip(cleanId, resolvedName, { offlineReadOnly: false });
+      return true;
+    } catch (err) {
+      if (isPermissionOrNotFoundError(err)) {
+        clearCachedTrip(cleanId, currentUserUid);
+        setSavedTrips((prev) => prev.filter((t) => t.id !== cleanId));
+        if (options?.throwOnError) {
+          throw new Error(NOT_TRIP_MEMBER_MESSAGE);
+        }
+        setSearchError(NOT_TRIP_MEMBER_MESSAGE);
+        return false;
+      }
+
+      if (isNetworkOrOfflineError(err)) {
+        const cached =
+          getCachedTrip(cleanId, currentUserUid) ||
+          (await getCachedTripAsync(cleanId, currentUserUid));
+        const hasCachedIdentity = Boolean(
+          cached &&
+            (typeof cached.ownerUid === 'string' || Array.isArray(cached.memberUids))
+        );
+        const cacheAllowed =
+          Boolean(cached) &&
+          (!hasCachedIdentity || canOpenTrip(cached, currentUserUid, isSuperAdmin).allowed);
+
+        if (cached && cacheAllowed) {
+          commitOpenTrip(cleanId, cached.name || fallbackName, {
+            offlineReadOnly: true,
+            preloadedCache: cached,
+          });
+          showLimitNotice(OFFLINE_CACHE_READONLY_MESSAGE, 'error');
+          return true;
+        }
+
+        const offlineDeniedMsg =
+          '目前離線無法驗證行程權限，且本機沒有您可存取的快取紀錄（若尚未加入請連線後輸入 8 碼邀請碼）。';
+        if (options?.throwOnError) {
+          throw new Error(offlineDeniedMsg);
+        }
+        setSearchError(offlineDeniedMsg);
+        return false;
+      }
+
+      if (options?.throwOnError) throw err;
+      setSearchError(formatTripErrorMessage(err, NOT_TRIP_MEMBER_MESSAGE));
+      return false;
+    }
+  };
 
   const handleCreateTrip = async (customName: string) => {
     const quotaCheck = canUserCreateTrip(userProfile, isSuperAdmin);
@@ -748,7 +923,7 @@ function AuthenticatedApp() {
           { id: newId, name: customName, date: today, ownerUid: ownerContext?.uid },
           ...prev.filter(t => t.id !== newId),
         ]);
-        openTrip(newId, customName);
+        await openTripWithVerification(newId, customName, { throwOnError: true });
     } catch (e) {
         setLoading(false);
         setSearchError(formatTripErrorMessage(e, '建立行程失敗，請稍後再試'));
@@ -770,86 +945,51 @@ function AuthenticatedApp() {
           targetTripId = joined.tripId;
           joinedViaInvite = { alreadyMember: joined.alreadyMember };
         }
-        // If cached on this device, open immediately
-        const cached = getCachedTrip(targetTripId);
-        if (cached) {
-          openTrip(targetTripId, cached.name || '我的行程');
-        }
-        // Verify trip existence with 1 root doc read; openTrip's subscribeToTrip handles full subcollection hydration once
-        const tripSummary = await fetchTripSummaryByCode(targetTripId);
-        const resolvedName =
-          typeof tripSummary.name === 'string' && tripSummary.name.trim()
-            ? tripSummary.name.trim()
-            : '我的行程';
-        const firstDate =
-          Array.isArray(tripSummary.tripDays) && tripSummary.tripDays[0]?.date
-            ? String(tripSummary.tripDays[0].date)
-            : formatLocalDate(new Date());
-
-        setSavedTrips(prev => [
-          {
-            id: targetTripId,
-            name: resolvedName,
-            date: firstDate,
-            ownerUid: typeof tripSummary.ownerUid === 'string' ? tripSummary.ownerUid : undefined,
-          },
-          ...prev.filter(t => t.id !== targetTripId),
-        ]);
-        openTrip(targetTripId, resolvedName);
+        // Must verify membership on the server BEFORE reading/opening any cached trip data
+        await openTripWithVerification(targetTripId, '我的行程', { throwOnError: true });
         if (joinedViaInvite) {
           showLimitNotice(
             joinedViaInvite.alreadyMember
               ? '你已經是這個行程的成員了'
-              : `成功加入「${resolvedName}」！`,
+              : '成功加入行程！',
             'success'
           );
         }
     } catch (e) {
-      setSearchError(formatTripErrorMessage(e, '找不到此行程碼或邀請碼'));
+      if (isPermissionOrNotFoundError(e)) {
+        setSearchError(NOT_TRIP_MEMBER_MESSAGE);
+      } else {
+        setSearchError(formatTripErrorMessage(e, NOT_TRIP_MEMBER_MESSAGE));
+      }
     } finally {
       setIsSearching(false);
       setLoading(false);
     }
   };
 
+  const handleOpenSavedTrip = async (id: string, name: string) => {
+    if (!id || isSearching) return;
+    setIsSearching(true);
+    try {
+      await openTripWithVerification(id, name);
+    } finally {
+      setIsSearching(false);
+    }
+  };
 
   const handleDeleteTrip = () => {
     if (!deleteModalTarget) return;
-    clearCachedTrip(deleteModalTarget);
+    clearCachedTrip(deleteModalTarget, currentUserUid);
     setSavedTrips(prev => prev.filter(t => t.id !== deleteModalTarget));
     setDeleteModalTarget(null);
   };
 
-  const openTrip = (id: string, name: string) => {
-    setCurrentTripId(id); setCurrentTripName(name);
-
-    // 1. Instant Cache Hydration: Render immediately with zero delay
-    const cached = getCachedTrip(id);
-    if (cached) {
-      applyTripData(cached);
-      setIsTripLoading(false);
-    } else {
-      clearTripStates();
-      setIsTripLoading(true);
-    }
-
-    // 2. Hydrate full IndexedDB cache (including all high-res photos)
-    getCachedTripAsync(id).then((fullData) => {
-      if (fullData) {
-        applyTripData(fullData);
-        setIsTripLoading(false);
-      }
-    }).catch(() => {});
-
-    try {
-      const newUrl = `${window.location.pathname}?tripCode=${id}`;
-      window.history.pushState({ path: newUrl }, '', newUrl);
-    } catch (e) {}
-    setView('app'); window.scrollTo(0, 0);
-  };
-
   const handleBackToHome = () => {
-      setView('landing'); setCurrentTripId('');
+      clearTripStates();
+      setIsOfflineReadOnly(false);
+      setView('landing');
+      setCurrentTripId('');
+      setCurrentTripName('');
       try { window.history.pushState({ path: window.location.pathname }, '', window.location.pathname); } catch (e) {}
   };
 
@@ -875,7 +1015,7 @@ function AuthenticatedApp() {
     setBackupProgress(null);
     setBackupError(null);
     try {
-        const cached = getCachedTrip(currentTripId);
+        const cached = getCachedTrip(currentTripId, currentUserUid);
         const snapshotData = !isTripLoading
           ? {
               ...(cached && typeof cached === 'object' ? cached : {}),
@@ -910,8 +1050,18 @@ function AuthenticatedApp() {
         incrementLocalTripsCreated();
         const newName = `${currentTripName} (副本)`;
         const today = formatLocalDate(new Date());
-        if (snapshotData) {
-          setCachedTrip(newId, { ...snapshotData, id: newId, name: newName, ownerUid: ownerContext?.uid });
+        if (snapshotData && currentUserUid) {
+          setCachedTrip(
+            newId,
+            {
+              ...snapshotData,
+              id: newId,
+              name: newName,
+              ownerUid: ownerContext?.uid,
+              memberUids: ownerContext?.uid ? [ownerContext.uid] : [],
+            },
+            currentUserUid
+          );
         }
         setSavedTrips(prev => [{ id: newId, name: newName, date: today, ownerUid: ownerContext?.uid }, ...prev]);
         setIsSettingsModalOpen(false);
@@ -1247,7 +1397,7 @@ function AuthenticatedApp() {
         <div className="flex flex-col gap-3">
         {savedTrips.length === 0 ? (<div className="py-10 border-2 border-dashed border-beige-dark rounded-3xl bg-white/50 flex flex-col items-center justify-center text-gray-300"><BookOpen size={40} className="mb-2" /><p className="font-bold">還沒有行程</p></div>) : 
           savedTrips.map(trip => (
-            <div key={trip.id} onClick={() => openTrip(trip.id, trip.name)} className="group relative bg-white p-4 rounded-3xl shadow-hard-sm border-2 border-beige-dark active:scale-[0.98] transition-transform cursor-pointer flex justify-between items-center hover:border-sage">
+            <div key={trip.id} onClick={() => handleOpenSavedTrip(trip.id, trip.name)} className="group relative bg-white p-4 rounded-3xl shadow-hard-sm border-2 border-beige-dark active:scale-[0.98] transition-transform cursor-pointer flex justify-between items-center hover:border-sage">
                <div className="flex items-center gap-4">
                   <div className="w-12 h-12 bg-sage-light rounded-2xl flex items-center justify-center text-sage border-2 border-white shadow-sm"><Plane size={20} className="rotate-[-45deg]" strokeWidth={2.5} /></div>
                   <div className="text-left"><h3 className="font-bold text-cocoa text-lg">{trip.name}</h3><p className="text-xs text-gray-400 font-sans tabular-nums font-bold bg-gray-100 px-2 py-0.5 rounded-md inline-block">Code: {trip.id}</p></div>
@@ -1443,9 +1593,9 @@ function AuthenticatedApp() {
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-black text-[#8A2A2A]">
-                  {TRIP_READONLY_NOTICE}
+                  {isOfflineReadOnly ? OFFLINE_CACHE_READONLY_MESSAGE : TRIP_READONLY_NOTICE}
                 </p>
-                {readOnlyReason && (
+                {!isOfflineReadOnly && readOnlyReason && (
                   <p className="text-[11px] font-bold text-[#6E4545] leading-snug mt-0.5">
                     {readOnlyReason.title}：{readOnlyReason.description}
                   </p>
@@ -2385,7 +2535,7 @@ function AuthenticatedApp() {
           onOpenCopiedTrip={(code) => {
             setIsBackupConfirmOpen(false);
             setBackupCreatedCode(null);
-            openTrip(code, `${currentTripName} (副本)`);
+            void openTripWithVerification(code, `${currentTripName} (副本)`);
           }}
         />
         <SwapDaysConfirmModal 
