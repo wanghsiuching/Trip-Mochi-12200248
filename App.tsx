@@ -1420,7 +1420,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
             className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-2xl bg-white border-2 border-[#E6DCC8] shadow-sm text-xs font-bold tracking-[0.04em] text-[#2D4A3A] hover:bg-[#FAF5EA] hover:border-[#8EC8A5] active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#2D4A3A] focus-visible:outline-offset-2"
           >
             <MochiGuideIcon size={22} />
-            <span>Trip Mochi 使用說明</span>
+            <span>Trip Mochi 行程碼 邀請碼 使用說明</span>
           </button>
         </div>
       </div>

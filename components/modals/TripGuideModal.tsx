@@ -40,37 +40,6 @@ export const MochiGuideIcon: React.FC<MochiGuideIconProps> = ({
   </svg>
 );
 
-const DoorplateSvg: React.FC = () => (
-  <svg viewBox="0 0 96 96" aria-hidden="true" focusable="false" className="w-20 h-20 flex-none">
-    <rect x="10" y="22" width="76" height="52" rx="14" fill="#FFF0C7" stroke="#5B3A29" strokeWidth="4" />
-    <circle cx="22" cy="48" r="4" fill="#5B3A29" />
-    <circle cx="74" cy="48" r="4" fill="#5B3A29" />
-    <path d="M34 40 H62 M34 54 H54" stroke="#5B3A29" strokeWidth="5" strokeLinecap="round" />
-    <path
-      d="M40 22 C38 10 48 4 58 8 C58 16 52 22 40 22 Z"
-      fill="#8EC8A5"
-      stroke="#5B3A29"
-      strokeWidth="4"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
-const KeySvg: React.FC = () => (
-  <svg viewBox="0 0 96 96" aria-hidden="true" focusable="false" className="w-20 h-20 flex-none">
-    <circle cx="30" cy="46" r="20" fill="#E3EEE6" stroke="#5B3A29" strokeWidth="4" />
-    <circle cx="30" cy="46" r="7" fill="#FFFDF6" stroke="#5B3A29" strokeWidth="4" />
-    <path d="M48 46 H86 M72 46 V60 M82 46 V56" stroke="#5B3A29" strokeWidth="5" strokeLinecap="round" />
-    <path
-      d="M26 28 C24 18 32 12 40 15 C40 22 35 28 26 28 Z"
-      fill="#8EC8A5"
-      stroke="#5B3A29"
-      strokeWidth="3.5"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
 interface TripGuideModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -175,8 +144,8 @@ export const TripGuideModal: React.FC<TripGuideModalProps> = ({ isOpen, onClose 
         <div className="w-full max-w-[960px] mx-auto px-4 sm:px-6 flex items-center justify-between pb-3 border-b border-[#E6DCC8] dark:border-[#40362E] flex-shrink-0 gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <MochiGuideIcon size={40} />
-            <span className="text-[15px] font-bold tracking-[0.04em] text-[#2D4A3A] dark:text-[#A6D8BA] whitespace-nowrap">
-              Trip Mochi 使用說明
+            <span className="text-[15px] font-bold tracking-[0.04em] leading-snug text-[#2D4A3A] dark:text-[#A6D8BA]">
+              Trip Mochi 行程碼 邀請碼 使用說明
             </span>
           </div>
           <button
@@ -212,12 +181,9 @@ export const TripGuideModal: React.FC<TripGuideModalProps> = ({ isOpen, onClose 
                 <h2 className="text-2xl font-black leading-[1.3] text-[#3F2E24] dark:text-[#F4EBDD]">
                   行程的門牌
                 </h2>
-                <div className="flex items-center gap-3.5">
-                  <DoorplateSvg />
-                  <p className="text-base sm:text-[17px] font-medium leading-[1.7] text-[#3F2E24] dark:text-[#F4EBDD]">
-                    告訴大家「這是哪一趟行程」。知道門牌，不代表進得了門。
-                  </p>
-                </div>
+                <p className="text-base sm:text-[17px] font-medium leading-[1.7] text-[#3F2E24] dark:text-[#F4EBDD]">
+                  告訴大家「這是哪一趟行程」。知道門牌，不代表進得了門。
+                </p>
                 <div className="flex gap-1.5 flex-wrap" aria-label="6 碼範例">
                   {SIX_CHAR_SAMPLE.map((ch) => (
                     <span
@@ -259,12 +225,9 @@ export const TripGuideModal: React.FC<TripGuideModalProps> = ({ isOpen, onClose 
                 <h2 className="text-2xl font-black leading-[1.3] text-[#3F2E24] dark:text-[#F4EBDD]">
                   進門的鑰匙
                 </h2>
-                <div className="flex items-center gap-3.5">
-                  <KeySvg />
-                  <p className="text-base sm:text-[17px] font-medium leading-[1.7] text-[#3F2E24] dark:text-[#F4EBDD]">
-                    新朋友拿著它，才能加入行程成為旅伴。可以停用，也可以重新產生。
-                  </p>
-                </div>
+                <p className="text-base sm:text-[17px] font-medium leading-[1.7] text-[#3F2E24] dark:text-[#F4EBDD]">
+                  新朋友拿著它，才能加入行程成為旅伴。可以停用，也可以重新產生。
+                </p>
                 <div className="flex gap-1.5 flex-wrap" aria-label="8 碼範例">
                   {EIGHT_CHAR_SAMPLE.map((ch) => (
                     <span
