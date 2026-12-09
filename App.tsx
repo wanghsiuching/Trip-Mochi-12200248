@@ -86,7 +86,9 @@ import { MochiLogo } from './src/components/MochiLogo';
 
 const LazyAdminConsoleModal = React.lazy(() => import('./src/components/admin/AdminConsoleModal'));
 
-function AuthenticatedApp() {
+type PWAUpdateController = ReturnType<typeof usePWAUpdate>;
+
+function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
   const { firebaseUser, userProfile, signOutUser, incrementLocalTripsCreated, recheckUserStatus, isRechecking } = useAuth();
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
@@ -97,7 +99,6 @@ function AuthenticatedApp() {
   const isSuperAdmin = isSuperAdminUid(currentUserUid);
   const [limitNotice, setLimitNotice] = useState<{ message: string; tone: 'error' | 'success' } | null>(null);
   const [currentTripMeta, setCurrentTripMeta] = useState<TripMeta | null>(null);
-  const pwaUpdate = usePWAUpdate();
   const [view, setView] = useState<ViewState>('landing');
   const [activeTab, setActiveTab] = useState<Tab>('schedule');
   const [selectedDate, setSelectedDate] = useState('');
@@ -1452,12 +1453,6 @@ function AuthenticatedApp() {
       <DeleteConfirmModal isOpen={!!deleteModalTarget} onClose={() => setDeleteModalTarget(null)} onConfirm={handleDeleteTrip} tripName={savedTrips.find(t => t.id === deleteModalTarget)?.name || 'Trip'} />
       <SearchErrorModal isOpen={!!searchError} onClose={() => setSearchError(null)} message={searchError || ''} />
       <CreateTripModal isOpen={isCreateModalOpen} onClose={() => setIsCreateModalOpen(false)} onConfirm={handleCreateTrip} />
-      <PWAUpdateBanner
-        visible={pwaUpdate.showBanner}
-        isUpdating={pwaUpdate.isUpdating}
-        onUpdate={pwaUpdate.applyUpdate}
-        onDismiss={pwaUpdate.dismissUpdate}
-      />
       <AccountSettingsModal
         isOpen={isAccountModalOpen}
         onClose={() => setIsAccountModalOpen(false)}
@@ -2540,7 +2535,7 @@ function AuthenticatedApp() {
           members={members}
           pocketItems={pocketItems}
           planningLists={planningLists}
-          onCheckAppUpdate={() => pwaUpdate.checkForUpdates(true)}
+          onCheckAppUpdate={() => pwaUpdate.checkForUpdates(true, { manual: true })}
           hasAppUpdate={pwaUpdate.hasUpdate}
           onApplyAppUpdate={pwaUpdate.applyUpdate}
           currentUserUid={userProfile?.uid || firebaseUser?.uid}
@@ -2697,12 +2692,6 @@ function AuthenticatedApp() {
         />
 
         <BottomNav activeTab={activeTab} setTab={setActiveTab} />
-        <PWAUpdateBanner
-          visible={pwaUpdate.showBanner}
-          isUpdating={pwaUpdate.isUpdating}
-          onUpdate={pwaUpdate.applyUpdate}
-          onDismiss={pwaUpdate.dismissUpdate}
-        />
         {lightboxState && (
           <Lightbox
             images={lightboxState.images}
@@ -2717,26 +2706,35 @@ function AuthenticatedApp() {
 
 export default function App() {
   const { authGateState } = useAuth();
+  const pwaUpdate = usePWAUpdate();
 
+  let screen: React.ReactNode;
   if (authGateState === 'loading') {
-    return <AuthLoadingScreen />;
-  }
-  if (authGateState === 'unauthenticated') {
-    return <LoginRegisterScreen />;
-  }
-  if (authGateState === 'pending') {
-    return <PendingApprovalScreen />;
-  }
-  if (authGateState === 'disabled') {
-    return <DisabledOrClosedScreen variant="disabled" />;
-  }
-  if (authGateState === 'signup-closed') {
-    return <DisabledOrClosedScreen variant="signup-closed" />;
-  }
-  if (authGateState === 'error') {
-    return <AuthErrorScreen />;
+    screen = <AuthLoadingScreen />;
+  } else if (authGateState === 'unauthenticated') {
+    screen = <LoginRegisterScreen />;
+  } else if (authGateState === 'pending') {
+    screen = <PendingApprovalScreen />;
+  } else if (authGateState === 'disabled') {
+    screen = <DisabledOrClosedScreen variant="disabled" />;
+  } else if (authGateState === 'signup-closed') {
+    screen = <DisabledOrClosedScreen variant="signup-closed" />;
+  } else if (authGateState === 'error') {
+    screen = <AuthErrorScreen />;
+  } else {
+    screen = <AuthenticatedApp pwaUpdate={pwaUpdate} />;
   }
 
-  return <AuthenticatedApp />;
+  return (
+    <>
+      {screen}
+      <PWAUpdateBanner
+        visible={pwaUpdate.showBanner}
+        isUpdating={pwaUpdate.isUpdating}
+        onUpdate={pwaUpdate.applyUpdate}
+        onDismiss={pwaUpdate.dismissUpdate}
+      />
+    </>
+  );
 }
 

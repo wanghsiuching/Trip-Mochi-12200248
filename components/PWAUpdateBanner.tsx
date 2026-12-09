@@ -19,7 +19,7 @@ export const PWAUpdateBanner: React.FC<PWAUpdateBannerProps> = ({
 
   return createPortal(
     <div
-      className="fixed left-0 right-0 z-[500] flex justify-center px-3 pointer-events-none"
+      className="fixed left-0 right-0 z-[10000] flex justify-center px-3 pointer-events-none"
       style={{ top: 'max(0.75rem, env(safe-area-inset-top, 0px))' }}
     >
       <div className="pointer-events-auto w-full max-w-md bg-[#FFFDF7] border-2 border-sage rounded-2xl shadow-hard-sm px-3.5 py-2.5 flex items-center justify-between gap-2.5 animate-scale-in">
