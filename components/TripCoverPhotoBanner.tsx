@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
 import { Move, Trash2 } from 'lucide-react';
+import { DeleteItemConfirmModal } from './modals/DeleteItemConfirmModal';
 
 interface TripCoverPhotoBannerProps {
   coverPhoto: string;
@@ -25,6 +26,7 @@ export const TripCoverPhotoBanner: React.FC<TripCoverPhotoBannerProps> = memo(({
   isReadOnly = false,
 }) => {
   const [localOffsetY, setLocalOffsetY] = useState<number>(offsetY);
+  const [isConfirmRemoveOpen, setIsConfirmRemoveOpen] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
   const isDraggingRef = useRef<boolean>(false);
@@ -37,6 +39,7 @@ export const TripCoverPhotoBanner: React.FC<TripCoverPhotoBannerProps> = memo(({
 
   useEffect(() => {
     isDraggingRef.current = false;
+    setIsConfirmRemoveOpen(false);
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
@@ -45,7 +48,7 @@ export const TripCoverPhotoBanner: React.FC<TripCoverPhotoBannerProps> = memo(({
       cleanupGlobalListenersRef.current();
       cleanupGlobalListenersRef.current = null;
     }
-  }, [coverPhoto]);
+  }, [coverPhoto, isReadOnly]);
 
   useEffect(() => {
     lastCommittedRef.current = offsetY;
@@ -183,11 +186,11 @@ export const TripCoverPhotoBanner: React.FC<TripCoverPhotoBannerProps> = memo(({
             disabled={isReadOnly}
             onClick={() => {
               if (isReadOnly) return;
-              clearPendingTimer();
-              onRemoveCoverPhoto();
+              setIsConfirmRemoveOpen(true);
             }}
             className="p-1.5 rounded-full bg-black/55 hover:bg-red-500 backdrop-blur-md text-white border border-white/20 shadow-sm cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-black/55"
             title={isReadOnly ? '此行程已到期／已鎖定，僅可檢視與匯出' : '移除封面照片'}
+            aria-label={isReadOnly ? '此行程已到期／已鎖定，僅可檢視與匯出' : '移除封面照片'}
           >
             <Trash2 size={11} />
           </button>
@@ -226,6 +229,18 @@ export const TripCoverPhotoBanner: React.FC<TripCoverPhotoBannerProps> = memo(({
           </button>
         </div>
       )}
+
+      <DeleteItemConfirmModal
+        isOpen={isConfirmRemoveOpen}
+        onClose={() => setIsConfirmRemoveOpen(false)}
+        onConfirm={() => {
+          setIsConfirmRemoveOpen(false);
+          if (isReadOnly) return;
+          clearPendingTimer();
+          onRemoveCoverPhoto();
+        }}
+        title="行程封面照片"
+      />
     </div>
   );
 });
