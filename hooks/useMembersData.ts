@@ -1,15 +1,48 @@
 import { useState } from 'react';
-import { Member, TripLimits } from '../types';
+import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import {
+  BookingAccommodation,
+  BookingCarRental,
+  BookingFlight,
+  BookingTicket,
+  Expense,
+  Journal,
+  Member,
+  ScheduleItem,
+  TripLimits,
+} from '../types';
 import { defaultAvatarId, parseAvatarId } from '../src/avatar/avatarSvg';
-import { addTripItem, updateTripField } from '../services/tripService';
+import { addTripItem, updateTripField, updateTripMemberAndReferences } from '../services/tripService';
 import { formatTripErrorMessage, isTripReadOnly, TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
-import { hasDuplicateMemberName, resolveParticipantIds } from '../src/utils/participants';
+import { resolveParticipantIds, validateMemberName } from '../src/utils/participants';
+import { applyMemberRenameAcrossTrip, MemberPlanningListsInput } from '../src/utils/memberRename';
+import type { PlanningListsState } from './usePlanningData';
 import { randomId, randomInt } from '../utils/secureRandom';
+
+export interface MemberRenameSyncContext {
+  scheduleItems: ScheduleItem[];
+  setScheduleItems: Dispatch<SetStateAction<ScheduleItem[]>>;
+  expenses: Expense[];
+  setExpenses: Dispatch<SetStateAction<Expense[]>>;
+  bookingFlights: BookingFlight[];
+  setBookingFlights: Dispatch<SetStateAction<BookingFlight[]>>;
+  bookingAccommodations: BookingAccommodation[];
+  setBookingAccommodations: Dispatch<SetStateAction<BookingAccommodation[]>>;
+  bookingCarRentals: BookingCarRental[];
+  setBookingCarRentals: Dispatch<SetStateAction<BookingCarRental[]>>;
+  bookingTickets: BookingTicket[];
+  setBookingTickets: Dispatch<SetStateAction<BookingTicket[]>>;
+  planningLists: MemberPlanningListsInput;
+  setPlanningLists: Dispatch<SetStateAction<PlanningListsState>>;
+  journals: Journal[];
+  setJournals: Dispatch<SetStateAction<Journal[]>>;
+}
 
 export const useMembersData = (
   currentTripId: string,
   onError?: (message: string) => void,
-  tripLimits?: TripLimits | null
+  tripLimits?: TripLimits | null,
+  syncContextRef?: MutableRefObject<MemberRenameSyncContext | null>
 ) => {
   const [members, setMembers] = useState<Member[]>([]);
 
@@ -24,12 +57,9 @@ export const useMembersData = (
   const handleAddMember = (name: string, avatar?: string | null): boolean => {
     if (!ensureEditable()) return false;
     const trimmed = name.trim();
-    if (!trimmed) {
-      onError?.('請輸入成員姓名');
-      return false;
-    }
-    if (hasDuplicateMemberName(trimmed, members)) {
-      onError?.('成員名稱不可重複，請使用不同姓名');
+    const validationError = validateMemberName(trimmed, members);
+    if (validationError) {
+      onError?.(validationError);
       return false;
     }
     const fruits = [
@@ -40,12 +70,14 @@ export const useMembersData = (
     const randomFruit = fruits[randomInt(fruits.length)];
     const parsed = parseAvatarId(avatar);
     const finalAvatar = parsed ? avatar! : defaultAvatarId(trimmed || randomId('member'));
-    addTripItem(currentTripId, 'members', {
+    const newMember: Member = {
       id: randomId(),
       name: trimmed,
       avatar: finalAvatar,
       fruit: randomFruit
-    }).catch((err) => {
+    };
+    setMembers(prev => [...prev, newMember]);
+    addTripItem(currentTripId, 'members', newMember).catch((err) => {
       console.error('Failed to add member:', err);
       onError?.(formatTripErrorMessage(err));
     });
@@ -55,16 +87,64 @@ export const useMembersData = (
   const handleUpdateMember = (updated: Member): boolean => {
     if (!ensureEditable()) return false;
     const trimmed = updated.name.trim();
-    if (!trimmed) {
-      onError?.('請輸入成員姓名');
+    const validationError = validateMemberName(trimmed, members, updated.id);
+    if (validationError) {
+      onError?.(validationError);
       return false;
     }
-    if (hasDuplicateMemberName(trimmed, members, updated.id)) {
-      onError?.('成員名稱不可重複，請使用不同姓名');
-      return false;
-    }
+
+    const oldMember = members.find(m => m.id === updated.id);
     const normalized = { ...updated, name: trimmed };
-    updateTripField(currentTripId, 'members', members.map(m => m.id === normalized.id ? normalized : m)).catch((err) => {
+    const updatedMembers = members.map(m => m.id === normalized.id ? normalized : m);
+
+    const syncCtx = syncContextRef?.current;
+    const migration =
+      oldMember && oldMember.name !== trimmed && syncCtx
+        ? applyMemberRenameAcrossTrip({
+            memberId: normalized.id,
+            oldName: oldMember.name,
+            newName: trimmed,
+            scheduleItems: syncCtx.scheduleItems,
+            expenses: syncCtx.expenses,
+            bookingFlights: syncCtx.bookingFlights,
+            bookingAccommodations: syncCtx.bookingAccommodations,
+            bookingCarRentals: syncCtx.bookingCarRentals,
+            bookingTickets: syncCtx.bookingTickets,
+            planningLists: syncCtx.planningLists,
+            journals: syncCtx.journals,
+          })
+        : null;
+
+    setMembers(updatedMembers);
+
+    if (migration && syncCtx) {
+      if (migration.changedScheduleItems.length > 0) {
+        syncCtx.setScheduleItems(migration.updatedScheduleItems);
+      }
+      if (migration.expensesChanged) {
+        syncCtx.setExpenses(migration.updatedExpenses);
+      }
+      if (migration.changedBookingFlights.length > 0) {
+        syncCtx.setBookingFlights(migration.updatedBookingFlights);
+      }
+      if (migration.changedBookingAccommodations.length > 0) {
+        syncCtx.setBookingAccommodations(migration.updatedBookingAccommodations);
+      }
+      if (migration.changedBookingCarRentals.length > 0) {
+        syncCtx.setBookingCarRentals(migration.updatedBookingCarRentals);
+      }
+      if (migration.ticketsChanged) {
+        syncCtx.setBookingTickets(migration.updatedBookingTickets);
+      }
+      if (migration.planningChanged && migration.updatedPlanningLists) {
+        syncCtx.setPlanningLists(migration.updatedPlanningLists as PlanningListsState);
+      }
+      if (migration.changedJournals.length > 0) {
+        syncCtx.setJournals(migration.updatedJournals);
+      }
+    }
+
+    updateTripMemberAndReferences(currentTripId, updatedMembers, migration).catch((err) => {
       console.error('Failed to update member:', err);
       onError?.(formatTripErrorMessage(err));
     });

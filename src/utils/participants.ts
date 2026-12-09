@@ -153,17 +153,47 @@ export function resolveSingleMember(
   };
 }
 
+export const RESERVED_MEMBER_NAMES = ['全體', '公費'] as const;
+
 /**
- * 檢查成員名稱是否與現有成員重複（比對 trim() 後名稱）
+ * 標準化成員名稱比對鍵（去除前後空白、折疊連續空白並轉小寫）
+ */
+export function normalizeMemberNameKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+}
+
+/**
+ * 檢查成員名稱是否與現有成員重複（不分大小寫、比對 trim 與折疊空白後名稱）
  */
 export function hasDuplicateMemberName(
   name: string,
   members: Member[],
   excludeId?: string
 ): boolean {
-  const normalized = name.trim();
+  const normalized = normalizeMemberNameKey(name);
   if (!normalized) return false;
-  return members.some((m) => m.id !== excludeId && m.name.trim() === normalized);
+  return members.some((m) => m.id !== excludeId && normalizeMemberNameKey(m.name || '') === normalized);
+}
+
+/**
+ * 驗證成員名稱是否合法（非空白、不可為系統保留名稱、不可與其他成員重名）
+ */
+export function validateMemberName(
+  name: string,
+  members: Member[],
+  excludeId?: string
+): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    return '請輸入成員姓名';
+  }
+  if ((RESERVED_MEMBER_NAMES as readonly string[]).includes(trimmed)) {
+    return '「全體」與「公費」為系統保留名稱，請改用其他姓名';
+  }
+  if (hasDuplicateMemberName(trimmed, members, excludeId)) {
+    return '成員名稱不可重複，請使用不同姓名';
+  }
+  return null;
 }
 
 /**

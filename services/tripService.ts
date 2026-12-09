@@ -19,9 +19,10 @@ import {
   limit,
   serverTimestamp
 } from 'firebase/firestore';
-import { PocketItem, Journal, ScheduleItem, SavedTrip, TripDay, TripLimits } from '../types';
+import { Member, PocketItem, Journal, ScheduleItem, SavedTrip, TripDay, TripLimits } from '../types';
 import { compressBase64IfNeeded, calculateImageBudget, balanceImagesForDocument } from '../utils/imageService';
 import { buildDuplicateTripPayload, partitionWritesIntoBatches, SubcollectionWriteOp } from '../src/utils/duplicateTripHelpers';
+import { ApplyMemberRenameResult } from '../src/utils/memberRename';
 import { fetchAppConfig } from '../src/services/userService';
 import { computeDefaultTripLimits, formatTripErrorMessage } from '../src/utils/tripLimits';
 import { NOT_TRIP_MEMBER_MESSAGE, isPermissionOrNotFoundError } from '../src/utils/tripAccess';
@@ -1709,6 +1710,116 @@ export const updateTripField = async (tripId: string, field: string, value: any)
     } catch (error) {
       console.error(`Failed to update field ${field}:`, error);
       throw new Error(formatTripErrorMessage(error, "同步資料失敗"));
+    }
+  });
+};
+
+/**
+ * 成員更名時，原子性更新 members 陣列及所有關聯行程資料（主文件欄位與子集合項目）。
+ * 僅寫入實際受影響的項目，避免無謂的 Firestore 寫入消耗。
+ */
+export const updateTripMemberAndReferences = async (
+  tripId: string,
+  updatedMembers: Member[],
+  migration?: ApplyMemberRenameResult | null
+): Promise<void> => {
+  if (!tripId) return;
+  return queueWrite(async () => {
+    try {
+      const tripRef = doc(db, 'trips', tripId);
+      const rootPayload: Record<string, any> = {
+        members: cleanData(updatedMembers),
+      };
+
+      const subWrites: SubcollectionWriteOp[] = [];
+
+      if (migration) {
+        if (migration.expensesChanged) {
+          rootPayload.expenses = cleanData(migration.updatedExpenses);
+        }
+        if (migration.ticketsChanged) {
+          rootPayload.tickets = cleanData(migration.updatedBookingTickets);
+        }
+        if (migration.planningChanged && migration.updatedPlanningLists) {
+          rootPayload.planning = cleanData(migration.updatedPlanningLists);
+        }
+
+        for (const item of migration.changedScheduleItems) {
+          if (item && item.id) {
+            subWrites.push({
+              collectionName: 'scheduleItems',
+              docId: String(item.id),
+              data: cleanData(item),
+            });
+          }
+        }
+        for (const flight of migration.changedBookingFlights) {
+          if (flight && flight.id !== undefined) {
+            subWrites.push({
+              collectionName: 'flights',
+              docId: String(flight.id),
+              data: cleanData(flight),
+            });
+          }
+        }
+        for (const acc of migration.changedBookingAccommodations) {
+          if (acc && acc.id !== undefined) {
+            subWrites.push({
+              collectionName: 'accommodations',
+              docId: String(acc.id),
+              data: cleanData(acc),
+            });
+          }
+        }
+        for (const car of migration.changedBookingCarRentals) {
+          if (car && car.id !== undefined) {
+            subWrites.push({
+              collectionName: 'carRentals',
+              docId: String(car.id),
+              data: cleanData(car),
+            });
+          }
+        }
+        for (const journal of migration.changedJournals) {
+          if (journal && journal.id !== undefined) {
+            subWrites.push({
+              collectionName: 'journals',
+              docId: String(journal.id),
+              data: cleanData(journal),
+            });
+          }
+        }
+      }
+
+      const subBatches = partitionWritesIntoBatches(subWrites, 100, 2_000_000);
+
+      const firstBatch = writeBatch(db);
+      firstBatch.set(tripRef, rootPayload, { merge: true });
+      if (subBatches.length > 0) {
+        for (const op of subBatches[0]) {
+          firstBatch.set(
+            doc(db, 'trips', tripId, op.collectionName, op.docId),
+            op.data,
+            { merge: true }
+          );
+        }
+      }
+      await firstBatch.commit();
+
+      for (let i = 1; i < subBatches.length; i++) {
+        const extraBatch = writeBatch(db);
+        for (const op of subBatches[i]) {
+          extraBatch.set(
+            doc(db, 'trips', tripId, op.collectionName, op.docId),
+            op.data,
+            { merge: true }
+          );
+        }
+        await extraBatch.commit();
+      }
+    } catch (error) {
+      console.error('Failed to update member and references:', error);
+      throw new Error(formatTripErrorMessage(error, '更新成員與關聯資料失敗'));
     }
   });
 };

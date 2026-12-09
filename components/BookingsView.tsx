@@ -209,6 +209,10 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
               ? parsedArr
               : ((flight.arrTime && flight.arrTime !== '00:00') ? flight.arrTime : parsedArr);
 
+          const resolvedFlightParts = Array.isArray(flight.participants) && flight.participants.length > 0
+              ? resolveParticipantIds(flight.participants, members)
+              : null;
+
           setEditingFlight({
               ...flight,
               date: resolvedDepTime && normDate ? `${normDate.slice(0, 10)}T${resolvedDepTime}` : normDate,
@@ -217,6 +221,9 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
               returnArrivalDate: normReturnArrivalDate,
               depTime: resolvedDepTime || '',
               arrTime: resolvedArrTime || '',
+              participants: resolvedFlightParts
+                  ? [...resolvedFlightParts.participantIds, ...resolvedFlightParts.missingEntries]
+                  : members.map(m => m.id),
               images: flight.images || [],
               photoPlacement: flight.photoPlacement || 'middle',
               photoOffsetY: flight.photoOffsetY ?? 50
@@ -342,9 +349,15 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
       if(acc) {
           const stayNights = calculateStayNights(acc.checkInDate, acc.checkOutDate, acc.nights);
           const existingImages = (acc.images && acc.images.length > 0) ? acc.images : (acc.photos || []);
+          const resolvedAccParts = Array.isArray(acc.participants) && acc.participants.length > 0
+              ? resolveParticipantIds(acc.participants, members)
+              : null;
           setEditingAcc({
               ...acc,
               nights: stayNights,
+              participants: resolvedAccParts
+                  ? [...resolvedAccParts.participantIds, ...resolvedAccParts.missingEntries]
+                  : members.map(m => m.id),
               photos: undefined,
               images: existingImages,
               photoPlacement: acc.photoPlacement || 'middle',
@@ -467,8 +480,14 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
       setIsSaving(false);
       setSaveError(null);
       if (car) {
+          const resolvedCarParts = Array.isArray(car.participants) && car.participants.length > 0
+              ? resolveParticipantIds(car.participants, members)
+              : null;
           setEditingCar({
               ...car,
+              participants: resolvedCarParts
+                  ? [...resolvedCarParts.participantIds, ...resolvedCarParts.missingEntries]
+                  : members.map(m => m.id),
               images: car.images || [],
               photoPlacement: car.photoPlacement || 'middle',
               photoOffsetY: car.photoOffsetY ?? 50
@@ -786,7 +805,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                     <div className="flex items-center gap-2">
                                         <div className="flex -space-x-2">
                                             {acc.participants.slice(0, 3).map((pid, i) => {
-                                                const partMember = members.find(m => m.id === pid);
+                                                const partMember = members.find(m => m.id === pid || m.name.trim() === String(pid).trim());
                                                 return (
                                                   <div key={i} className="rounded-full bg-white border-2 border-white overflow-hidden flex items-center justify-center shadow-xs" title={partMember?.name || '成員'}>
                                                       <Avatar id={partMember?.avatar} seed={partMember?.name || pid} size={24} />
@@ -941,7 +960,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                 <div className="pt-4 border-t-2 border-dashed border-beige-dark flex justify-between items-center">
                                     <div className="flex -space-x-2">
                                         {car.participants?.slice(0, 3).map((pid, i) => {
-                                            const partMember = members.find(m => m.id === pid);
+                                            const partMember = members.find(m => m.id === pid || m.name.trim() === String(pid).trim());
                                             return (
                                               <div key={i} className="rounded-full bg-white border-2 border-white overflow-hidden flex items-center justify-center shadow-sm" title={partMember?.name || '成員'}>
                                                   <Avatar id={partMember?.avatar} seed={partMember?.name || pid} size={24} />

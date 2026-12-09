@@ -9,7 +9,7 @@ import { resolveStayDetails, resolveTransitDetails, formatTicketAmount } from '.
 import { AutoWrapInput } from './AutoWrapInput';
 import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 import { convertToTWD, formatMissingRateWarning, formatMissingRatesSummary } from '../utils/currency';
-import { resolveParticipantIds, hasDuplicateMemberName } from '../src/utils/participants';
+import { resolveParticipantIds, validateMemberName } from '../src/utils/participants';
 import { randomId } from '../utils/secureRandom';
 
 interface MembersViewProps {
@@ -334,13 +334,10 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const handleSaveMember = () => {
     if (isReadOnly) return;
     const trimmed = form.name.trim();
-    if (!trimmed) {
-      setMemberNameError('請輸入成員姓名');
-      return;
-    }
     const excludeId = pendingAction?.type === 'edit' ? (pendingAction.payload as Member).id : undefined;
-    if (hasDuplicateMemberName(trimmed, members, excludeId)) {
-      setMemberNameError('成員名稱不可重複，請使用不同姓名');
+    const validationError = validateMemberName(trimmed, members, excludeId);
+    if (validationError) {
+      setMemberNameError(validationError);
       return;
     }
     setMemberNameError('');
@@ -377,6 +374,12 @@ export const MembersView: React.FC<MembersViewProps> = ({
   };
 
   const selectedMemberData = selectedMemberId ? members.find(m => m.id === selectedMemberId) : null;
+  const modalExcludeMemberId = pendingAction?.type === 'edit' ? (pendingAction.payload as Member).id : undefined;
+  const liveFormNameError = form.name.trim()
+    ? validateMemberName(form.name, members, modalExcludeMemberId)
+    : null;
+  const displayedMemberNameError = memberNameError || liveFormNameError || '';
+  const isSaveMemberDisabled = Boolean(liveFormNameError);
   const financial = selectedMemberId
     ? calculateMemberCosts(selectedMemberId)
     : {
@@ -772,15 +775,20 @@ export const MembersView: React.FC<MembersViewProps> = ({
                                onChange={e => {
                                  setForm({...form, name: e.target.value});
                                  if (memberNameError) setMemberNameError('');
-                               }} 
+                               }}
+                               onKeyDown={e => {
+                                 if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                                   handleSaveMember();
+                                 }
+                               }}
                                type="text" 
-                               className={`w-full bg-white text-cocoa p-3.5 rounded-2xl outline-none border-2 font-black text-center text-lg placeholder-gray-300 shadow-xs ${memberNameError ? 'border-red-400 focus:border-red-500' : 'border-beige-dark focus:border-sage'}`}
+                               className={`w-full bg-white text-cocoa p-3.5 rounded-2xl outline-none border-2 font-black text-center text-lg placeholder-gray-300 shadow-xs ${displayedMemberNameError ? 'border-red-400 focus:border-red-500' : 'border-beige-dark focus:border-sage'}`}
                                placeholder="請輸入成員名稱"
                                autoFocus
                            />
-                           {memberNameError && (
+                           {displayedMemberNameError && (
                              <p className="text-xs font-bold text-red-500 text-center" role="alert">
-                               {memberNameError}
+                               {displayedMemberNameError}
                              </p>
                            )}
                         </div>
@@ -789,10 +797,15 @@ export const MembersView: React.FC<MembersViewProps> = ({
                     
                     <div className="w-full max-w-2xl mx-auto px-4 sm:px-6 pt-3 border-t-2 border-beige-dark mt-auto flex-shrink-0 bg-[#FAF8F2]">
                       <div className="flex gap-3 pr-1.5 pb-1.5">
-                        <button onClick={() => setShowMemberModal(false)} className="flex-1 py-3 rounded-2xl bg-white text-gray-400 font-black border-2 border-beige-dark hover:bg-gray-50 transition-all text-sm cursor-pointer">
+                        <button type="button" onClick={() => setShowMemberModal(false)} className="flex-1 py-3 rounded-2xl bg-white text-gray-400 font-black border-2 border-beige-dark hover:bg-gray-50 transition-all text-sm cursor-pointer">
                           取消
                         </button>
-                        <button onClick={handleSaveMember} className="flex-1 py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-2 text-sm cursor-pointer">
+                        <button
+                          type="button"
+                          disabled={isSaveMemberDisabled}
+                          onClick={handleSaveMember}
+                          className="flex-1 py-3 rounded-2xl bg-sage hover:bg-sage-dark text-white font-black shadow-hard-sage border-2 border-sage-dark active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-2 text-sm cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none disabled:active:translate-y-0"
+                        >
                           {pendingAction?.type === 'edit' ? (
                             <span>確認修改</span>
                           ) : (

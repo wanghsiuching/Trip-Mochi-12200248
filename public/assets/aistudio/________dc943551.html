@@ -1,0 +1,182 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>行程碼與邀請碼</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<style>
+/* Layout: mochi-toned help sheet. Hero metaphor (門牌 vs 鑰匙) -> side-by-side compare -> join flow -> owner tools -> Q&A */
+:root{
+  --bg:#FAF5EA; --surface:#FFFFFF; --ink:#3F2E24; --muted:#6B5C50; --line:#E6DCC8;
+  --green:#2D4A3A; --green-soft:#E3EEE6; --amber:#7A4E00; --amber-soft:#FFF0C7;
+  --leaf:#8EC8A5; --brown:#5B3A29; --box:#FFFDF6;
+  --font:'Noto Sans TC','PingFang TC','Microsoft JhengHei',system-ui,sans-serif;
+  --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#1D1815; --surface:#292220; --ink:#F4EBDD; --muted:#C2B3A2; --line:#40362E;
+  --green:#A6D8BA; --green-soft:#24362C; --amber:#F3CB7E; --amber-soft:#3A2C12;
+  --leaf:#8EC8A5; --brown:#E8D6C0; --box:#1F1A17; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#1D1815; --surface:#292220; --ink:#F4EBDD; --muted:#C2B3A2; --line:#40362E;
+  --green:#A6D8BA; --green-soft:#24362C; --amber:#F3CB7E; --amber-soft:#3A2C12;
+  --leaf:#8EC8A5; --brown:#E8D6C0; --box:#1F1A17; color-scheme:dark;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.7;
+  padding-block:0 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:960px;margin:0 auto}
+header{display:flex;align-items:center;gap:12px;padding-block:20px 8px}
+header svg{width:40px;height:40px;flex:none}
+header b{font-size:15px;color:var(--green);font-weight:700;letter-spacing:.04em}
+h1{font-size:clamp(28px,6vw,42px);line-height:1.25;margin:12px 0 10px;font-weight:900;text-wrap:balance;color:var(--green)}
+.lead{font-size:18px;color:var(--ink);max-width:40em;margin:0 0 8px}
+h2{font-size:22px;margin:0 0 4px;font-weight:900;color:var(--green);text-wrap:balance}
+.sub{color:var(--muted);margin:0 0 18px;font-size:15px}
+section{margin-top:44px}
+
+/* compare cards */
+.cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;margin-top:22px}
+.card{background:var(--surface);border:2px solid var(--line);border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.card.six{border-color:var(--amber)} .card.eight{border-color:var(--green)}
+.tag{display:inline-flex;align-self:flex-start;align-items:center;gap:8px;height:30px;padding:0 14px;border-radius:999px;font-weight:700;font-size:14px}
+.six .tag{background:var(--amber-soft);color:var(--amber)} .eight .tag{background:var(--green-soft);color:var(--green)}
+.card h3{margin:0;font-size:24px;font-weight:900;line-height:1.3}
+.metaphor{display:flex;gap:14px;align-items:center}
+.metaphor svg{width:84px;height:84px;flex:none}
+.metaphor p{margin:0;font-size:17px;font-weight:500}
+.code{display:flex;gap:6px;flex-wrap:wrap}
+.code span{width:38px;height:46px;border-radius:12px;border:2px solid var(--line);background:var(--box);display:flex;align-items:center;justify-content:center;font:700 22px var(--mono);color:var(--ink)}
+.six .code span{border-color:var(--amber)} .eight .code span{border-color:var(--green)}
+.eg{font-size:13px;color:var(--muted);margin:-6px 0 0}
+dl{margin:0;display:grid;gap:10px}
+dl div{display:grid;grid-template-columns:5.5em 1fr;gap:10px;padding-top:10px;border-top:1px dashed var(--line)}
+dt{font-weight:700;color:var(--muted);font-size:14px;padding-top:1px}
+dd{margin:0;min-width:0}
+
+.rule{margin-top:18px;background:var(--amber-soft);color:var(--amber);border-radius:18px;padding:14px 18px;font-weight:700;font-size:17px}
+
+/* steps */
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px;counter-reset:s}
+.steps li{background:var(--surface);border:2px solid var(--line);border-radius:20px;padding:16px 16px 18px;counter-increment:s;min-width:0}
+.steps li::before{content:counter(s);display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:var(--green);color:var(--bg);font-weight:900;margin-bottom:8px}
+.steps b{display:block;font-size:17px;margin-bottom:2px}
+.steps span{color:var(--muted);font-size:14.5px}
+.after{margin-top:14px;display:flex;gap:10px;align-items:flex-start;background:var(--green-soft);color:var(--green);border-radius:18px;padding:14px 18px;font-weight:500}
+
+/* owner tools */
+.tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px}
+.tool{background:var(--surface);border:2px solid var(--line);border-radius:20px;padding:16px 18px;min-width:0}
+.tool b{display:block;font-size:17px;margin-bottom:2px}
+.tool p{margin:0;color:var(--muted);font-size:14.5px}
+.path{display:inline-block;margin-top:6px;font-size:13px;background:var(--green-soft);color:var(--green);border-radius:8px;padding:2px 10px;font-weight:700}
+
+/* Q&A */
+.qa{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px}
+.qa div{background:var(--surface);border:2px solid var(--line);border-radius:20px;padding:16px 18px;min-width:0}
+.qa b{display:block;margin-bottom:4px;font-size:16.5px}
+.qa p{margin:0;color:var(--muted);font-size:15px}
+.qa strong{color:var(--ink)}
+
+.limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.limits div{border-left:5px solid var(--leaf);background:var(--surface);border-radius:6px 16px 16px 6px;padding:10px 16px;font-size:15px}
+.limits b{display:block;font-size:16px}
+footer{margin-top:44px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:14px}
+@media (max-width:420px){.code span{width:34px;height:42px;font-size:20px} dl div{grid-template-columns:1fr;gap:2px}}
+</style>
+
+<div class="wrap">
+<header>
+  <svg viewBox="0 0 96 96" aria-hidden="true"><path d="M12 62 C12 36 28 22 48 22 C68 22 84 36 84 62 C84 76 70 84 48 84 C26 84 12 76 12 62 Z" fill="#fff" stroke="#5B3A29" stroke-width="4" stroke-linejoin="round"/><path d="M40 24 C38 12 48 6 58 10 C58 18 52 24 40 24 Z" fill="#8EC8A5" stroke="#5B3A29" stroke-width="4" stroke-linejoin="round"/><circle cx="36" cy="58" r="4" fill="#3A2A22"/><circle cx="60" cy="58" r="4" fill="#3A2A22"/><circle cx="28" cy="65" r="4" fill="#FFB8B8" opacity=".8"/><circle cx="68" cy="65" r="4" fill="#FFB8B8" opacity=".8"/></svg>
+  <b>Trip Mochi 使用說明</b>
+</header>
+
+<h1>6 碼是門牌，8 碼是鑰匙</h1>
+<p class="lead">6 碼用來認出是哪一趟行程，已經加入的人才用得到。8 碼用來讓新朋友加入，只有行程擁有者能發。</p>
+
+<div class="cmp">
+  <article class="card six">
+    <span class="tag">6 碼｜行程碼</span>
+    <h3>行程的門牌</h3>
+    <div class="metaphor">
+      <svg viewBox="0 0 96 96" aria-hidden="true"><rect x="10" y="22" width="76" height="52" rx="14" fill="#FFF0C7" stroke="#5B3A29" stroke-width="4"/><circle cx="22" cy="48" r="4" fill="#5B3A29"/><circle cx="74" cy="48" r="4" fill="#5B3A29"/><path d="M34 40 H62 M34 54 H54" stroke="#5B3A29" stroke-width="5" stroke-linecap="round"/><path d="M40 22 C38 10 48 4 58 8 C58 16 52 22 40 22 Z" fill="#8EC8A5" stroke="#5B3A29" stroke-width="4" stroke-linejoin="round"/></svg>
+      <p>告訴大家「這是哪一趟行程」。知道門牌，不代表進得了門。</p>
+    </div>
+    <div class="code" aria-label="6 碼範例"><span>K</span><span>7</span><span>M</span><span>2</span><span>Q</span><span>X</span></div>
+    <p class="eg">範例，不是真的行程碼</p>
+    <dl>
+      <div><dt>誰用</dt><dd>已經加入這趟行程的旅伴</dd></div>
+      <div><dt>用來做</dt><dd>換手機、重新登入後，快速開啟行程</dd></div>
+      <div><dt>哪裡拿</dt><dd>建立行程時自動產生，在「行程設定」可以看到</dd></div>
+      <div><dt>沒加入的人</dt><dd>只有 6 碼也打不開行程，看不到任何內容</dd></div>
+    </dl>
+  </article>
+
+  <article class="card eight">
+    <span class="tag">8 碼｜邀請碼</span>
+    <h3>進門的鑰匙</h3>
+    <div class="metaphor">
+      <svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="30" cy="46" r="20" fill="#E3EEE6" stroke="#5B3A29" stroke-width="4"/><circle cx="30" cy="46" r="7" fill="#FFFDF6" stroke="#5B3A29" stroke-width="4"/><path d="M48 46 H86 M72 46 V60 M82 46 V56" stroke="#5B3A29" stroke-width="5" stroke-linecap="round"/><path d="M26 28 C24 18 32 12 40 15 C40 22 35 28 26 28 Z" fill="#8EC8A5" stroke="#5B3A29" stroke-width="3.5" stroke-linejoin="round"/></svg>
+      <p>新朋友拿著它，才能加入行程成為旅伴。可以停用，也可以重新產生。</p>
+    </div>
+    <div class="code" aria-label="8 碼範例"><span>R</span><span>4</span><span>T</span><span>X</span><span>9</span><span>H</span><span>P</span><span>D</span></div>
+    <p class="eg">範例，不是真的邀請碼</p>
+    <dl>
+      <div><dt>誰用</dt><dd>還沒加入、想加入的新朋友（要先註冊並通過核准）</dd></div>
+      <div><dt>用來做</dt><dd>加入行程，之後行程會出現在「我的行程」</dd></div>
+      <div><dt>誰發</dt><dd>只有這趟行程的擁有者，在「管理 8 碼邀請碼與共用成員」產生</dd></div>
+      <div><dt>有限制</dt><dd>有使用次數上限，停用後就不能再用</dd></div>
+    </dl>
+  </article>
+</div>
+<div class="rule">一句話：新朋友靠 8 碼加入，加入之後靠 6 碼或「我的行程」回來。</div>
+
+<section>
+  <h2>新朋友怎麼加入</h2>
+  <p class="sub">四個步驟，第一次做完，之後都不用再輸入。</p>
+  <ol class="steps">
+    <li><b>註冊並登入</b><span>用 Google 或 Email 建立帳號。</span></li>
+    <li><b>等待核准</b><span>新帳號需要管理員核准後才能使用 App。</span></li>
+    <li><b>向旅伴要 8 碼</b><span>請行程擁有者打開 App，產生邀請碼傳給你。</span></li>
+    <li><b>在首頁輸入</b><span>把 8 碼貼進首頁的輸入欄，按確認就加入了。</span></li>
+  </ol>
+  <div class="after">加入成功後，行程會出現在「我的行程」。以後直接點開就好，也可以輸入 6 碼開啟。</div>
+</section>
+
+<section>
+  <h2>行程擁有者可以做的事</h2>
+  <p class="sub">只有擁有者能發碼和管理成員，其他旅伴只能查看。</p>
+  <div class="tools">
+    <div class="tool"><b>產生並複製 8 碼</b><p>一個按鈕產生，複製後傳給要加入的朋友。</p><span class="path">行程設定 → 管理 8 碼邀請碼與共用成員</span></div>
+    <div class="tool"><b>停用邀請碼</b><p>朋友不來了，或想暫停加入，按「停用此邀請碼」。已加入的人不受影響。</p></div>
+    <div class="tool"><b>重新產生</b><p>覺得碼被傳出去了，停用舊的、再產生一組新的。</p></div>
+    <div class="tool"><b>移除旅伴</b><p>朋友離隊時移除。App 會請你同時停用舊邀請碼，不然對方可以用舊碼再加入。</p></div>
+    <div class="tool"><b>查看過往紀錄</b><p>可以展開已停用的邀請碼，確認發過哪些。</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>常見問題</h2>
+  <p class="sub">遇到狀況先看這裡。</p>
+  <div class="qa">
+    <div><b>我已經是旅伴，換手機了怎麼辦？</b><p>登入同一個帳號，行程就在「我的行程」。也可以輸入 <strong>6 碼</strong>開啟。不需要 8 碼。</p></div>
+    <div><b>朋友只問我 6 碼，可以給嗎？</b><p>給了他也<strong>進不去行程</strong>，看不到內容。要加入的話，請他向擁有者要 <strong>8 碼</strong>。</p></div>
+    <div><b>8 碼被傳到別的群組了？</b><p>擁有者停用或重新產生邀請碼，再到成員名單移除不認識的人。</p></div>
+    <div><b>8 碼輸入後說已額滿或已停用？</b><p>這組碼用完了，或已被擁有者停用。請向擁有者要新的一組。</p></div>
+    <div><b>輸入後說人數已達上限？</b><p>這趟行程的人數上限由管理員設定。請擁有者聯絡管理員調整。</p></div>
+    <div><b>行程到期以後呢？</b><p>行程變成唯讀，仍可查看與匯出，但不能再新增或編輯，也不能產生新邀請碼。</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>使用上限一覽</h2>
+  <p class="sub">這些數字由管理員為每趟行程設定，不同行程可能不同。</p>
+  <div class="limits">
+    <div><b>行程人數</b>超過上限時，新朋友無法加入</div>
+    <div><b>邀請碼次數</b>每組 8 碼有可使用的次數</div>
+    <div><b>行程天數</b>可新增的天數有上限</div>
+    <div><b>有效期限</b>到期後只能查看與匯出</div>
+  </div>
+</section>
+
+<footer>範例中的 6 碼與 8 碼只是示意。請不要把真正的邀請碼貼在公開的地方。</footer>
+</div>
+
+</body></html>

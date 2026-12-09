@@ -13,9 +13,9 @@ import {
   PocketItem, TravelDocument, TripMeta
 } from './types';
 import { BottomNav } from './components/CommonUI';
-import { 
+import {
   AddScheduleModal, CreateTripModal, DeleteConfirmModal, SearchErrorModal, DeleteItemConfirmModal, TripSettingsModal, PotentialExpensesModal, EditDayDetailsModal, DeleteDayConfirmModal, BackupConfirmModal, ScheduleDetailModal, SwapDaysConfirmModal,
-  ShareTripModal, MoveItemConfirmModal, CopyItemConfirmModal, DayTipModal, TripTipsCenterModal, DeleteTipConfirmModal
+  ShareTripModal, MoveItemConfirmModal, CopyItemConfirmModal, DayTipModal, TripTipsCenterModal, DeleteTipConfirmModal, TripGuideModal, MochiGuideIcon
 } from './components/modals';
 import { Lightbox } from './components/Lightbox';
 import { TripCoverPhotoBanner } from './components/TripCoverPhotoBanner';
@@ -63,6 +63,7 @@ import {
   usePlanningData, 
   usePocketItemsData, 
   useMembersData, 
+  type MemberRenameSyncContext,
   useModalState,
   usePWAUpdate
 } from './hooks';
@@ -88,6 +89,7 @@ const LazyAdminConsoleModal = React.lazy(() => import('./src/components/admin/Ad
 function AuthenticatedApp() {
   const { firebaseUser, userProfile, signOutUser, incrementLocalTripsCreated, recheckUserStatus, isRechecking } = useAuth();
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
   const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState(false);
   const [isAccessModalOpen, setIsAccessModalOpen] = useState(false);
   const [isRefreshingLanding, setIsRefreshingLanding] = useState(false);
@@ -168,6 +170,8 @@ function AuthenticatedApp() {
     handleSwapLogic: handleSwapTripDaysLogic
   } = useTripData(currentTripId, currentTripMeta?.limits, showLimitNotice, pocketItems, setPocketItems);
 
+  const memberRenameSyncRef = useRef<MemberRenameSyncContext | null>(null);
+
   const {
     members,
     setMembers,
@@ -175,7 +179,7 @@ function AuthenticatedApp() {
     handleUpdateMember,
     handleDeleteMember,
     getMemberNames
-  } = useMembersData(currentTripId, showLimitNotice, currentTripMeta?.limits);
+  } = useMembersData(currentTripId, showLimitNotice, currentTripMeta?.limits, memberRenameSyncRef);
 
   const {
     bookingFlights,
@@ -231,6 +235,25 @@ function AuthenticatedApp() {
     handleUpdateDocument,
     handleDeleteDocument
   } = usePlanningData(currentTripId, members, showLimitNotice, currentTripMeta?.limits);
+
+  memberRenameSyncRef.current = {
+    scheduleItems,
+    setScheduleItems,
+    expenses,
+    setExpenses,
+    bookingFlights,
+    setBookingFlights,
+    bookingAccommodations,
+    setBookingAccommodations,
+    bookingCarRentals,
+    setBookingCarRentals,
+    bookingTickets,
+    setBookingTickets,
+    planningLists,
+    setPlanningLists,
+    journals,
+    setJournals,
+  };
 
   const {
     isAddModalOpen,
@@ -1386,10 +1409,18 @@ function AuthenticatedApp() {
            <input type="text" placeholder="輸入 8 碼邀請碼或 6 碼行程碼..." className="flex-1 bg-white px-4 py-3 rounded-[1.5rem] text-cocoa font-bold outline-none border-2 border-beige-dark shadow-hard-sm uppercase" onKeyDown={(e) => e.key === 'Enter' && handleJoinTrip(e.currentTarget.value)} />
            <button className="bg-cocoa text-white px-5 rounded-[1.5rem] shadow-hard-sm border-2 border-[#333] flex items-center justify-center" onClick={(e) => handleJoinTrip((e.currentTarget.previousElementSibling as HTMLInputElement).value)}><ArrowRight size={24} strokeWidth={3} /></button>
         </div>
-        <div className="flex items-center justify-between px-1">
-          <span className="text-[11px] font-bold text-[#7A6B60]">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <span className="text-[11px] font-bold text-[#7A6B60] tabular-nums whitespace-nowrap">
             可用行程額度：{userProfile?.tripsCreated ?? 0} / {userProfile?.tripQuota ?? 0}
           </span>
+          <button
+            type="button"
+            onClick={() => setIsGuideModalOpen(true)}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-2xl bg-white border-2 border-[#E6DCC8] shadow-sm text-xs font-bold tracking-[0.04em] text-[#2D4A3A] hover:bg-[#FAF5EA] hover:border-[#8EC8A5] active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#2D4A3A] focus-visible:outline-offset-2"
+          >
+            <MochiGuideIcon size={22} />
+            <span>Trip Mochi 使用說明</span>
+          </button>
         </div>
       </div>
       <div className="w-full flex-1 overflow-y-auto pb-10 no-scrollbar relative z-10">
@@ -1431,6 +1462,10 @@ function AuthenticatedApp() {
         isOpen={isAccountModalOpen}
         onClose={() => setIsAccountModalOpen(false)}
         onOpenAdminConsole={isSuperAdmin ? () => setIsAdminConsoleOpen(true) : undefined}
+      />
+      <TripGuideModal
+        isOpen={isGuideModalOpen}
+        onClose={() => setIsGuideModalOpen(false)}
       />
 
       {isSuperAdmin && isAdminConsoleOpen && (
