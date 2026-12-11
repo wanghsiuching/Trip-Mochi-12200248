@@ -1,0 +1,361 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Trip Mochi 免費版說明</title>
+<meta name="claude:search" content="Trip Mochi 旅行規劃 App 的免費版使用說明頁。說明目前在測試開發階段，免費版可建立 1 趟行程、每趟 7 天、4 人、效期 60 天，並用生活化的方式解釋為什麼要有上限、到期後會怎樣。麻糬風格的手冊頁，也可以說是方案介紹或使用須知。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<style>
+/* Layout: same mochi help-sheet family as the 6碼/8碼 page. Hero (mochi in a hard hat = testing) -> four limit tiles -> why limits exist -> how 60 days works -> who uses the quota -> Q&A */
+:root{
+  --bg:#FAF5EA; --surface:#FFFFFF; --ink:#3F2E24; --muted:#6B5C50; --line:#E6DCC8;
+  --green:#2D4A3A; --green-soft:#E3EEE6; --amber:#7A4E00; --amber-soft:#FFF0C7;
+  --leaf:#8EC8A5; --brown:#5B3A29; --box:#FFFDF6;
+  --font:'Noto Sans TC','PingFang TC','Microsoft JhengHei',system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#1D1815; --surface:#292220; --ink:#F4EBDD; --muted:#C2B3A2; --line:#40362E;
+  --green:#A6D8BA; --green-soft:#24362C; --amber:#F3CB7E; --amber-soft:#3A2C12;
+  --leaf:#8EC8A5; --brown:#E8D6C0; --box:#1F1A17; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#1D1815; --surface:#292220; --ink:#F4EBDD; --muted:#C2B3A2; --line:#40362E;
+  --green:#A6D8BA; --green-soft:#24362C; --amber:#F3CB7E; --amber-soft:#3A2C12;
+  --leaf:#8EC8A5; --brown:#E8D6C0; --box:#1F1A17; color-scheme:dark;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.7;
+  padding-block:0 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:960px;margin:0 auto}
+header{display:flex;align-items:center;gap:12px;padding-block:20px 8px}
+header svg{width:40px;height:40px;flex:none}
+header b{font-size:15px;color:var(--green);font-weight:700;letter-spacing:.04em}
+.beta{margin-left:auto;font-size:13px;font-weight:700;background:var(--amber-soft);color:var(--amber);border-radius:999px;padding:2px 12px}
+h1{font-size:clamp(28px,6vw,42px);line-height:1.25;margin:12px 0 10px;font-weight:900;text-wrap:balance;color:var(--green)}
+.lead{font-size:18px;max-width:34em;margin:0}
+h2{font-size:22px;margin:0 0 4px;font-weight:900;color:var(--green);text-wrap:balance}
+.sub{color:var(--muted);margin:0 0 18px;font-size:15px}
+section{margin-top:44px}
+
+.hero{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+.hero .txt{flex:1 1 320px;min-width:0}
+.mascot{flex:0 1 190px;min-width:0;position:relative;padding-top:50px}
+.mascot svg{display:block;width:100%;max-width:190px;height:auto;margin:0 auto}
+.bubble{position:absolute;top:0;left:50%;transform:translateX(-30%);background:var(--surface);border:2px solid var(--brown);border-radius:16px;padding:4px 12px;font-weight:700;font-size:14px;white-space:nowrap;color:var(--ink)}
+.bubble::after{content:"";position:absolute;left:28px;bottom:-9px;width:14px;height:14px;background:var(--surface);border-right:2px solid var(--brown);border-bottom:2px solid var(--brown);transform:rotate(45deg)}
+
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:14px}
+.tile{background:var(--surface);border:2px solid var(--green);border-radius:24px;padding:18px 18px 16px;min-width:0}
+.num{display:flex;align-items:baseline;gap:6px;font-weight:900;color:var(--green);line-height:1}
+.num b{font-size:56px;font-variant-numeric:tabular-nums}
+.num span{font-size:22px}
+.tile p{margin:8px 0 0;font-weight:700;font-size:16px}
+.tile small{display:block;color:var(--muted);font-size:13.5px;margin-top:2px;line-height:1.5}
+.rule{margin-top:18px;background:var(--green-soft);color:var(--green);border-radius:18px;padding:14px 18px;font-weight:700;font-size:17px}
+
+.why{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px}
+.card{background:var(--surface);border:2px solid var(--line);border-radius:22px;padding:18px;min-width:0}
+.card svg{width:64px;height:64px;display:block;margin-bottom:6px}
+.card b{display:block;font-size:18px;margin-bottom:2px}
+.card p{margin:0;color:var(--muted);font-size:15px}
+.note{margin-top:14px;display:flex;gap:10px;background:var(--amber-soft);color:var(--amber);border-radius:18px;padding:14px 18px;font-weight:500}
+
+.strip{display:grid;grid-template-columns:2fr 1fr;gap:6px;margin:6px 0 10px}
+.strip div{border-radius:16px;padding:12px 14px;min-width:0}
+.strip .on{background:var(--green-soft);color:var(--green)}
+.strip .off{background:var(--amber-soft);color:var(--amber)}
+.strip b{display:block;font-size:17px}
+.strip span{font-size:14px}
+.cap{font-size:13px;color:var(--muted);margin:0 0 14px}
+.list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.list li{background:var(--surface);border:2px solid var(--line);border-radius:16px;padding:10px 16px;min-width:0}
+.list b{color:var(--green)}
+.tip{margin-top:14px;display:flex;gap:10px;background:var(--green-soft);color:var(--green);border-radius:18px;padding:14px 18px;font-weight:700}
+
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.two .card{border-color:var(--green)}
+
+.qa{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px}
+.qa div{background:var(--surface);border:2px solid var(--line);border-radius:20px;padding:16px 18px;min-width:0}
+.qa b{display:block;margin-bottom:4px;font-size:16.5px}
+.qa p{margin:0;color:var(--muted);font-size:15px}
+.qa strong{color:var(--ink)}
+.ticket{display:flex;background:var(--surface);border:2px solid var(--amber);border-radius:24px;overflow:hidden}
+.stub{flex:0 0 180px;background:var(--amber-soft);color:var(--amber);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:18px 12px;border-right:3px dashed var(--amber);position:relative;text-align:center}
+.stub::before,.stub::after{content:"";position:absolute;right:-13px;width:24px;height:24px;border-radius:50%;background:var(--bg);border:2px solid var(--amber)}
+.stub::before{top:-13px}
+.stub::after{bottom:-13px}
+.stub small{font-size:14px;font-weight:700}
+.stub .price{font-weight:900;font-size:46px;line-height:1.1;font-variant-numeric:tabular-nums}
+.stub .price span{font-size:18px;margin-right:4px}
+.tbody{flex:1;min-width:0;padding:18px 20px}
+.tbody b{display:block;font-size:20px;color:var(--green);margin-bottom:4px}
+.tbody p{margin:0;color:var(--muted);font-size:15px}
+.up{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin-top:14px}
+.up div{background:var(--surface);border:2px solid var(--line);border-radius:18px;padding:12px 16px;min-width:0}
+.up small{display:block;color:var(--muted);font-size:13.5px}
+.up b{font-size:22px;font-weight:900;color:var(--green);font-variant-numeric:tabular-nums}
+.up .from{color:var(--muted);font-weight:500;font-size:16px}
+.split{margin-top:14px;display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:var(--green-soft);color:var(--green);border-radius:20px;padding:16px 18px}
+.crowd{display:grid;grid-template-columns:repeat(6,22px);gap:8px 6px;flex:none}
+.crowd i{display:block;width:22px;height:20px;border-radius:50% 50% 46% 46%;background:#fff;border:2px solid var(--brown);position:relative}
+.crowd i::before{content:"";position:absolute;top:-6px;left:6px;width:7px;height:6px;background:var(--leaf);border-radius:80% 0}
+.split .t{flex:1 1 260px;min-width:0}
+.split b{display:block;font-size:21px;font-weight:900;line-height:1.4}
+.split .money{font-size:36px;font-variant-numeric:tabular-nums}
+.split p{margin:2px 0 0;font-size:15px}
+.ask{margin-top:14px;display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:var(--amber-soft);color:var(--amber);border-radius:22px;padding:16px 18px}
+.ask svg{flex:0 1 110px;width:110px;max-width:100%;height:auto}
+.ask .t{flex:1 1 260px;min-width:0}
+.ask b{display:block;font-size:21px;font-weight:900;line-height:1.4}
+.ask p{margin:4px 0 0;font-size:15.5px}
+.ask .small{font-size:13.5px;font-weight:700;opacity:.9}
+.early{font-style:normal;font-size:13px;font-weight:900;background:var(--amber);color:var(--amber-soft);border-radius:999px;padding:2px 12px;margin-bottom:4px}
+.sync{margin-top:14px;display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:var(--surface);border:2px solid var(--green);border-radius:20px;padding:16px 18px}
+.sync svg{flex:0 1 200px;width:200px;max-width:100%;height:auto}
+.sync .t{flex:1 1 260px;min-width:0}
+.sync b{display:block;font-size:20px;font-weight:900;color:var(--green);line-height:1.4}
+.sync p{margin:4px 0 0;color:var(--muted);font-size:15px}
+.how{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;counter-reset:s}
+.how li{background:var(--surface);border:2px solid var(--line);border-radius:18px;padding:14px 16px;counter-increment:s;min-width:0}
+.how li::before{content:counter(s);display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--green);color:var(--bg);font-weight:900;margin-bottom:6px}
+.how b{display:block;font-size:16.5px}
+.how span{color:var(--muted);font-size:14.5px}
+@media (max-width:560px){.ticket{flex-direction:column}.stub{flex:none;border-right:0;border-bottom:3px dashed var(--amber)}.stub::before{top:auto;bottom:-13px;right:auto;left:-13px}.stub::after{bottom:-13px;right:-13px}}
+.eyebrow{display:inline-block;margin:0 0 6px;padding:2px 12px;border-radius:999px;background:var(--green-soft);color:var(--green);font-weight:700;font-size:14px}
+.maker{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.maker svg{flex:0 1 170px;width:170px;max-width:100%;height:auto}
+.mk-txt{flex:1 1 300px;min-width:0}
+.mk-txt p{margin:0 0 8px}
+.mk-txt .big{font-size:20px;font-weight:900;color:var(--green);line-height:1.5;text-wrap:balance}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chips span{background:var(--amber-soft);color:var(--amber);border-radius:999px;padding:4px 14px;font-weight:700;font-size:14px}
+.mail-card{margin-top:18px;background:var(--surface);border:2px solid var(--green);border-radius:22px;padding:18px;min-width:0}
+.mail-card b{display:block;font-size:19px;margin-bottom:4px}
+.mail-card p{margin:0 0 8px;color:var(--muted);font-size:15px}
+.mail-card ul{margin:0 0 12px;padding-left:1.2em;font-size:15px}
+.addr{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.addr code{font:700 17px ui-monospace,Menlo,Consolas,monospace;background:var(--box);border:2px dashed var(--line);border-radius:12px;padding:6px 14px;user-select:all;overflow-wrap:anywhere;color:var(--ink)}
+.addr button{font:700 14px var(--font);background:var(--green);color:var(--bg);border:0;border-radius:999px;padding:8px 16px;cursor:pointer}
+.addr button:focus-visible{outline:3px solid var(--leaf);outline-offset:2px}
+.addr .ok{color:var(--green);font-weight:700;font-size:14px}
+footer{margin-top:44px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:14px}
+@media (max-width:480px){.strip{grid-template-columns:1fr}.num b{font-size:48px}}
+</style>
+
+<div class="wrap">
+<header>
+  <svg viewBox="0 0 96 96" aria-hidden="true"><path d="M12 62 C12 36 28 22 48 22 C68 22 84 36 84 62 C84 76 70 84 48 84 C26 84 12 76 12 62 Z" fill="#fff" stroke="#5B3A29" stroke-width="4" stroke-linejoin="round"/><path d="M40 24 C38 12 48 6 58 10 C58 18 52 24 40 24 Z" fill="#8EC8A5" stroke="#5B3A29" stroke-width="4" stroke-linejoin="round"/><circle cx="36" cy="58" r="4" fill="#3A2A22"/><circle cx="60" cy="58" r="4" fill="#3A2A22"/><circle cx="28" cy="65" r="4" fill="#FFB8B8" opacity=".8"/><circle cx="68" cy="65" r="4" fill="#FFB8B8" opacity=".8"/></svg>
+  <b>Trip Mochi 使用說明</b>
+  <span class="beta">測試中</span>
+</header>
+
+<div class="hero">
+  <div class="txt">
+    <p class="eyebrow">旅遊行程規劃器，專門給全 J 人</p>
+    <h1>目前免費使用，一起把它變好用</h1>
+    <p class="lead">Trip Mochi 還在測試與開發。App 要放在雲端伺服器上才跑得動，伺服器會產生費用，所以免費版先設了幾個上限，讓更多人都能試用。</p>
+  </div>
+  <div class="mascot">
+    <span class="bubble">施工中，請多包涵</span>
+    <svg viewBox="0 0 120 112" aria-hidden="true">
+      <path d="M14 78 C14 48 32 32 60 32 C88 32 106 48 106 78 C106 96 88 106 60 106 C32 106 14 96 14 78 Z" fill="#fff" stroke="#5B3A29" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M30 40 C30 22 44 14 60 14 C76 14 90 22 90 40 Z" fill="#F7C948" stroke="#5B3A29" stroke-width="4" stroke-linejoin="round"/>
+      <rect x="24" y="38" width="72" height="9" rx="4.5" fill="#F7C948" stroke="#5B3A29" stroke-width="4"/>
+      <path d="M60 14 V38" stroke="#5B3A29" stroke-width="4"/>
+      <circle cx="44" cy="74" r="4.5" fill="#3A2A22"/><circle cx="76" cy="74" r="4.5" fill="#3A2A22"/>
+      <circle cx="34" cy="83" r="5" fill="#FFB8B8" opacity=".85"/><circle cx="86" cy="83" r="5" fill="#FFB8B8" opacity=".85"/>
+      <path d="M54 84 Q60 90 66 84" fill="none" stroke="#3A2A22" stroke-width="3.5" stroke-linecap="round"/>
+    </svg>
+  </div>
+</div>
+
+<section>
+  <h2>免費版有這些</h2>
+  <p class="sub">每位使用者都一樣。</p>
+  <div class="tiles">
+    <div class="tile"><div class="num"><b>1</b><span>趟</span></div><p>可建立的行程</p><small>擁有者名下的行程數量</small></div>
+    <div class="tile"><div class="num"><b>7</b><span>天</span></div><p>每趟的天數上限</p><small>一趟行程最多排 7 天</small></div>
+    <div class="tile"><div class="num"><b>4</b><span>人</span></div><p>每趟的旅伴人數</p><small>含擁有者在內</small></div>
+    <div class="tile"><div class="num"><b>60</b><span>天</span></div><p>行程的有效期限</p><small>從建立行程那天開始算</small></div>
+  </div>
+  <div class="rule">7 天內、4 個人以內的小旅行，可以完整免費用完。</div>
+</section>
+
+<section>
+  <h2>為什麼要有上限</h2>
+  <p class="sub">不是想設限，是每個動作背後都有成本。</p>
+  <div class="why">
+    <div class="card">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M16 46 C8 46 6 36 14 34 C14 22 30 18 36 28 C46 24 54 34 48 42 C54 44 52 46 48 46 Z" fill="#E3EEE6" stroke="#5B3A29" stroke-width="3.5" stroke-linejoin="round"/><rect x="26" y="34" width="14" height="10" rx="2" fill="#FFF0C7" stroke="#5B3A29" stroke-width="3"/><circle cx="33" cy="39" r="2.4" fill="#5B3A29"/></svg>
+      <b>照片要存起來</b>
+      <p>每張照片都存在雲端，而且是最占空間的部分。行程和照片越多，儲存量就越大。</p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="8" width="28" height="48" rx="7" fill="#FFF0C7" stroke="#5B3A29" stroke-width="3.5"/><path d="M32 20 V38 M24 31 L32 39 L40 31" fill="none" stroke="#5B3A29" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M26 47 H38" stroke="#5B3A29" stroke-width="3.5" stroke-linecap="round"/></svg>
+      <b>每次打開都要下載</b>
+      <p>打開行程時，資料和照片會從雲端傳到你的手機。開的人越多、次數越多，傳的資料就越多。</p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="20" cy="34" r="9" fill="#E3EEE6" stroke="#5B3A29" stroke-width="3.5"/><circle cx="46" cy="34" r="9" fill="#FFF0C7" stroke="#5B3A29" stroke-width="3.5"/><path d="M29 30 H37 M29 38 H37" stroke="#5B3A29" stroke-width="3.5" stroke-linecap="round"/><path d="M34 30 L37 30 L35 27 M30 38 L27 38 L29 41" fill="none" stroke="#5B3A29" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <b>多人同步要保持連線</b>
+      <p>朋友改了行程，你的畫面會跟著更新。這個即時同步是 Trip Mochi 的特色，也是持續運作的成本。</p>
+    </div>
+  </div>
+  <div class="note">雲端服務有免費額度，用完就要付費。測試期間先把上限設小，讓免費額度撐得久一點，也讓更多朋友排得到位置。</div>
+</section>
+
+<section>
+  <h2>60 天是怎麼算的</h2>
+  <p class="sub">從你建立行程那天開始倒數。</p>
+  <div class="strip" aria-label="有效期示意圖">
+    <div class="on"><b>第 1～60 天</b><span>可以編輯、邀請旅伴、記帳</span></div>
+    <div class="off"><b>第 61 天起</b><span>唯讀，可查看與匯出</span></div>
+  </div>
+  <p class="cap">示意圖，長度不代表實際比例。</p>
+  <ul class="list">
+    <li><b>有效期內：</b>排行程、記帳、傳邀請碼，都和平常一樣。</li>
+    <li><b>到期後：</b>行程變成唯讀。可以查看，也可以匯出 PDF，但不能新增或編輯，也不能產生新的邀請碼。</li>
+    <li><b>到期後的資料：</b>免費版到期後，管理員保留清理資料的權利，請先匯出備份（見下方的免費使用小聲明）。</li>
+  </ul>
+  <div class="tip">到期前，記得匯出一份 PDF 或備份留著。資料放在自己手上，之後想回味隨時打開，最安心。</div>
+</section>
+
+<section>
+  <h2>免費使用小聲明</h2>
+  <p class="sub">把話說在前面，大家都安心。</p>
+  <div class="why">
+    <div class="card">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M14 18 V46 C14 50 22 54 32 54 C42 54 50 50 50 46 V18" fill="#E3EEE6" stroke="#5B3A29" stroke-width="3.5" stroke-linejoin="round"/><ellipse cx="32" cy="18" rx="18" ry="7" fill="#FFFDF6" stroke="#5B3A29" stroke-width="3.5"/><path d="M14 32 C14 36 22 40 32 40 C42 40 50 36 50 32" fill="none" stroke="#5B3A29" stroke-width="3.5"/></svg>
+      <b>資料庫的流量有限</b>
+      <p>Trip Mochi 用的雲端資料庫，免費額度有上限。人多了、照片多了，額度很快就會見底。</p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M46 8 L30 32" stroke="#5B3A29" stroke-width="4" stroke-linecap="round"/><path d="M22 30 L36 38 L30 54 L12 46 Z" fill="#FFF0C7" stroke="#5B3A29" stroke-width="3.5" stroke-linejoin="round"/><path d="M20 40 L26 50 M27 36 L32 46" stroke="#5B3A29" stroke-width="3" stroke-linecap="round"/></svg>
+      <b>保留清理免費資料的權利</b>
+      <p>為了讓免費額度撐久一點、讓更多人排得到行程，管理員保留刪除免費版資料的權利，例如已經到期的行程。</p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="22" fill="#FFF0C7" stroke="#5B3A29" stroke-width="3.5"/><path d="M32 45 C17 35 20 21 28 21 C31 21 32 24 32 24 C32 24 33 21 36 21 C44 21 47 35 32 45 Z" fill="#FFB8B8" stroke="#5B3A29" stroke-width="3" stroke-linejoin="round"/></svg>
+      <b>需要大家的贊助</b>
+      <p>喜歡 Trip Mochi 的話，歡迎用單趟票支持。你的贊助，是這個手搓 App 繼續營運的力氣。</p>
+    </div>
+  </div>
+  <div class="ask">
+    <svg viewBox="0 0 104 112" aria-hidden="true">
+      <path d="M4 78 C4 48 24 32 52 32 C80 32 100 48 100 78 C100 96 80 106 52 106 C24 106 4 96 4 78 Z" fill="#fff" stroke="#5B3A29" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M44 34 C42 22 52 16 62 20 C62 28 56 34 44 34 Z" fill="#8EC8A5" stroke="#5B3A29" stroke-width="4" stroke-linejoin="round"/>
+      <circle cx="34" cy="70" r="7" fill="#3A2A22"/><circle cx="70" cy="70" r="7" fill="#3A2A22"/>
+      <circle cx="36.5" cy="67.5" r="2.6" fill="#fff"/><circle cx="72.5" cy="67.5" r="2.6" fill="#fff"/>
+      <circle cx="22" cy="82" r="5" fill="#FFB8B8" opacity=".85"/><circle cx="82" cy="82" r="5" fill="#FFB8B8" opacity=".85"/>
+      <path d="M46 84 Q49 88 52 84 Q55 88 58 84" fill="none" stroke="#3A2A22" stroke-width="3" stroke-linecap="round"/>
+      <ellipse cx="42" cy="98" rx="8" ry="5.5" fill="#fff" stroke="#5B3A29" stroke-width="3.5"/><ellipse cx="62" cy="98" rx="8" ry="5.5" fill="#fff" stroke="#5B3A29" stroke-width="3.5"/>
+    </svg>
+    <div class="t"><b>60 天到期了，還想繼續用？</b><p>來信撒嬌一下！Trip Mochi 管理員會看資料庫的流量允不允許，允許的話，就讓 J 人們繼續使用。</p><p class="small">要不要延長，視流量而定。信箱在下面的「誰做的這個 App」。</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>旅伴怎麼算</h2>
+  <p class="sub">額度算在建立行程的人身上。</p>
+  <div class="two">
+    <div class="card"><b>擁有者用掉 1 趟</b><p>建立行程的人，用掉自己的 1 趟額度。人數上限 4 人，包含擁有者。</p></div>
+    <div class="card"><b>朋友加入不用額度</b><p>旅伴用 8 碼邀請碼加入別人的行程，不會用掉他自己的 1 趟。他還是可以建立自己的行程。</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>想排更久？來一張單趟票</h2>
+  <p class="sub">喜歡的話，歡迎贊助支持，順便解鎖更長的行程。</p>
+  <div class="ticket">
+    <div class="stub"><em class="early">早期開發 早鳥價</em><small>單趟票</small><div class="price"><span>NT$</span>149</div><small>每趟</small></div>
+    <div class="tbody"><b>一趟旅行，排得盡興</b><p>喜歡 Trip Mochi，又想排環島、環歐這種長一點的旅行，可以來一張單趟票。一張票對應一趟行程，旅伴不用另外付費。149 是早期開發階段的早鳥價，謝謝願意陪它一起長大的朋友。</p></div>
+  </div>
+  <div class="split">
+    <div class="crowd" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="t"><b>12 人一起編輯，每人只要約 <span class="money">NT$ 12</span></b><p>早鳥價一張 NT$ 149，12 個人平分，不到一杯飲料的錢，就能把一起出發的行程排得清清楚楚。</p></div>
+  </div>
+  <div class="sync">
+    <svg viewBox="0 0 200 90" aria-hidden="true">
+      <path d="M74 10 a8 8 0 0 1 14 -3 M88 3 v5 h-5 M90 14 a8 8 0 0 1 -14 3 M76 21 v-5 h5" fill="none" stroke="#2D4A3A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" transform="translate(18 0)"/>
+      <rect x="8" y="28" width="28" height="52" rx="7" fill="#FFF0C7" stroke="#5B3A29" stroke-width="3.5"/>
+      <path d="M15 40 H29 M15 49 H29 M15 58 H24" stroke="#5B3A29" stroke-width="3" stroke-linecap="round"/>
+      <rect x="54" y="24" width="52" height="60" rx="8" fill="#E3EEE6" stroke="#5B3A29" stroke-width="3.5"/>
+      <path d="M63 38 H97 M63 48 H97 M63 58 H97 M63 68 H85" stroke="#5B3A29" stroke-width="3" stroke-linecap="round"/>
+      <rect x="124" y="32" width="64" height="40" rx="5" fill="#FFFDF6" stroke="#5B3A29" stroke-width="3.5"/>
+      <path d="M118 78 H194" stroke="#5B3A29" stroke-width="4.5" stroke-linecap="round"/>
+      <path d="M133 44 H179 M133 53 H179 M133 62 H165" stroke="#5B3A29" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <div class="t"><b>各用各的手機、平板、電腦，一起編輯</b><p>12 個人都能在自己的裝置上改行程、記帳。誰改了什麼，大家的畫面即時同步，不用再傳截圖，也不用問最新版在哪。</p></div>
+  </div>
+  <div class="up">
+    <div><small>天數</small><b><span class="from">7 天 →</span> 30 天</b></div>
+    <div><small>人數</small><b><span class="from">4 人 →</span> 12 人</b></div>
+    <div><small>有效期</small><b><span class="from">60 天 →</span> 180 天</b></div>
+    <div><small>行程數</small><b>多 1 趟</b></div>
+  </div>
+  <ol class="how">
+    <li><b>來信洽詢</b><span>告訴管理員你的帳號 Email、想排幾天、幾個人。</span></li>
+    <li><b>管理員確認</b><span>說明付費方式，收到後幫你開通。</span></li>
+    <li><b>打開 App</b><span>額度升級了，盡情把行程排滿。</span></li>
+  </ol>
+  <div class="note">付費事宜目前由管理員一對一處理，信箱在下面的「誰做的這個 App」。你的支持，會讓這個手搓的 App 繼續長大。</div>
+</section>
+
+<section>
+  <h2>誰做的這個 App</h2>
+  <p class="sub">先說清楚，這裡沒有大公司。</p>
+  <div class="maker">
+    <svg viewBox="0 0 150 112" aria-hidden="true">
+      <path d="M4 78 C4 48 24 32 52 32 C80 32 100 48 100 78 C100 96 80 106 52 106 C24 106 4 96 4 78 Z" fill="#fff" stroke="#5B3A29" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M44 34 C42 22 52 16 62 20 C62 28 56 34 44 34 Z" fill="#8EC8A5" stroke="#5B3A29" stroke-width="4" stroke-linejoin="round"/>
+      <circle cx="36" cy="74" r="4.5" fill="#3A2A22"/><circle cx="68" cy="74" r="4.5" fill="#3A2A22"/>
+      <circle cx="26" cy="83" r="5" fill="#FFB8B8" opacity=".85"/><circle cx="78" cy="83" r="5" fill="#FFB8B8" opacity=".85"/>
+      <path d="M46 84 Q52 90 58 84" fill="none" stroke="#3A2A22" stroke-width="3.5" stroke-linecap="round"/>
+      <rect x="104" y="30" width="42" height="72" rx="7" fill="#FFFDF6" stroke="#5B3A29" stroke-width="3.5"/>
+      <rect x="114" y="24" width="22" height="11" rx="4" fill="#F7C948" stroke="#5B3A29" stroke-width="3"/>
+      <path d="M111 52 l4 4 l7 -8 M111 68 l4 4 l7 -8 M111 84 l4 4 l7 -8" fill="none" stroke="#2D4A3A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M127 52 H140 M127 68 H140 M127 84 H140" stroke="#5B3A29" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <div class="mk-txt">
+      <p class="big">沒有專業團隊，只有一位愛旅行的 J 人，一點一點手搓出來。</p>
+      <p>管理員和開發者是同一個人。功能會慢慢長大，也難免有 bug，請多多包涵。</p>
+      <div class="chips"><span>每一天都要有安排</span><span>清單打勾最療癒</span><span>備案也要備好</span></div>
+    </div>
+  </div>
+  <div class="mail-card">
+    <b>有建議？抓到 bug？歡迎來信</b>
+    <p>哪裡難用、想要什麼功能，都可以說。回報 bug 的話，附上這幾樣會幫上大忙：</p>
+    <ul><li>在哪個畫面</li><li>你按了什麼、發生了什麼事</li><li>手機或瀏覽器的種類</li><li>有的話，附上截圖</li></ul>
+    <div class="addr"><code id="mail-text">（信箱待填）</code><button type="button" id="copy-mail">複製信箱</button><span class="ok" id="copy-ok" role="status"></span></div>
+  </div>
+</section>
+
+<section>
+  <h2>常見問題</h2>
+  <p class="sub">遇到狀況先看這裡。</p>
+  <div class="qa">
+    <div><b>行程要排超過 7 天怎麼辦？</b><p>免費版每趟最多 7 天。需要更長的行程，可以考慮單趟票（最多 30 天），來信洽詢就好。</p></div>
+    <div><b>想邀請第 5 個人？</b><p>人數已達 4 人上限。單趟票最多 12 人，請擁有者來信洽詢。</p></div>
+    <div><b>可以建立第二趟行程嗎？</b><p>免費版是 <strong>1 趟</strong>。想多排一趟，一張單趟票就能多一趟，來信洽詢就好。</p></div>
+    <div><b>行程到期了，資料會不見嗎？</b><p>到期後先變成唯讀，仍可查看與匯出 PDF。但管理員保留清理免費資料的權利，所以請在到期前先匯出備份。</p></div>
+    <div><b>免費版到期了還想用，可以嗎？</b><p>可以來信撒嬌一下。管理員會看資料庫流量允不允許，允許的話就讓你繼續使用。</p></div>
+    <div><b>為什麼免費資料可能被清理？</b><p>資料庫流量有限。清掉不再使用的免費資料，才能把額度留給還在規劃行程的朋友。</p></div>
+    <div><b>免費版會一直免費嗎？</b><p>現在是測試階段，免費使用。日後如果有調整，會先在 App 裡說明。</p></div>
+    <div><b>用起來哪裡不順？</b><p>測試期間最需要你的回饋。哪裡難用、少了什麼功能，或是抓到 bug，都歡迎來信，信箱在上面的「誰做的這個 App」。</p></div>
+    <div><b>買了單趟票，旅伴也要付費嗎？</b><p>不用。只有擁有者購買，旅伴用 8 碼邀請碼加入就能用。</p></div>
+    <div><b>單趟票到期以後呢？</b><p>180 天後行程變成唯讀，仍可查看與匯出 PDF，和免費版到期後一樣。</p></div>
+  </div>
+</section>
+
+<footer>測試期間，上限與內容可能調整，請以 App 內顯示為準。</footer>
+</div>
+<script>
+(function(){
+  var b=document.getElementById('copy-mail'),t=document.getElementById('mail-text'),s=document.getElementById('copy-ok');
+  if(!b||!t||!s)return;
+  function done(m){s.textContent=m;setTimeout(function(){s.textContent=''},2500)}
+  function pick(){try{var r=document.createRange();r.selectNodeContents(t);var g=window.getSelection();g.removeAllRanges();g.addRange(r);done('已選取，請長按複製')}catch(e){}}
+  b.addEventListener('click',function(){
+    try{navigator.clipboard.writeText(t.textContent).then(function(){done('已複製')},pick)}catch(e){pick()}
+  });
+})();
+</script>
+
+</body></html>
