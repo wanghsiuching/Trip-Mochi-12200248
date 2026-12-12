@@ -443,4 +443,92 @@ export function resolveTransitDetails(
   };
 }
 
+export interface PerPersonCostInput {
+  perPersonAmount: number;
+  extraPerPersonInCurrency?: number;
+  feeEnabled: boolean;
+  feePercentage: number;
+  peopleCount: number;
+  exchangeRate: number | null;
+  isTwd: boolean;
+}
+
+export interface PerPersonCostBreakdown {
+  basePerPerson: number;
+  feePerPerson: number;
+  perPersonTotal: number;
+  grandTotal: number;
+  exchangeRate: number | null;
+  perPersonTWD: number | null;
+  grandTotalTWD: number | null;
+  missingRate: boolean;
+}
+
+/**
+ * 格式化匯率顯示（去除多餘尾零，保留最多 6 位小數）
+ */
+export function formatRateDisplay(rate: number): string {
+  if (!Number.isFinite(rate)) return '0';
+  return Number(rate.toFixed(6)).toString();
+}
+
+/**
+ * 格式化手續費百分比顯示（去除多餘尾零，保留最多 4 位小數）
+ */
+export function formatFeePercentDisplay(pct: number): string {
+  if (!Number.isFinite(pct)) return '0';
+  return Number(pct.toFixed(4)).toString();
+}
+
+/**
+ * 統一計算「單人填寫型」行程卡（航班、租車、景點門票、美食餐飲）之手續費、分攤合計與外幣台幣試算
+ */
+export function computePerPersonCardBreakdown(
+  input: PerPersonCostInput
+): PerPersonCostBreakdown {
+  const basePerPerson =
+    Number.isFinite(input.perPersonAmount) && input.perPersonAmount > 0
+      ? input.perPersonAmount
+      : 0;
+  const extra =
+    Number.isFinite(input.extraPerPersonInCurrency) && (input.extraPerPersonInCurrency ?? 0) > 0
+      ? (input.extraPerPersonInCurrency ?? 0)
+      : 0;
+  const feePct = Number.isFinite(input.feePercentage) ? input.feePercentage : 0;
+  const feePerPerson = input.feeEnabled
+    ? Number(((basePerPerson * feePct) / 100).toFixed(6))
+    : 0;
+  const perPersonTotal = Number((basePerPerson + feePerPerson + extra).toFixed(6));
+  const people =
+    Number.isFinite(input.peopleCount) && input.peopleCount > 0
+      ? Math.floor(input.peopleCount)
+      : 0;
+  const grandTotal = Number((perPersonTotal * people).toFixed(6));
+
+  const validRate =
+    input.isTwd
+      ? 1
+      : input.exchangeRate !== null && Number.isFinite(input.exchangeRate) && input.exchangeRate > 0
+      ? input.exchangeRate
+      : null;
+
+  const missingRate = !input.isTwd && validRate === null;
+  const perPersonTWD =
+    validRate !== null ? Math.round(perPersonTotal * validRate) : null;
+  const grandTotalTWD =
+    validRate !== null ? Math.round(grandTotal * validRate) : null;
+
+  return {
+    basePerPerson,
+    feePerPerson,
+    perPersonTotal,
+    grandTotal,
+    exchangeRate: validRate,
+    perPersonTWD,
+    grandTotalTWD,
+    missingRate,
+  };
+}
+
+
 

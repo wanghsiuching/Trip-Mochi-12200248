@@ -479,6 +479,7 @@ export const transitLegsToTransport = (
     extraItems: resolvedTransit.extraItems.length > 0 ? resolvedTransit.extraItems : undefined,
     totalTWD,
     perPersonTWD,
+    exchangeRate: !isTwdCurrency(resolvedTransit.currency) && rate !== null ? rate : undefined,
     missingRateCurrency: isMissingRate ? resolvedTransit.currency : undefined,
   };
 

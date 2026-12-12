@@ -9,13 +9,14 @@ import {
   Trash2, 
   ArrowRight, 
   Hash, 
-  DollarSign 
+  DollarSign,
+  Ticket
 } from 'lucide-react';
 import { TransportItemModel, TransportSegmentModel } from './types';
 import { defaultMapProvider } from './MapProvider';
 import { TransportDetails } from './TransportDetails';
 import { getTransportMeta } from './TransportIcon';
-import { formatTicketAmount } from '../../src/utils/splitCost';
+import { formatTicketAmount, formatRateDisplay, formatFeePercentDisplay } from '../../src/utils/splitCost';
 import { formatMissingRateWarning } from '../../utils/currency';
 
 interface TrainTransportCardProps {
@@ -312,14 +313,15 @@ export const TrainTransportCard: React.FC<TrainTransportCardProps> = ({
               </div>
             )}
 
-            {/* 車票分攤摘要列 (比照住宿邏輯：單價 × 張數、總計、每人應付) */}
+            {/* 車票分攤摘要列 (比照卡片外部統一設計：白底卡片 + 含手續費 X% 標籤 + 匯率與合計列) */}
             {hasRichTicketSummary && ts && (
-              <div className="rounded-2xl bg-[#F6F3EB] border border-[#E8E0D1] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                <div className="space-y-1 min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="rounded-2xl bg-white border border-[#EAE4D4] p-3 space-y-1.5">
+                <div className="flex justify-between items-center gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                    <Ticket size={14} className="text-sage flex-shrink-0" />
                     {ts.unitPrice > 0 ? (
-                      <span className="text-xs sm:text-[13px] font-black text-[#3F3930] font-sans tabular-nums">
-                        每張車票 {ts.currency} {formatTicketAmount(ts.unitPrice)} · 共 {ts.ticketCount} 張
+                      <span className="text-xs font-bold text-cocoa font-sans tabular-nums">
+                        車票費用（每人 · {ts.currency} {formatTicketAmount(ts.unitPrice)} × {ts.ticketCount} 張）
                       </span>
                     ) : (
                       <span className="text-xs font-black text-[#2E5A44] bg-[#E8F2EC] border border-[#CBE0D3] px-2 py-0.5 rounded-lg">
@@ -334,8 +336,10 @@ export const TrainTransportCard: React.FC<TrainTransportCardProps> = ({
                     )}
 
                     {ts.hasServiceFee && ts.serviceFeePercentage !== 0 && ts.unitPrice > 0 && (
-                      <span className="text-[10px] font-black text-[#8C6219] bg-[#FFF8EB] border border-[#F3E3C6] px-1.5 py-0.5 rounded-md">
-                        含 {ts.serviceFeePercentage}% 手續費
+                      <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
+                        {ts.serviceFeePercentage >= 0
+                          ? `含手續費 ${formatFeePercentDisplay(ts.serviceFeePercentage)}%`
+                          : `含折扣 ${formatFeePercentDisplay(ts.serviceFeePercentage)}%`}
                       </span>
                     )}
 
@@ -346,52 +350,57 @@ export const TrainTransportCard: React.FC<TrainTransportCardProps> = ({
                     )}
                   </div>
 
-                  {ts.ticketTotalWithFee > 0 && (
-                    <div className="text-[11px] font-bold text-[#6E6455] font-sans tabular-nums flex items-center gap-1.5 flex-wrap">
-                      <span>
-                        總計 {ts.currency} {formatTicketAmount(ts.ticketTotalWithFee)}
-                      </span>
-                      {ts.totalTWD !== undefined && (
-                        <span className="text-[#8C8272]">(約 NT$ {ts.totalTWD.toLocaleString()})</span>
-                      )}
-                      {ts.missingRateCurrency && (
-                        <span className="text-amber-700 font-bold">({formatMissingRateWarning(ts.missingRateCurrency)})</span>
-                      )}
-                      {ts.peopleCount > 0 && (
-                        <span className="text-[#8C8272]">· {ts.peopleCount} 人分攤</span>
-                      )}
-                    </div>
-                  )}
-
-                  {ts.extraItems && ts.extraItems.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {ts.extraItems.map((extra) => (
-                        <span
-                          key={extra.id}
-                          className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-800 bg-blue-50/90 border border-blue-200 px-2 py-0.5 rounded-lg font-sans tabular-nums"
-                        >
-                          <span>+ {extra.name}</span>
-                          <span>{extra.currency} {formatTicketAmount(extra.totalWithFee)}/人</span>
-                          {extra.hasServiceFee && extra.serviceFeePercentage !== 0 && (
-                            <span className="text-blue-600">(含{extra.serviceFeePercentage}%)</span>
-                          )}
-                        </span>
-                      ))}
-                    </div>
+                  {ts.perPerson !== null && (ts.perPerson > 0 || ts.unitPrice === 0) && (
+                    <span className="text-sm font-black text-sage font-sans tabular-nums whitespace-nowrap flex-shrink-0">
+                      {ts.currency} {formatTicketAmount(ts.perPerson)}
+                    </span>
                   )}
                 </div>
 
-                {ts.perPerson !== null && ts.perPerson > 0 && (
-                  <div className="text-right flex-shrink-0 ml-auto">
-                    <span className="text-[10px] font-bold text-[#6E6455] block leading-tight">每人應付</span>
-                    <span className="text-base sm:text-lg font-black text-[#2E5A44] font-sans tabular-nums tracking-tight leading-tight">
-                      {ts.currency} {formatTicketAmount(ts.perPerson)}
+                {(ts.ticketTotalWithFee > 0 || ts.exchangeRate !== undefined || ts.peopleCount > 1) && (
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-gray-500 font-sans tabular-nums">
+                    <span>
+                      {ts.exchangeRate !== undefined && ts.perPersonTWD !== undefined
+                        ? `匯率 1 ${ts.currency} = NT$ ${formatRateDisplay(ts.exchangeRate)} · 每人約 NT$ ${ts.perPersonTWD.toLocaleString('en-US')}`
+                        : ts.peopleCount > 0
+                        ? `${ts.peopleCount} 人分攤`
+                        : ''}
                     </span>
-                    {ts.perPersonTWD !== undefined && (
-                      <span className="block text-[10px] font-bold text-[#4A7C59] font-sans tabular-nums">
-                        約 NT$ {ts.perPersonTWD.toLocaleString()}
+                    {ts.ticketTotalWithFee > 0 && (
+                      <span>
+                        合計 {ts.currency} {formatTicketAmount(ts.ticketTotalWithFee)}
+                        {ts.totalTWD !== undefined && (
+                          <span className="ml-1">(約 NT$ {ts.totalTWD.toLocaleString('en-US')})</span>
+                        )}
                       </span>
                     )}
+                  </div>
+                )}
+
+                {ts.missingRateCurrency && (
+                  <div className="text-[11px] font-bold text-amber-700">
+                    {formatMissingRateWarning(ts.missingRateCurrency)}
+                  </div>
+                )}
+
+                {ts.extraItems && ts.extraItems.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1 border-t border-dashed border-[#EAE4D4]">
+                    {ts.extraItems.map((extra) => (
+                      <span
+                        key={extra.id}
+                        className="inline-flex items-center gap-1.5 text-[11px] font-bold text-cocoa bg-[#FAF8F2] border border-[#EAE4D4] px-2 py-0.5 rounded-lg font-sans tabular-nums"
+                      >
+                        <span>+ {extra.name}</span>
+                        <span className="text-sage font-black">{extra.currency} {formatTicketAmount(extra.totalWithFee)}/人</span>
+                        {extra.hasServiceFee && extra.serviceFeePercentage !== 0 && (
+                          <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
+                            {extra.serviceFeePercentage >= 0
+                              ? `含手續費 ${formatFeePercentDisplay(extra.serviceFeePercentage)}%`
+                              : `含折扣 ${formatFeePercentDisplay(extra.serviceFeePercentage)}%`}
+                          </span>
+                        )}
+                      </span>
+                    ))}
                   </div>
                 )}
               </div>

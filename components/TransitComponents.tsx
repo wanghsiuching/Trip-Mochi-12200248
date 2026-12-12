@@ -22,7 +22,9 @@ import {
   resolveTransitExtraFeeItems,
   resolveTransitUnitFare,
   splitTicketCost,
-  formatTicketAmount
+  formatTicketAmount,
+  formatRateDisplay,
+  formatFeePercentDisplay
 } from '../src/utils/splitCost';
 import { randomId } from '../utils/secureRandom';
 
@@ -359,9 +361,11 @@ export const TransitPassBadge: React.FC<{
               實付 0 元 (Pass全包)
             </span>
           )}
-          {hasServiceFee && numDisc > 0 && (
-            <span className="text-[10px] font-black text-amber-700 bg-amber-100/80 px-2 py-0.5 rounded-lg border border-amber-300">
-              含手續費 {feePct}%
+          {hasServiceFee && feePct !== 0 && numDisc > 0 && (
+            <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
+              {feePct >= 0
+                ? `含手續費 ${formatFeePercentDisplay(feePct)}%`
+                : `含折扣 ${formatFeePercentDisplay(feePct)}%`}
             </span>
           )}
         </div>
@@ -438,7 +442,11 @@ export const TransitPassBadge: React.FC<{
                   <Tag size={11} className="text-blue-600" />
                   <span>{item.name}:</span>
                   {item.hasServiceFee && item.serviceFeePercentage !== 0 && (
-                    <span className="text-[10px] text-blue-600 font-normal">(含{item.serviceFeePercentage}%手續費)</span>
+                    <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
+                      {item.serviceFeePercentage >= 0
+                        ? `含手續費 ${formatFeePercentDisplay(item.serviceFeePercentage)}%`
+                        : `含折扣 ${formatFeePercentDisplay(item.serviceFeePercentage)}%`}
+                    </span>
                   )}
                 </span>
                 <span className="font-sans tabular-nums font-black">
@@ -1589,7 +1597,14 @@ export const TransitLegEditor: React.FC<{
                         <div className="flex items-center gap-2.5">
                           <div 
                             className="flex items-center gap-1.5 cursor-pointer group" 
-                            onClick={() => handleUpdateExtraFee(idx, { hasServiceFee: !item.hasServiceFee })}
+                            onClick={() => {
+                              const nextHasFee = !item.hasServiceFee;
+                              const hasRate = item.serviceFeePercentage !== undefined && item.serviceFeePercentage !== null && String(item.serviceFeePercentage).trim() !== '';
+                              handleUpdateExtraFee(idx, {
+                                hasServiceFee: nextHasFee,
+                                serviceFeePercentage: nextHasFee && !hasRate ? '1.5' : item.serviceFeePercentage,
+                              });
+                            }}
                           >
                             <div className={`w-8 h-4.5 rounded-full p-0.5 transition-colors duration-200 ease-in-out ${item.hasServiceFee ? 'bg-blue-600' : 'bg-gray-200'}`}>
                               <div className={`bg-white w-3.5 h-3.5 rounded-full shadow-xs transform transition-transform duration-200 ease-in-out ${item.hasServiceFee ? 'translate-x-3.5' : 'translate-x-0'}`} />
@@ -1746,28 +1761,56 @@ export const TransitLegEditor: React.FC<{
 
                 {fare.hasServiceFee && (
                   <div className="flex justify-between items-center text-xs font-bold text-white/85">
-                    <span>＋ 手續費 {mainFeePct}%</span>
+                    <span>
+                      {mainFeePct >= 0
+                        ? `＋ 手續費 ${formatFeePercentDisplay(mainFeePct)}%`
+                        : `折扣／手續費 ${formatFeePercentDisplay(mainFeePct)}%`}
+                    </span>
                     <span className="font-sans tabular-nums font-black text-white">
                       {hasPriceInput ? `${mainCurrency} ${formatTicketAmount(ticketSplit.fee)}` : '—'}
                     </span>
                   </div>
                 )}
 
-                <div className="flex justify-between items-center text-xs font-bold text-white/95 pt-1 border-t border-white/15">
+                <div className="flex justify-between items-center text-xs font-bold text-white/95 pt-1 border-t border-white/15 gap-2">
                   <span>車票總計</span>
-                  <span className="font-sans tabular-nums font-black text-white">
-                    {hasPriceInput ? `${mainCurrency} ${formatTicketAmount(ticketSplit.sum)}` : '—'}
+                  <span className="font-sans tabular-nums font-black text-white text-right">
+                    {hasPriceInput ? (
+                      <>
+                        {mainCurrency} {formatTicketAmount(ticketSplit.sum)}
+                        {!isTwdCurrency(mainCurrency) && totalTicketsTWD !== null && (
+                          <span className="text-emerald-100/85 font-bold ml-1.5">
+                            (≈ NT$ {totalTicketsTWD.toLocaleString('en-US')})
+                          </span>
+                        )}
+                      </>
+                    ) : '—'}
                   </span>
                 </div>
 
-                {extraCalculated.map(item => (
-                  <div key={item.id} className="flex justify-between items-center text-xs font-bold text-emerald-100/95">
-                    <span>
-                      ＋ {item.name}（每人 {item.currency} {formatTicketAmount(item.totalWithFee)}
-                      {effectiveSplitPeople > 1 ? ` × ${effectiveSplitPeople} 人` : ''}）
-                    </span>
+                {!isTwdCurrency(mainCurrency) && mainRate !== null && (
+                  <div className="flex justify-between items-center text-xs font-bold text-emerald-100/95">
+                    <span>設定匯率</span>
                     <span className="font-sans tabular-nums font-black text-white">
+                      1 {mainCurrency} = NT$ {formatRateDisplay(mainRate)}
+                    </span>
+                  </div>
+                )}
+
+                {extraCalculated.map(item => (
+                  <div key={item.id} className="flex justify-between items-center text-xs font-bold text-emerald-100/95 gap-2">
+                    <span className="min-w-0 break-words">
+                      ＋ {item.name}（每人 {item.currency} {formatTicketAmount(item.totalWithFee)}
+                      {effectiveSplitPeople > 1 ? ` × ${effectiveSplitPeople} 人` : ''}
+                      {!isTwdCurrency(item.currency) && item.rate !== null ? ` · 匯率 ${formatRateDisplay(item.rate)}` : ''}）
+                    </span>
+                    <span className="font-sans tabular-nums font-black text-white whitespace-nowrap text-right">
                       {item.currency} {formatTicketAmount(item.totalAcrossPeople)}
+                      {!isTwdCurrency(item.currency) && item.totalTwd !== null && (
+                        <span className="text-emerald-100/85 font-bold ml-1">
+                          (≈ NT$ {item.totalTwd.toLocaleString('en-US')})
+                        </span>
+                      )}
                     </span>
                   </div>
                 ))}
@@ -1798,9 +1841,11 @@ export const TransitLegEditor: React.FC<{
                     {onToggleParticipant && peopleCount === 0 && (hasPriceInput || extraCalculated.length > 0)
                       ? '請至少選一位分攤的人'
                       : hasPriceInput
-                      ? !isTwdCurrency(mainCurrency) && perPersonGrandTWD !== null && grandTotalTWD !== null
-                        ? `每張 ${mainCurrency} ${formatTicketAmount(unitPrice)} × 共 ${effectiveTicketCount} 張 · 每人約 NT$ ${perPersonGrandTWD.toLocaleString('en-US')}（總計約 NT$ ${grandTotalTWD.toLocaleString('en-US')}）`
+                      ? !isTwdCurrency(mainCurrency) && mainRate !== null && perPersonGrandTWD !== null && grandTotalTWD !== null
+                        ? `每張 ${mainCurrency} ${formatTicketAmount(unitPrice)} × 共 ${effectiveTicketCount} 張 · 匯率 ${formatRateDisplay(mainRate)} · 每人約 NT$ ${perPersonGrandTWD.toLocaleString('en-US')}（總計約 NT$ ${grandTotalTWD.toLocaleString('en-US')}）`
                         : `每張 ${mainCurrency} ${formatTicketAmount(unitPrice)} × 共 ${effectiveTicketCount} 張`
+                      : extraCalculated.length > 0 && perPersonGrandTWD !== null && grandTotalTWD !== null
+                      ? `每人約 NT$ ${perPersonGrandTWD.toLocaleString('en-US')}（總計約 NT$ ${grandTotalTWD.toLocaleString('en-US')}）`
                       : '輸入每張票價後自動計算'}
                   </p>
                   {missingRates.size > 0 && (

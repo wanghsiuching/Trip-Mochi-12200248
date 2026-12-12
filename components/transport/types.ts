@@ -106,6 +106,7 @@ export interface TransportTicketSummary {
   extraItems?: TransportTicketExtraItem[];
   totalTWD?: number;
   perPersonTWD?: number;
+  exchangeRate?: number;
   missingRateCurrency?: string;
 }
 

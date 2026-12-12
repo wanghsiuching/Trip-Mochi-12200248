@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { splitCost, calculateNights, splitTicketCost, resolveTransitDetails } from './splitCost';
+import {
+  splitCost,
+  calculateNights,
+  splitTicketCost,
+  resolveTransitDetails,
+  resolveStayDetails,
+  computePerPersonCardBreakdown,
+  formatRateDisplay,
+  formatFeePercentDisplay,
+} from './splitCost';
 
 describe('splitCost', () => {
   it('1. total=67869.6, feeEnabled=true, feeRate=0.015, people=4, nights=8 -> fee≈1018.04, sum≈68887.64, perPerson=17222, perPersonPerNight=2153', () => {
@@ -201,4 +210,129 @@ describe('resolveTransitDetails', () => {
     expect(resolved.split.perPerson).toBe(0);
   });
 });
+
+describe('resolveStayDetails custom feeRate', () => {
+  const members = [
+    { id: 'm1', name: 'Alice' },
+    { id: 'm2', name: 'Bob' },
+  ];
+
+  it('supports custom feeRate (e.g. 2.5%, 0%, and -10% discount)', () => {
+    const withCustom = resolveStayDetails(
+      {
+        totalAmount: 1000,
+        currency: 'EUR',
+        feeEnabled: true,
+        feeRate: 0.025,
+        checkIn: '2027-10-16',
+        checkOut: '2027-10-18',
+        payers: ['m1', 'm2'],
+      },
+      members
+    );
+    expect(withCustom.nights).toBe(2);
+    expect(withCustom.feeRate).toBe(0.025);
+    expect(withCustom.split?.fee).toBeCloseTo(25, 4);
+    expect(withCustom.split?.sum).toBeCloseTo(1025, 4);
+    expect(withCustom.perPerson).toBe(513);
+
+    const withZero = resolveStayDetails(
+      {
+        totalAmount: 1000,
+        currency: 'EUR',
+        feeEnabled: true,
+        feeRate: 0,
+        checkIn: '2027-10-16',
+        checkOut: '2027-10-18',
+        payers: ['m1', 'm2'],
+      },
+      members
+    );
+    expect(withZero.feeRate).toBe(0);
+    expect(withZero.split?.fee).toBe(0);
+    expect(withZero.perPerson).toBe(500);
+
+    const withDiscount = resolveStayDetails(
+      {
+        totalAmount: 1000,
+        currency: 'EUR',
+        feeEnabled: true,
+        feeRate: -0.1,
+        checkIn: '2027-10-16',
+        checkOut: '2027-10-18',
+        payers: ['m1', 'm2'],
+      },
+      members
+    );
+    expect(withDiscount.split?.fee).toBe(-100);
+    expect(withDiscount.perPerson).toBe(450);
+  });
+});
+
+describe('computePerPersonCardBreakdown & display formatters', () => {
+  it('formats exchange rates and fee percentages cleanly', () => {
+    expect(formatRateDisplay(38.5)).toBe('38.5');
+    expect(formatRateDisplay(0.215)).toBe('0.215');
+    expect(formatFeePercentDisplay(1.5)).toBe('1.5');
+    expect(formatFeePercentDisplay(2.25)).toBe('2.25');
+    expect(formatFeePercentDisplay(-10)).toBe('-10');
+  });
+
+  it('computes custom fee, group total, and TWD estimates for foreign currency', () => {
+    const res = computePerPersonCardBreakdown({
+      perPersonAmount: 100,
+      feeEnabled: true,
+      feePercentage: 2.5,
+      peopleCount: 3,
+      exchangeRate: 35,
+      isTwd: false,
+    });
+
+    expect(res.basePerPerson).toBe(100);
+    expect(res.feePerPerson).toBe(2.5);
+    expect(res.perPersonTotal).toBe(102.5);
+    expect(res.grandTotal).toBe(307.5);
+    expect(res.exchangeRate).toBe(35);
+    expect(res.perPersonTWD).toBe(Math.round(102.5 * 35));
+    expect(res.grandTotalTWD).toBe(Math.round(307.5 * 35));
+    expect(res.missingRate).toBe(false);
+  });
+
+  it('flags missingRate when foreign currency has no configured exchange rate', () => {
+    const res = computePerPersonCardBreakdown({
+      perPersonAmount: 200,
+      feeEnabled: false,
+      feePercentage: 1.5,
+      peopleCount: 2,
+      exchangeRate: null,
+      isTwd: false,
+    });
+
+    expect(res.perPersonTotal).toBe(200);
+    expect(res.grandTotal).toBe(400);
+    expect(res.perPersonTWD).toBeNull();
+    expect(res.grandTotalTWD).toBeNull();
+    expect(res.missingRate).toBe(true);
+  });
+
+  it('uses rate 1 for TWD without missingRate warning and handles 0 people safely', () => {
+    const res = computePerPersonCardBreakdown({
+      perPersonAmount: 500,
+      extraPerPersonInCurrency: 100,
+      feeEnabled: true,
+      feePercentage: -10,
+      peopleCount: 0,
+      exchangeRate: 1,
+      isTwd: true,
+    });
+
+    expect(res.feePerPerson).toBe(-50);
+    expect(res.perPersonTotal).toBe(550);
+    expect(res.grandTotal).toBe(0);
+    expect(res.missingRate).toBe(false);
+    expect(res.perPersonTWD).toBe(550);
+    expect(res.grandTotalTWD).toBe(0);
+  });
+});
+
 

@@ -39,9 +39,15 @@ import {
   getCachedSavedTrips,
   setCachedSavedTrips,
 } from './utils/tripCache';
-import { getExchangeRate, formatMissingRateWarning } from './utils/currency';
+import { getExchangeRate, isTwdCurrency, formatMissingRateWarning } from './utils/currency';
 import { uploadOrCompressImage } from './utils/imageService';
-import { resolveStayDetails, formatTicketAmount } from './src/utils/splitCost';
+import {
+  resolveStayDetails,
+  formatTicketAmount,
+  formatRateDisplay,
+  formatFeePercentDisplay,
+  computePerPersonCardBreakdown,
+} from './src/utils/splitCost';
 import { formatLocalDate, parseLocalDate } from './utils/dateUtils';
 import { resolveParticipantIds } from './src/utils/participants';
 import { buildCopiedScheduleItem } from './src/utils/copyScheduleItem';
@@ -1493,7 +1499,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
       <div className="max-w-md mx-auto min-h-screen relative shadow-2xl bg-beige">
         <header 
           className="px-5 sm:px-6 pb-3 bg-beige pt-safe"
-          style={{ paddingTop: 'max(3.25rem, calc(env(safe-area-inset-top) + 1.25rem))' }}
+          style={{ paddingTop: 'max(1.25rem, calc(env(safe-area-inset-top) + 0.75rem))' }}
         >
           {/* Top navigation row: Back button on left, Settings button on right */}
           <div className="flex items-center justify-between w-full mb-2.5">
@@ -2183,9 +2189,74 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                     {/* Flight Details - Transport Component System */}
                                     {item.type === 'flight' && item.flightDetails && (() => {
                                         const transportModel = scheduleItemToTransport(item);
+                                        const baseFlightCost = Number(item.flightDetails.cost) || 0;
+                                        const flightCurrency = item.flightDetails.currency || 'TWD';
+                                        const isFlightTwd = isTwdCurrency(flightCurrency);
+                                        const flightRate = getExchangeRate(flightCurrency, currencies);
+                                        const flightFeeEnabled = Boolean(item.flightDetails.hasServiceFee);
+                                        const flightFeePct = Number(item.flightDetails.serviceFeePercentage) || 0;
+                                        const resolvedFlightParticipants =
+                                            item.flightDetails.participants && item.flightDetails.participants.length > 0
+                                                ? resolveParticipantIds(item.flightDetails.participants, members)
+                                                : null;
+                                        const flightPeopleCount = resolvedFlightParticipants
+                                            ? (resolvedFlightParticipants.totalCount > 0 ? resolvedFlightParticipants.totalCount : 1)
+                                            : (members.length > 0 ? members.length : 1);
+                                        const flightBreakdown = computePerPersonCardBreakdown({
+                                            perPersonAmount: baseFlightCost,
+                                            feeEnabled: flightFeeEnabled,
+                                            feePercentage: flightFeePct,
+                                            peopleCount: flightPeopleCount,
+                                            exchangeRate: flightRate,
+                                            isTwd: isFlightTwd,
+                                        });
                                         return transportModel ? (
-                                            <div className="pt-1" onClick={e => e.stopPropagation()}>
+                                            <div className="pt-1 space-y-2" onClick={e => e.stopPropagation()}>
                                                 <TransportCard item={transportModel} defaultExpanded={false} />
+                                                {baseFlightCost > 0 && (
+                                                    <div className="bg-white p-3 rounded-2xl border border-[#EAE4D4] space-y-1">
+                                                        <div className="flex justify-between items-center gap-2">
+                                                            <div className="flex items-center gap-2 flex-wrap">
+                                                                <Plane size={14} className="text-sage"/>
+                                                                <span className="text-xs font-bold text-cocoa font-sans">機票費用（每人）</span>
+                                                                {flightFeeEnabled && flightFeePct !== 0 && (
+                                                                    <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
+                                                                        {flightFeePct >= 0
+                                                                            ? `含手續費 ${formatFeePercentDisplay(flightFeePct)}%`
+                                                                            : `含折扣 ${formatFeePercentDisplay(flightFeePct)}%`}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <span className="text-sm font-black text-sage font-sans tabular-nums whitespace-nowrap">
+                                                                {flightCurrency} {formatTicketAmount(flightBreakdown.perPersonTotal)}
+                                                            </span>
+                                                        </div>
+                                                        {(!isFlightTwd || flightPeopleCount > 1) && (
+                                                            <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-gray-500 font-sans tabular-nums">
+                                                                <span>
+                                                                    {!isFlightTwd && flightBreakdown.exchangeRate !== null
+                                                                        ? `匯率 1 ${flightCurrency} = NT$ ${formatRateDisplay(flightBreakdown.exchangeRate)} · 每人約 NT$ ${(flightBreakdown.perPersonTWD ?? 0).toLocaleString('en-US')}`
+                                                                        : flightPeopleCount > 1
+                                                                        ? `${flightPeopleCount} 人分攤`
+                                                                        : ''}
+                                                                </span>
+                                                                {flightPeopleCount > 1 && (
+                                                                    <span>
+                                                                        合計 {flightCurrency} {formatTicketAmount(flightBreakdown.grandTotal)}
+                                                                        {!isFlightTwd && flightBreakdown.grandTotalTWD !== null && (
+                                                                            <span className="ml-1">(約 NT$ {flightBreakdown.grandTotalTWD.toLocaleString('en-US')})</span>
+                                                                        )}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                        {flightBreakdown.missingRate && (
+                                                            <div className="text-[11px] font-bold text-amber-700">
+                                                                {formatMissingRateWarning(flightCurrency)}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
                                             </div>
                                         ) : null;
                                     })()}
@@ -2213,20 +2284,96 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                                 {item.meals?.breakfast && <span className="text-[10px] bg-white px-2 py-0.5 rounded-full border border-purple-200 text-purple-400 flex items-center gap-1"><Coffee size={10}/> 早餐</span>}
                                                 {item.meals?.dinner && <span className="text-[10px] bg-white px-2 py-0.5 rounded-full border border-purple-200 text-purple-400 flex items-center gap-1"><Utensils size={10}/> 晚餐</span>}
                                             </div>
-                                            {!stayResolved.isLegacy && stayResolved.totalAmount !== undefined ? (
-                                              <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
-                                                <span className="text-sm sm:text-[15px] font-bold text-gray-500 font-sans tabular-nums">
-                                                  住宿總價 {stayResolved.currency} {stayResolved.totalAmount.toLocaleString()}
-                                                </span>
-                                                <span className="text-base sm:text-lg font-black text-sage font-sans tabular-nums tracking-tight">
-                                                  每人應付: {stayResolved.perPerson !== null ? `${stayResolved.currency} ${stayResolved.perPerson.toLocaleString()}` : '—'}
-                                                </span>
-                                              </div>
-                                            ) : Number(item.stayDetails.cost) > 0 ? (
-                                              <div className="text-right text-xs sm:text-sm font-black text-sage font-sans tabular-nums tracking-tight">
-                                                費用: {item.stayDetails.currency} {Number(item.stayDetails.cost).toLocaleString()}
-                                              </div>
-                                            ) : null}
+                                            {!stayResolved.isLegacy && stayResolved.totalAmount !== undefined ? (() => {
+                                              const stayCurrency = stayResolved.currency || 'TWD';
+                                              const isStayTwd = isTwdCurrency(stayCurrency);
+                                              const stayRate = getExchangeRate(stayCurrency, currencies);
+                                              const stayFeePct = stayResolved.feeRate * 100;
+                                              const stayPeopleCount = stayResolved.participantIds.length + stayResolved.missingParticipantEntries.length;
+                                              const staySum = stayResolved.split ? stayResolved.split.sum : stayResolved.totalAmount;
+                                              const stayPerPersonTWD = !isStayTwd && stayRate !== null && stayResolved.perPerson !== null ? Math.round(stayResolved.perPerson * stayRate) : null;
+                                              const stayTotalTWD = !isStayTwd && stayRate !== null ? Math.round(staySum * stayRate) : null;
+                                              return (
+                                                <div className="bg-white p-3 rounded-2xl border border-[#EAE4D4] space-y-1">
+                                                  <div className="flex justify-between items-center gap-2">
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                      <Bed size={14} className="text-sage"/>
+                                                      <span className="text-xs font-bold text-cocoa font-sans">住宿費用（每人）</span>
+                                                      {stayResolved.feeEnabled && stayFeePct !== 0 && (
+                                                        <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
+                                                          {stayFeePct >= 0
+                                                            ? `含手續費 ${formatFeePercentDisplay(stayFeePct)}%`
+                                                            : `含折扣 ${formatFeePercentDisplay(stayFeePct)}%`}
+                                                        </span>
+                                                      )}
+                                                    </div>
+                                                    <span className="text-sm font-black text-sage font-sans tabular-nums whitespace-nowrap">
+                                                      {stayResolved.perPerson !== null ? `${stayCurrency} ${stayResolved.perPerson.toLocaleString()}` : '—'}
+                                                    </span>
+                                                  </div>
+                                                  {(stayResolved.totalAmount > 0 || !isStayTwd) && (
+                                                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-gray-500 font-sans tabular-nums">
+                                                      <span>
+                                                        {!isStayTwd && stayRate !== null && stayPerPersonTWD !== null
+                                                          ? `匯率 1 ${stayCurrency} = NT$ ${formatRateDisplay(stayRate)} · 每人約 NT$ ${stayPerPersonTWD.toLocaleString('en-US')}`
+                                                          : stayPeopleCount > 0
+                                                          ? `${stayPeopleCount} 人分攤 · 原價 ${stayCurrency} ${stayResolved.totalAmount.toLocaleString()}`
+                                                          : `原價 ${stayCurrency} ${stayResolved.totalAmount.toLocaleString()}`}
+                                                      </span>
+                                                      <span>
+                                                        合計 {stayCurrency} {formatTicketAmount(staySum)}
+                                                        {!isStayTwd && stayTotalTWD !== null && (
+                                                          <span className="ml-1">(約 NT$ {stayTotalTWD.toLocaleString('en-US')})</span>
+                                                        )}
+                                                      </span>
+                                                    </div>
+                                                  )}
+                                                  {!isStayTwd && stayRate === null && stayResolved.totalAmount > 0 && (
+                                                    <div className="text-[11px] font-bold text-amber-700">
+                                                      {formatMissingRateWarning(stayCurrency)}
+                                                    </div>
+                                                  )}
+                                                </div>
+                                              );
+                                            })() : Number(item.stayDetails.cost) > 0 ? (() => {
+                                              const legacyCurr = item.stayDetails.currency || 'TWD';
+                                              const isLegacyTwd = isTwdCurrency(legacyCurr);
+                                              const legacyRate = getExchangeRate(legacyCurr, currencies);
+                                              const legacyNum = Number(item.stayDetails.cost);
+                                              const legacyFeePct = Number(item.stayDetails.serviceFeePercentage) || 0;
+                                              const legacyPerPerson = stayResolved.perPerson ?? legacyNum;
+                                              const legacyPerPersonTWD = !isLegacyTwd && legacyRate !== null ? Math.round(legacyPerPerson * legacyRate) : null;
+                                              return (
+                                                <div className="bg-white p-3 rounded-2xl border border-[#EAE4D4] space-y-1">
+                                                  <div className="flex justify-between items-center gap-2">
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                      <Bed size={14} className="text-sage"/>
+                                                      <span className="text-xs font-bold text-cocoa font-sans">住宿費用（每人）</span>
+                                                      {item.stayDetails.hasServiceFee && legacyFeePct !== 0 && (
+                                                        <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
+                                                          {legacyFeePct >= 0
+                                                            ? `含手續費 ${formatFeePercentDisplay(legacyFeePct)}%`
+                                                            : `含折扣 ${formatFeePercentDisplay(legacyFeePct)}%`}
+                                                        </span>
+                                                      )}
+                                                    </div>
+                                                    <span className="text-sm font-black text-sage font-sans tabular-nums whitespace-nowrap">
+                                                      {legacyCurr} {formatTicketAmount(legacyPerPerson)}
+                                                    </span>
+                                                  </div>
+                                                  {!isLegacyTwd && legacyRate !== null && legacyPerPersonTWD !== null && (
+                                                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-gray-500 font-sans tabular-nums">
+                                                      <span>匯率 1 {legacyCurr} = NT$ {formatRateDisplay(legacyRate)} · 每人約 NT$ {legacyPerPersonTWD.toLocaleString('en-US')}</span>
+                                                    </div>
+                                                  )}
+                                                  {!isLegacyTwd && legacyRate === null && (
+                                                    <div className="text-[11px] font-bold text-amber-700">
+                                                      {formatMissingRateWarning(legacyCurr)}
+                                                    </div>
+                                                  )}
+                                                </div>
+                                              );
+                                            })() : null}
                                         </div>
                                     )}
                                     {/* Transport Details - Transport Component System */}
@@ -2300,71 +2447,194 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                                             {item.carRental.returnDate} {item.carRental.returnTime}
                                                         </div>
                                                     </div>
-                                                    {Number(item.carRental.estimatedFuelCost) > 0 && (
-                                                        <div className="sm:col-span-2 bg-orange-50/70 rounded-xl px-3 py-2 border border-orange-100 flex items-center justify-between gap-2">
-                                                            <div className="flex items-center gap-1.5 text-sm font-bold text-orange-700">
-                                                                <Fuel size={15} className="text-orange-500 flex-shrink-0"/>
-                                                                <span>每人預估油資</span>
-                                                            </div>
-                                                            <span className="text-[15px] sm:text-base font-black text-orange-700 font-sans tabular-nums tracking-tight">
-                                                                {item.carRental.fuelCurrency} {formatTicketAmount(Number(item.carRental.estimatedFuelCost))}
-                                                            </span>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                                <div className="pt-2 mt-1 border-t border-dashed border-blue-200/60 space-y-1.5">
-                                                    <div className="flex justify-between items-center text-xs sm:text-sm font-bold text-gray-500">
-                                                        <span>基本租金 (每人)</span>
-                                                        <span className="text-sm sm:text-[15px] font-black text-cocoa font-sans tabular-nums tracking-tight">{rentalCurrency} {formatTicketAmount(baseWithFee)}</span>
-                                                    </div>
-                                                    {item.carRental.expenses?.map((exp, idx) => {
-                                                        const expAmt = Number(exp.amount) || 0;
-                                                        const expFeePct = Number(exp.serviceFeePercentage) || 0;
-                                                        const expTotal = expAmt + (exp.hasServiceFee ? (expAmt * expFeePct / 100) : 0);
+                                                    {Number(item.carRental.estimatedFuelCost) > 0 && (() => {
+                                                        const fuelCurr = item.carRental.fuelCurrency || rentalCurrency;
+                                                        const fuelRate = getExchangeRate(fuelCurr, currencies);
+                                                        const fuelNum = Number(item.carRental.estimatedFuelCost);
                                                         return (
-                                                            <div key={idx} className="flex justify-between items-center text-xs sm:text-sm font-bold text-gray-500">
-                                                                <span>• {exp.name} (每人)</span>
-                                                                <span className="text-sm sm:text-[15px] font-black text-cocoa font-sans tabular-nums tracking-tight">{exp.currency || rentalCurrency} {formatTicketAmount(expTotal)}</span>
+                                                            <div className="sm:col-span-2 bg-orange-50/70 rounded-xl px-3 py-2 border border-orange-100 flex items-center justify-between gap-2">
+                                                                <div className="flex items-center gap-1.5 text-sm font-bold text-orange-700">
+                                                                    <Fuel size={15} className="text-orange-500 flex-shrink-0"/>
+                                                                    <span>每人預估油資</span>
+                                                                </div>
+                                                                <span className="text-[15px] sm:text-base font-black text-orange-700 font-sans tabular-nums tracking-tight text-right">
+                                                                    {fuelCurr} {formatTicketAmount(fuelNum)}
+                                                                    {!isTwdCurrency(fuelCurr) && fuelRate !== null && (
+                                                                        <span className="text-xs font-bold text-orange-600/85 ml-1.5">
+                                                                            (約 NT$ {Math.round(fuelNum * fuelRate).toLocaleString('en-US')})
+                                                                        </span>
+                                                                    )}
+                                                                </span>
                                                             </div>
                                                         );
-                                                    })}
-                                                    {missingWarningCode && (
-                                                        <div className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
-                                                            {formatMissingRateWarning(missingWarningCode)}
-                                                        </div>
-                                                    )}
-                                                    <div className="flex justify-between items-center text-sm sm:text-base font-black text-blue-600 pt-2 border-t border-blue-100 mt-1.5 gap-2">
-                                                        <div className="flex flex-col">
-                                                            <span className="flex items-center gap-1.5 flex-wrap">
-                                                                <span>租車總計金額</span>
-                                                                {hasAnyFee && <span className="text-[11px] font-bold text-blue-500/80">(含手續費)</span>}
-                                                            </span>
-                                                            {participantCount > 1 && (
-                                                                <span className="text-xs font-bold text-blue-500/85 font-sans tabular-nums tracking-tight">
-                                                                    每人 {rentalCurrency} {formatTicketAmount(perPersonTotal)} × {participantCount} 人
+                                                    })()}
+                                                </div>
+                                                {(() => {
+                                                    const activeFeeRates = new Set<number>();
+                                                    if (item.carRental.hasServiceFee && baseRental > 0 && baseFeePct !== 0) {
+                                                        activeFeeRates.add(baseFeePct);
+                                                    }
+                                                    item.carRental.expenses?.forEach(exp => {
+                                                        const expAmt = Number(exp.amount) || 0;
+                                                        const expPct = Number(exp.serviceFeePercentage) || 0;
+                                                        if (exp.hasServiceFee && expAmt > 0 && expPct !== 0) {
+                                                            activeFeeRates.add(expPct);
+                                                        }
+                                                    });
+                                                    const singleFeePct = activeFeeRates.size === 1 ? Array.from(activeFeeRates)[0] : null;
+                                                    const isRentalTwd = isTwdCurrency(rentalCurrency);
+                                                    const perPersonRentalTWD = !isRentalTwd && rentalRate !== null ? Math.round(perPersonTotal * rentalRate) : null;
+                                                    const grandRentalTWD = !isRentalTwd && rentalRate !== null ? Math.round(grandTotal * rentalRate) : null;
+                                                    return (
+                                                        <div className="bg-white p-3 rounded-2xl border border-[#EAE4D4] space-y-1.5">
+                                                            {(baseRental > 0 || (item.carRental.expenses && item.carRental.expenses.length > 0)) && (
+                                                                <div className="space-y-1 pb-1.5 border-b border-dashed border-[#EAE4D4]">
+                                                                    <div className="flex justify-between items-center text-xs font-bold text-gray-500 gap-2">
+                                                                        <span className="flex items-center gap-1.5 flex-wrap">
+                                                                            <span>基本租金（每人）</span>
+                                                                            {item.carRental.hasServiceFee && baseFeePct !== 0 && (
+                                                                                <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
+                                                                                    {baseFeePct >= 0
+                                                                                        ? `含手續費 ${formatFeePercentDisplay(baseFeePct)}%`
+                                                                                        : `含折扣 ${formatFeePercentDisplay(baseFeePct)}%`}
+                                                                                </span>
+                                                                            )}
+                                                                        </span>
+                                                                        <span className="text-xs font-black text-cocoa font-sans tabular-nums whitespace-nowrap">{rentalCurrency} {formatTicketAmount(baseWithFee)}</span>
+                                                                    </div>
+                                                                    {item.carRental.expenses?.map((exp, idx) => {
+                                                                        const expAmt = Number(exp.amount) || 0;
+                                                                        const expFeePct = Number(exp.serviceFeePercentage) || 0;
+                                                                        const expTotal = expAmt + (exp.hasServiceFee ? (expAmt * expFeePct / 100) : 0);
+                                                                        return (
+                                                                            <div key={idx} className="flex justify-between items-center text-xs font-bold text-gray-500 gap-2">
+                                                                                <span className="flex items-center gap-1.5 flex-wrap">
+                                                                                    <span>• {exp.name}（每人）</span>
+                                                                                    {exp.hasServiceFee && expFeePct !== 0 && (
+                                                                                        <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
+                                                                                            {expFeePct >= 0
+                                                                                                ? `含手續費 ${formatFeePercentDisplay(expFeePct)}%`
+                                                                                                : `含折扣 ${formatFeePercentDisplay(expFeePct)}%`}
+                                                                                        </span>
+                                                                                    )}
+                                                                                </span>
+                                                                                <span className="text-xs font-black text-cocoa font-sans tabular-nums whitespace-nowrap">{exp.currency || rentalCurrency} {formatTicketAmount(expTotal)}</span>
+                                                                            </div>
+                                                                        );
+                                                                    })}
+                                                                </div>
+                                                            )}
+                                                            <div className="flex justify-between items-center gap-2">
+                                                                <div className="flex items-center gap-2 flex-wrap">
+                                                                    <Car size={14} className="text-sage"/>
+                                                                    <span className="text-xs font-bold text-cocoa font-sans">租車費用（每人）</span>
+                                                                    {hasAnyFee && (
+                                                                        <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
+                                                                            {singleFeePct !== null
+                                                                                ? singleFeePct >= 0
+                                                                                    ? `含手續費 ${formatFeePercentDisplay(singleFeePct)}%`
+                                                                                    : `含折扣 ${formatFeePercentDisplay(singleFeePct)}%`
+                                                                                : '含手續費'}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                <span className="text-sm font-black text-sage font-sans tabular-nums whitespace-nowrap">
+                                                                    {rentalCurrency} {formatTicketAmount(perPersonTotal)}
                                                                 </span>
+                                                            </div>
+                                                            {(!isRentalTwd || participantCount > 1) && (perPersonTotal > 0 || grandTotal > 0) && (
+                                                                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-gray-500 font-sans tabular-nums">
+                                                                    <span>
+                                                                        {!isRentalTwd && rentalRate !== null && perPersonRentalTWD !== null
+                                                                            ? `匯率 1 ${rentalCurrency} = NT$ ${formatRateDisplay(rentalRate)} · 每人約 NT$ ${perPersonRentalTWD.toLocaleString('en-US')}`
+                                                                            : participantCount > 1
+                                                                            ? `${participantCount} 人分攤`
+                                                                            : ''}
+                                                                    </span>
+                                                                    {participantCount > 1 && (
+                                                                        <span>
+                                                                            合計 {rentalCurrency} {formatTicketAmount(grandTotal)}
+                                                                            {!isRentalTwd && grandRentalTWD !== null && (
+                                                                                <span className="ml-1">(約 NT$ {grandRentalTWD.toLocaleString('en-US')})</span>
+                                                                            )}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                            {missingWarningCode && (
+                                                                <div className="text-[11px] font-bold text-amber-700">
+                                                                    {formatMissingRateWarning(missingWarningCode)}
+                                                                </div>
                                                             )}
                                                         </div>
-                                                        <span className="text-base sm:text-lg font-black font-sans tabular-nums tracking-tight whitespace-nowrap">{rentalCurrency} {formatTicketAmount(grandTotal)}</span>
-                                                    </div>
-                                                </div>
+                                                    );
+                                                })()}
                                             </div>
                                         );
                                     })()}
                                     {(item.type === 'spot' || item.type === 'food') && item.spotDetails && (item.spotDetails.hasTicket || (item.type === 'food' && Number(item.spotDetails.ticketCost) > 0)) && (() => {
                                         const baseCost = Number(item.spotDetails.ticketCost) || 0;
                                         const feePct = Number(item.spotDetails.serviceFeePercentage) || 0;
-                                        const totalCost = baseCost + (item.spotDetails.hasServiceFee && baseCost > 0 ? (baseCost * feePct) / 100 : 0);
+                                        const spotCurrency = item.spotDetails.currency || 'TWD';
+                                        const isSpotTwd = isTwdCurrency(spotCurrency);
+                                        const spotRate = getExchangeRate(spotCurrency, currencies);
+                                        const resolvedSpotParticipants =
+                                            item.spotDetails.participants && item.spotDetails.participants.length > 0
+                                                ? resolveParticipantIds(item.spotDetails.participants, members)
+                                                : null;
+                                        const spotPeopleCount = resolvedSpotParticipants
+                                            ? (resolvedSpotParticipants.totalCount > 0 ? resolvedSpotParticipants.totalCount : 1)
+                                            : (members.length > 0 ? members.length : 1);
+                                        const breakdown = computePerPersonCardBreakdown({
+                                            perPersonAmount: baseCost,
+                                            feeEnabled: Boolean(item.spotDetails.hasServiceFee),
+                                            feePercentage: feePct,
+                                            peopleCount: spotPeopleCount,
+                                            exchangeRate: spotRate,
+                                            isTwd: isSpotTwd,
+                                        });
                                         return (
-                                            <div className="bg-white p-3 rounded-2xl border border-[#EAE4D4] flex justify-between items-center gap-2">
-                                                <div className="flex items-center gap-2 flex-wrap">
-                                                    <Ticket size={14} className="text-sage"/>
-                                                    <span className="text-xs font-bold text-cocoa font-sans">{item.type === 'food' ? '餐飲支出' : '預訂門票'}</span>
-                                                    {item.spotDetails.hasServiceFee && feePct !== 0 && (
-                                                        <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">含稅/手續費 {feePct}%</span>
-                                                    )}
+                                            <div className="bg-white p-3 rounded-2xl border border-[#EAE4D4] space-y-1">
+                                                <div className="flex justify-between items-center gap-2">
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                        <Ticket size={14} className="text-sage"/>
+                                                        <span className="text-xs font-bold text-cocoa font-sans">{item.type === 'food' ? '餐飲支出（每人）' : '預訂門票（每人）'}</span>
+                                                        {item.spotDetails.hasServiceFee && feePct !== 0 && (
+                                                            <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
+                                                                {feePct >= 0
+                                                                    ? `含手續費 ${formatFeePercentDisplay(feePct)}%`
+                                                                    : `含折扣 ${formatFeePercentDisplay(feePct)}%`}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <span className="text-sm font-black text-sage font-sans tabular-nums whitespace-nowrap">
+                                                        {spotCurrency} {formatTicketAmount(breakdown.perPersonTotal)}
+                                                    </span>
                                                 </div>
-                                                <span className="text-sm font-black text-sage font-sans tabular-nums">{item.spotDetails.currency || 'TWD'} {formatTicketAmount(totalCost)}</span>
+                                                {(!isSpotTwd || spotPeopleCount > 1) && baseCost > 0 && (
+                                                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-gray-500 font-sans tabular-nums">
+                                                        <span>
+                                                            {!isSpotTwd && breakdown.exchangeRate !== null
+                                                                ? `匯率 1 ${spotCurrency} = NT$ ${formatRateDisplay(breakdown.exchangeRate)} · 每人約 NT$ ${(breakdown.perPersonTWD ?? 0).toLocaleString('en-US')}`
+                                                                : spotPeopleCount > 1
+                                                                ? `${spotPeopleCount} 人分攤`
+                                                                : ''}
+                                                        </span>
+                                                        {spotPeopleCount > 1 && (
+                                                            <span>
+                                                                合計 {spotCurrency} {formatTicketAmount(breakdown.grandTotal)}
+                                                                {!isSpotTwd && breakdown.grandTotalTWD !== null && (
+                                                                    <span className="ml-1">(約 NT$ {breakdown.grandTotalTWD.toLocaleString('en-US')})</span>
+                                                                )}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                )}
+                                                {baseCost > 0 && breakdown.missingRate && (
+                                                    <div className="text-[11px] font-bold text-amber-700">
+                                                        {formatMissingRateWarning(spotCurrency)}
+                                                    </div>
+                                                )}
                                             </div>
                                         );
                                     })()}
