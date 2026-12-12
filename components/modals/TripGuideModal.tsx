@@ -91,9 +91,6 @@ export const TripGuideModal: React.FC<TripGuideModalProps> = ({ isOpen, onClose 
               <span className="text-[15px] font-bold tracking-[0.04em] leading-snug text-[#2D4A3A] dark:text-[#A6D8BA]">
                 Trip Mochi 使用說明
               </span>
-              <span className="text-[13px] font-bold bg-[#FFF0C7] dark:bg-[#3A2C12] text-[#7A4E00] dark:text-[#F3CB7E] rounded-full px-3 py-0.5 whitespace-nowrap">
-                測試中
-              </span>
             </div>
             <button
               type="button"

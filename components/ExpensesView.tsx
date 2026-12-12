@@ -129,9 +129,19 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   useEffect(() => {
     if (members.length === 0) return;
     setForm(prev => {
-      const nextPayer = prev.payer && members.some(m => m.id === prev.payer) ? prev.payer : members[0].id;
-      const nextInvolved = prev.involvedMembers.length === 0 ? members.map(m => m.id) : prev.involvedMembers;
-      if (nextPayer === prev.payer && nextInvolved === prev.involvedMembers) return prev;
+      const resolvedPayer = prev.payer ? resolveSingleMember(prev.payer, members) : null;
+      const nextPayer =
+        resolvedPayer && !resolvedPayer.isMissing && resolvedPayer.id
+          ? resolvedPayer.id
+          : String(members[0].id);
+      const nextInvolved =
+        prev.involvedMembers.length === 0
+          ? members.map(m => String(m.id))
+          : resolveParticipantIds(prev.involvedMembers, members).participantIds;
+      const sameInvolved =
+        nextInvolved.length === prev.involvedMembers.length &&
+        nextInvolved.every((id, i) => id === prev.involvedMembers[i]);
+      if (nextPayer === prev.payer && sameInvolved) return prev;
       return { ...prev, payer: nextPayer, involvedMembers: nextInvolved };
     });
   }, [members]);
@@ -186,13 +196,18 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   const generalExpenses = expenses.filter(e => !e.category || e.category === 'general');
   const fundExpenses = expenses.filter(e => e.category === 'public_fund');
 
+  const resolvedActiveFilter = filter === 'all' ? null : resolveSingleMember(filter, members);
+  const activeFilterId = filter === 'all' ? 'all' : (resolvedActiveFilter?.id || filter);
+  const activeFilterDisplayName =
+    filter === 'all' ? '全部' : (resolvedActiveFilter?.member?.name || filter);
+
   // General Filter (supports both legacy name and canonical member id, no double counting)
-  const filteredGeneralExpenses = filter === 'all' 
+  const filteredGeneralExpenses = activeFilterId === 'all' 
     ? generalExpenses 
     : generalExpenses.filter(e => {
         const resolvedPayer = resolveSingleMember(e.payer, members);
         const resolvedInvolved = resolveParticipantIds(e.involvedMembers, members);
-        return resolvedPayer.id === filter || resolvedInvolved.participantIds.includes(filter);
+        return resolvedPayer.id === activeFilterId || resolvedInvolved.participantIds.includes(activeFilterId);
       });
 
   let missingGeneralRateCount = 0;
@@ -471,10 +486,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
           : (resolvedPayer.id || editForm.payer);
 
       const resolvedSettled = resolveParticipantIds(editingExpense.settledMembers, members);
+      const retainedMissingSettled = resolvedSettled.missingEntries.filter(
+        entry => nextInvolvedMembers.includes(entry) || entry === nextPayer
+      );
       const nextSettled = Array.from(
         new Set([
           ...resolvedSettled.participantIds,
-          ...resolvedSettled.missingEntries,
+          ...retainedMissingSettled,
           ...(!editForm.fundType && nextPayer ? [nextPayer] : []),
         ])
       );
@@ -1037,7 +1055,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 <div className="bg-sage text-white p-6 rounded-[2rem] shadow-hard-sm relative overflow-hidden border-2 border-sage-dark mb-6">
                     <div className="absolute -right-6 -top-6 w-32 h-32 bg-white rounded-full opacity-10 blur-2xl"></div>
                     <p className="opacity-80 text-xs mb-1 font-bold">
-                      {filter === 'all' ? '分帳總支出' : `${members.find(m => m.id === filter)?.name || filter} 的分帳相關`} (TWD)
+                      {activeFilterId === 'all' ? '分帳總支出' : `${activeFilterDisplayName} 的分帳相關`} (TWD)
                     </p>
                     <h2 className="text-4xl font-black tracking-tight truncate font-mono">NT$ {Math.round(totalGeneralTWD).toLocaleString()}</h2>
                     {missingGeneralRateCount > 0 && (
@@ -1057,7 +1075,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                             <div className="space-y-4">
                                 {groupedGeneralExpenses[date].map(exp => {
                                     const resolvedPayer = resolveSingleMember(exp.payer, members);
-                                    const isPayer = filter !== 'all' && resolvedPayer.id === filter;
+                                    const isPayer = activeFilterId !== 'all' && resolvedPayer.id === activeFilterId;
                                     const split = computeMemberExpenseSplit({
                                         amount: Number(exp.amount) || 0,
                                         currency: exp.currency || 'TWD',
@@ -1551,66 +1569,96 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                    editForm.involvedMembers || []
                                )}
 
-                               <div>
-                                   <label className="text-[10px] text-gray-400 block mb-2 font-bold ml-1 flex items-center gap-1"><User size={12}/> 付款人 (誰墊付?)</label>
-                                   <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                                       {members.map(m => (
-                                           <button 
-                                               key={m.id} 
-                                               type="button" 
-                                               onClick={() => setEditForm({...editForm, payer: m.id})} 
-                                               className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-full text-xs border-2 whitespace-nowrap font-bold transition-all ${editForm.payer === m.id ? 'bg-sage text-white border-sage shadow-md' : 'bg-white text-gray-500 border-beige-dark'}`}
-                                           >
-                                               <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span>
-                                               <span>{m.name}</span>
-                                           </button>
-                                       ))}
-                                   </div>
-                               </div>
+                               {(() => {
+                                   const resolvedEditPayer = resolveSingleMember(editForm.payer, members);
+                                   return (
+                                     <div>
+                                         <label className="text-[10px] text-gray-400 block mb-2 font-bold ml-1 flex items-center gap-1"><User size={12}/> 付款人 (誰墊付?)</label>
+                                         {resolvedEditPayer.isMissing && (
+                                             <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5 mb-2 flex items-center gap-1.5">
+                                                 <AlertCircle size={13} className="flex-shrink-0 text-amber-600" />
+                                                 <span>原付款人為「{DELETED_MEMBER_LABEL}」，請在下方重新選擇</span>
+                                             </p>
+                                         )}
+                                         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                                             {members.map(m => (
+                                                 <button 
+                                                     key={m.id} 
+                                                     type="button" 
+                                                     onClick={() => setEditForm({...editForm, payer: m.id})} 
+                                                     className={`flex items-center gap-1.5 pl-2 pr-3.5 py-1.5 rounded-full text-xs border-2 whitespace-nowrap font-bold transition-all ${!resolvedEditPayer.isMissing && resolvedEditPayer.id === String(m.id) ? 'bg-sage text-white border-sage shadow-md' : 'bg-white text-gray-500 border-beige-dark'}`}
+                                                 >
+                                                     <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span>
+                                                     <span>{m.name}</span>
+                                                 </button>
+                                             ))}
+                                         </div>
+                                     </div>
+                                   );
+                               })()}
 
-                               <div className="bg-white p-3 rounded-xl border-2 border-beige-dark shadow-sm">
-                                   <div className="flex justify-between items-center mb-2">
-                                       <label className="text-[10px] text-gray-400 font-bold block flex items-center gap-1"><Users size={12}/> 參與分攤成員</label>
-                                       <div className="flex gap-2">
-                                           <button 
-                                               type="button" 
-                                               onClick={() => setEditForm({...editForm, involvedMembers: members.map(m => m.id)})} 
-                                               className="text-[10px] bg-white border-2 border-beige-dark text-cocoa font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-beige active:scale-95 transition-all"
-                                           >
-                                               全選
-                                           </button>
-                                           <button 
-                                               type="button" 
-                                               onClick={() => setEditForm({...editForm, involvedMembers: []})} 
-                                               className="text-[10px] bg-white border-2 border-beige-dark text-gray-400 font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-gray-50 active:scale-95 transition-all"
-                                           >
-                                               清除
-                                           </button>
-                                       </div>
-                                   </div>
-                                   <div className="flex flex-wrap gap-2">
-                                       {members.map(m => {
-                                           const currentInvolved = resolveParticipantIds(editForm.involvedMembers, members);
-                                           const isChecked = currentInvolved.participantIds.includes(m.id);
-                                           return (
-                                             <button 
-                                                 key={m.id} 
-                                                 type="button" 
-                                                 onClick={() => {
-                                                     const nextIds = isChecked
-                                                       ? currentInvolved.participantIds.filter(id => id !== m.id)
-                                                       : [...currentInvolved.participantIds, m.id];
-                                                     setEditForm({...editForm, involvedMembers: [...nextIds, ...currentInvolved.missingEntries]});
-                                                 }} 
-                                                 className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${isChecked ? 'bg-orange-50 text-orange-500 border-orange-200' : 'bg-white text-gray-400 border-beige-dark'}`}
-                                             >
-                                                 <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={m.avatar} seed={m.name} size={24} /></span>
-                                                 <span>{m.name}</span>
-                                             </button>
-                                           );
-                                       })}
-                                   </div>
-                               </div>
+                               {(() => {
+                                   const currentInvolved = resolveParticipantIds(editForm.involvedMembers, members);
+                                   return (
+                                     <div className="bg-white p-3 rounded-xl border-2 border-beige-dark shadow-sm">
+                                         <div className="flex justify-between items-center mb-2">
+                                             <label className="text-[10px] text-gray-400 font-bold block flex items-center gap-1"><Users size={12}/> 參與分攤成員</label>
+                                             <div className="flex gap-2">
+                                                 <button 
+                                                     type="button" 
+                                                     onClick={() => setEditForm({...editForm, involvedMembers: members.map(m => m.id)})} 
+                                                     className="text-[10px] bg-white border-2 border-beige-dark text-cocoa font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-beige active:scale-95 transition-all"
+                                                 >
+                                                     全選
+                                                 </button>
+                                                 <button 
+                                                     type="button" 
+                                                     onClick={() => setEditForm({...editForm, involvedMembers: []})} 
+                                                     className="text-[10px] bg-white border-2 border-beige-dark text-gray-400 font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-gray-50 active:scale-95 transition-all"
+                                                 >
+                                                     清除
+                                                 </button>
+                                             </div>
+                                         </div>
+                                         <div className="flex flex-wrap gap-2">
+                                             {members.map(m => {
+                                                 const isChecked = currentInvolved.participantIds.includes(String(m.id));
+                                                 return (
+                                                   <button 
+                                                       key={m.id} 
+                                                       type="button" 
+                                                       onClick={() => {
+                                                           const nextIds = isChecked
+                                                             ? currentInvolved.participantIds.filter(id => id !== String(m.id))
+                                                             : [...currentInvolved.participantIds, String(m.id)];
+                                                           setEditForm({...editForm, involvedMembers: [...nextIds, ...currentInvolved.missingEntries]});
+                                                       }} 
+                                                       className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 transition-all ${isChecked ? 'bg-orange-50 text-orange-500 border-orange-200' : 'bg-white text-gray-400 border-beige-dark'}`}
+                                                   >
+                                                       <span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden"><Avatar id={m.avatar} seed={m.name} size={24} /></span>
+                                                       <span>{m.name}</span>
+                                                   </button>
+                                                 );
+                                             })}
+                                             {currentInvolved.missingEntries.map((entry, idx) => (
+                                                 <button
+                                                     key={`edit-missing-${idx}-${entry}`}
+                                                     type="button"
+                                                     onClick={() => {
+                                                         const nextMissing = currentInvolved.missingEntries.filter(item => item !== entry);
+                                                         setEditForm({...editForm, involvedMembers: [...currentInvolved.participantIds, ...nextMissing]});
+                                                     }}
+                                                     title="點擊移除此筆已離開的成員"
+                                                     className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border-2 border-gray-300 bg-gray-100 text-gray-500 hover:bg-red-50 hover:text-red-500 hover:border-red-200 transition-all"
+                                                 >
+                                                     <span>{DELETED_MEMBER_LABEL}</span>
+                                                     <X size={12} />
+                                                 </button>
+                                             ))}
+                                         </div>
+                                     </div>
+                                   );
+                               })()}
 
                                <div className="bg-white p-3 rounded-xl border-2 border-beige-dark shadow-sm">
                                    <div className="flex justify-between items-center mb-2">
@@ -1696,14 +1744,25 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                        </select>
                                    </div>
                                </div>
-                               <div className="bg-white p-3.5 rounded-2xl border-2 border-beige-dark shadow-sm">
-                                   <label className="text-[10px] text-gray-400 block mb-2 font-bold">繳款人 (修正)</label>
-                                   <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                                       {members.map(m => (
-                                           <button key={m.id} type="button" onClick={() => setEditForm({...editForm, payer: m.id})} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${editForm.payer === m.id ? 'bg-teal-500 text-white border-teal-600 shadow-sm' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
-                                       ))}
-                                   </div>
-                               </div>
+                               {(() => {
+                                   const resolvedDepositPayer = resolveSingleMember(editForm.payer, members);
+                                   return (
+                                     <div className="bg-white p-3.5 rounded-2xl border-2 border-beige-dark shadow-sm">
+                                         <label className="text-[10px] text-gray-400 block mb-2 font-bold">繳款人 (修正)</label>
+                                         {resolvedDepositPayer.isMissing && (
+                                             <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5 mb-2 flex items-center gap-1.5">
+                                                 <AlertCircle size={13} className="flex-shrink-0 text-amber-600" />
+                                                 <span>原繳款人為「{DELETED_MEMBER_LABEL}」，請在下方重新選擇</span>
+                                             </p>
+                                         )}
+                                         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                                             {members.map(m => (
+                                                 <button key={m.id} type="button" onClick={() => setEditForm({...editForm, payer: m.id})} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-xl text-xs border-2 whitespace-nowrap font-bold transition-all ${!resolvedDepositPayer.isMissing && resolvedDepositPayer.id === String(m.id) ? 'bg-teal-500 text-white border-teal-600 shadow-sm' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
+                                             ))}
+                                         </div>
+                                     </div>
+                                   );
+                               })()}
                            </div>
                        )}
 
@@ -1739,23 +1798,60 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                    <label className="text-[10px] text-gray-400 block mb-1 font-bold">項目名稱</label>
                                    <AutoWrapInput value={editForm.title} onChange={e => setEditForm({...editForm, title: e.target.value})} className="w-full bg-transparent text-cocoa outline-none font-bold" placeholder="項目名稱" />
                                </div>
-                               <div className="bg-white p-3.5 rounded-2xl border-2 border-beige-dark shadow-sm">
-                                   <label className="text-[10px] text-gray-400 block mb-2 font-bold">參與分攤成員</label>
-                                   <div className="flex flex-wrap gap-2">
-                                       {members.map(m => {
-                                           const currentInvolved = resolveParticipantIds(editForm.involvedMembers, members);
-                                           const isChecked = currentInvolved.participantIds.includes(m.id);
-                                           return (
-                                             <button key={m.id} type="button" onClick={() => {
-                                                 const nextIds = isChecked
-                                                   ? currentInvolved.participantIds.filter(id => id !== m.id)
-                                                   : [...currentInvolved.participantIds, m.id];
-                                                 setEditForm({...editForm, involvedMembers: [...nextIds, ...currentInvolved.missingEntries]});
-                                             }} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 whitespace-nowrap transition-all ${isChecked ? 'bg-red-400 text-white border-red-500 shadow-sm' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
-                                           );
-                                       })}
-                                   </div>
-                               </div>
+                               {(() => {
+                                   const currentInvolved = resolveParticipantIds(editForm.involvedMembers, members);
+                                   return (
+                                     <div className="bg-white p-3.5 rounded-2xl border-2 border-beige-dark shadow-sm">
+                                         <div className="flex justify-between items-center mb-2">
+                                             <label className="text-[10px] text-gray-400 block font-bold">參與分攤成員</label>
+                                             <div className="flex gap-2">
+                                                 <button
+                                                     type="button"
+                                                     onClick={() => setEditForm({...editForm, involvedMembers: members.map(m => m.id)})}
+                                                     className="text-[10px] bg-white border-2 border-beige-dark text-cocoa font-bold px-3 py-1 rounded-lg shadow-sm hover:bg-beige active:scale-95 transition-all"
+                                                 >
+                                                     全選
+                                                 </button>
+                                                 <button
+                                                     type="button"
+                                                     onClick={() => setEditForm({...editForm, involvedMembers: []})}
+                                                     className="text-[10px] bg-white border-2 border-beige-dark text-gray-400 font-bold px-3 py-1 rounded-lg shadow-sm hover:bg-gray-50 active:scale-95 transition-all"
+                                                 >
+                                                     清除
+                                                 </button>
+                                             </div>
+                                         </div>
+                                         <div className="flex flex-wrap gap-2">
+                                             {members.map(m => {
+                                                 const isChecked = currentInvolved.participantIds.includes(String(m.id));
+                                                 return (
+                                                   <button key={m.id} type="button" onClick={() => {
+                                                       const nextIds = isChecked
+                                                         ? currentInvolved.participantIds.filter(id => id !== String(m.id))
+                                                         : [...currentInvolved.participantIds, String(m.id)];
+                                                       setEditForm({...editForm, involvedMembers: [...nextIds, ...currentInvolved.missingEntries]});
+                                                   }} className={`flex items-center gap-1.5 pl-2 pr-3 py-1.5 rounded-lg text-xs font-bold border-2 whitespace-nowrap transition-all ${isChecked ? 'bg-red-400 text-white border-red-500 shadow-sm' : 'bg-beige/40 text-gray-500 border-beige-dark'}`}><span aria-hidden="true" className="inline-flex flex-none rounded-full overflow-hidden bg-white"><Avatar id={m.avatar} seed={m.name} size={24} /></span><span>{m.name}</span></button>
+                                                 );
+                                             })}
+                                             {currentInvolved.missingEntries.map((entry, idx) => (
+                                                 <button
+                                                     key={`fund-edit-missing-${idx}-${entry}`}
+                                                     type="button"
+                                                     onClick={() => {
+                                                         const nextMissing = currentInvolved.missingEntries.filter(item => item !== entry);
+                                                         setEditForm({...editForm, involvedMembers: [...currentInvolved.participantIds, ...nextMissing]});
+                                                     }}
+                                                     title="點擊移除此筆已離開的成員"
+                                                     className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border-2 border-gray-300 bg-gray-100 text-gray-500 hover:bg-red-50 hover:text-red-500 hover:border-red-200 transition-all"
+                                                 >
+                                                     <span>{DELETED_MEMBER_LABEL}</span>
+                                                     <X size={12} />
+                                                 </button>
+                                             ))}
+                                         </div>
+                                     </div>
+                                   );
+                               })()}
                            </div>
                        )}
                    </div>

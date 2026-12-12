@@ -6,10 +6,12 @@ import type {
   Comment,
   Expense,
   Journal,
+  Member,
   ScheduleItem,
   TodoItem,
   TravelDocument,
 } from '../../types';
+import { hasDuplicateMemberName, normalizeMemberNameKey } from './participants';
 
 export interface MemberPlanningListsInput {
   todo: TodoItem[];
@@ -23,6 +25,7 @@ export interface ApplyMemberRenameParams {
   memberId: string;
   oldName: string;
   newName: string;
+  members?: Member[];
   scheduleItems?: ScheduleItem[];
   expenses?: Expense[];
   bookingFlights?: BookingFlight[];
@@ -53,12 +56,22 @@ export interface ApplyMemberRenameResult {
   hasAnyReferenceChanges: boolean;
 }
 
-const createOldNameMatcher = (oldName: string) => {
+const createOldNameMatcher = (
+  oldName: string,
+  memberId: string,
+  members?: Member[]
+) => {
   const oldTrimmed = oldName.trim();
+  const oldNormalized = normalizeMemberNameKey(oldName);
+  const allowNormalizedFallback =
+    oldNormalized !== '' &&
+    (!members || !hasDuplicateMemberName(oldName, members, memberId));
+
   return (value: unknown): value is string => {
     if (typeof value !== 'string') return false;
     if (value === oldName) return true;
-    return oldTrimmed !== '' && value.trim() === oldTrimmed;
+    if (oldTrimmed !== '' && value.trim() === oldTrimmed) return true;
+    return allowNormalizedFallback && normalizeMemberNameKey(value) === oldNormalized;
   };
 };
 
@@ -75,10 +88,11 @@ const migrateIdArray = (
   const seen = new Set<string>();
   const next: string[] = [];
 
-  for (const raw of entries) {
-    if (typeof raw !== 'string') continue;
-    if (matchesOldName(raw)) {
-      if (raw !== memberId) {
+  for (const rawInput of entries) {
+    if (typeof rawInput !== 'string' && typeof rawInput !== 'number') continue;
+    const raw = String(rawInput);
+    if ((raw.trim() === memberId && rawInput !== memberId) || matchesOldName(raw)) {
+      if (rawInput !== memberId) {
         matchedAny = true;
       }
       if (!seen.has(memberId)) {
@@ -168,9 +182,10 @@ export function applyMemberRenameAcrossTrip(
   params: ApplyMemberRenameParams
 ): ApplyMemberRenameResult {
   const {
-    memberId,
+    memberId: rawMemberId,
     oldName,
     newName,
+    members,
     scheduleItems = [],
     expenses = [],
     bookingFlights = [],
@@ -181,8 +196,10 @@ export function applyMemberRenameAcrossTrip(
     journals = [],
   } = params;
 
-  const trimmedNewName = newName.trim();
-  if (!memberId || !oldName.trim() || !trimmedNewName || oldName === trimmedNewName) {
+  const memberId = rawMemberId !== undefined && rawMemberId !== null ? String(rawMemberId).trim() : '';
+  const safeOldName = typeof oldName === 'string' ? oldName : '';
+  const trimmedNewName = typeof newName === 'string' ? newName.trim() : '';
+  if (!memberId || !safeOldName.trim() || !trimmedNewName || safeOldName === trimmedNewName) {
     return {
       updatedScheduleItems: scheduleItems,
       changedScheduleItems: [],
@@ -204,7 +221,7 @@ export function applyMemberRenameAcrossTrip(
     };
   }
 
-  const matchesOldName = createOldNameMatcher(oldName);
+  const matchesOldName = createOldNameMatcher(safeOldName, memberId, members);
 
   // 1. Schedule Items (stayDetails, flightDetails, transitDetails, carRental, spotDetails)
   const changedScheduleItems: ScheduleItem[] = [];
@@ -295,11 +312,13 @@ export function applyMemberRenameAcrossTrip(
   let expensesChanged = false;
   const updatedExpenses = expenses.map((exp) => {
     if (!exp) return exp;
+    const rawPayer = (exp as { payer?: unknown }).payer;
+    const payerStr = typeof rawPayer === 'string' ? rawPayer : typeof rawPayer === 'number' ? String(rawPayer) : '';
     const payerChanged =
-      exp.payer !== '公費' &&
-      exp.payer.trim() !== '公費' &&
-      matchesOldName(exp.payer) &&
-      exp.payer !== memberId;
+      payerStr !== '' &&
+      payerStr !== '公費' &&
+      payerStr.trim() !== '公費' &&
+      ((matchesOldName(payerStr) && rawPayer !== memberId) || (payerStr.trim() === memberId && rawPayer !== memberId));
     const involvedRes = migrateIdArray(exp.involvedMembers, memberId, matchesOldName);
     const settledRes = migrateIdArray(exp.settledMembers, memberId, matchesOldName);
     const commentsRes = migrateComments(exp.comments, memberId, matchesOldName);

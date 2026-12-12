@@ -93,17 +93,34 @@ export const useMembersData = (
       return false;
     }
 
-    const oldMember = members.find(m => m.id === updated.id);
-    const normalized = { ...updated, name: trimmed };
-    const updatedMembers = members.map(m => m.id === normalized.id ? normalized : m);
+    const targetId = String(updated.id);
+    const prevMembers = members;
+    const oldMember = members.find(m => String(m.id) === targetId);
+    const canonicalId = oldMember ? String(oldMember.id) : targetId;
+    const normalized = { ...updated, id: canonicalId, name: trimmed };
+    const updatedMembers = members.map(m => String(m.id) === canonicalId ? normalized : m);
 
     const syncCtx = syncContextRef?.current;
+    const prevSnapshot = syncCtx
+      ? {
+          scheduleItems: syncCtx.scheduleItems,
+          expenses: syncCtx.expenses,
+          bookingFlights: syncCtx.bookingFlights,
+          bookingAccommodations: syncCtx.bookingAccommodations,
+          bookingCarRentals: syncCtx.bookingCarRentals,
+          bookingTickets: syncCtx.bookingTickets,
+          planningLists: syncCtx.planningLists,
+          journals: syncCtx.journals,
+        }
+      : null;
+
     const migration =
       oldMember && oldMember.name !== trimmed && syncCtx
         ? applyMemberRenameAcrossTrip({
             memberId: normalized.id,
             oldName: oldMember.name,
             newName: trimmed,
+            members,
             scheduleItems: syncCtx.scheduleItems,
             expenses: syncCtx.expenses,
             bookingFlights: syncCtx.bookingFlights,
@@ -146,6 +163,34 @@ export const useMembersData = (
 
     updateTripMemberAndReferences(currentTripId, updatedMembers, migration).catch((err) => {
       console.error('Failed to update member:', err);
+      setMembers(prevMembers);
+      const latestCtx = syncContextRef?.current;
+      if (migration && prevSnapshot && latestCtx) {
+        if (migration.changedScheduleItems.length > 0) {
+          latestCtx.setScheduleItems(prevSnapshot.scheduleItems);
+        }
+        if (migration.expensesChanged) {
+          latestCtx.setExpenses(prevSnapshot.expenses);
+        }
+        if (migration.changedBookingFlights.length > 0) {
+          latestCtx.setBookingFlights(prevSnapshot.bookingFlights);
+        }
+        if (migration.changedBookingAccommodations.length > 0) {
+          latestCtx.setBookingAccommodations(prevSnapshot.bookingAccommodations);
+        }
+        if (migration.changedBookingCarRentals.length > 0) {
+          latestCtx.setBookingCarRentals(prevSnapshot.bookingCarRentals);
+        }
+        if (migration.ticketsChanged) {
+          latestCtx.setBookingTickets(prevSnapshot.bookingTickets);
+        }
+        if (migration.planningChanged) {
+          latestCtx.setPlanningLists(prevSnapshot.planningLists as PlanningListsState);
+        }
+        if (migration.changedJournals.length > 0) {
+          latestCtx.setJournals(prevSnapshot.journals);
+        }
+      }
       onError?.(formatTripErrorMessage(err));
     });
     return true;

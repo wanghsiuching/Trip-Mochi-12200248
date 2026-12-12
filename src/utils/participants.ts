@@ -33,13 +33,27 @@ export function resolveParticipantIds(
   const byId = new Map<string, Member>();
   const byExactName = new Map<string, Member>();
   const byTrimmedName = new Map<string, Member>();
+  const byNormalizedName = new Map<string, Member | null>();
 
   members.forEach((m) => {
     if (!m) return;
-    if (m.id) byId.set(m.id, m);
-    if (m.name) {
+    const idStr = m.id !== undefined && m.id !== null ? String(m.id).trim() : '';
+    if (idStr) {
+      byId.set(String(m.id), m);
+      byId.set(idStr, m);
+    }
+    if (typeof m.name === 'string' && m.name) {
       byExactName.set(m.name, m);
       byTrimmedName.set(m.name.trim(), m);
+      const norm = normalizeMemberNameKey(m.name);
+      if (norm) {
+        const existing = byNormalizedName.get(norm);
+        if (existing === undefined) {
+          byNormalizedName.set(norm, m);
+        } else if (existing && String(existing.id) !== String(m.id)) {
+          byNormalizedName.set(norm, null); // ambiguous legacy duplicate
+        }
+      }
     }
   });
 
@@ -49,8 +63,9 @@ export function resolveParticipantIds(
   const missingEntries: string[] = [];
   const participantNames: string[] = [];
 
-  for (const raw of rawList) {
-    if (typeof raw !== 'string') continue;
+  for (const rawInput of rawList) {
+    if (typeof rawInput !== 'string' && typeof rawInput !== 'number') continue;
+    const raw = String(rawInput);
     const trimmed = raw.trim();
     if (!trimmed) continue;
 
@@ -63,16 +78,21 @@ export function resolveParticipantIds(
       continue;
     }
 
+    const norm = normalizeMemberNameKey(raw);
+    const matchedNormalized = norm ? byNormalizedName.get(norm) : null;
     const matched =
       byId.get(raw) ||
       byId.get(trimmed) ||
       byExactName.get(raw) ||
-      byTrimmedName.get(trimmed);
+      byTrimmedName.get(trimmed) ||
+      matchedNormalized ||
+      undefined;
 
     if (matched) {
-      if (!seenIds.has(matched.id)) {
-        seenIds.add(matched.id);
-        participantIds.push(matched.id);
+      const canonicalId = String(matched.id);
+      if (!seenIds.has(canonicalId)) {
+        seenIds.add(canonicalId);
+        participantIds.push(canonicalId);
         participantNames.push(matched.name);
       }
     } else if (!seenMissing.has(trimmed)) {
@@ -98,11 +118,12 @@ export function resolveParticipantIds(
  * 解析單一成員欄位（例如付款人 payer）
  */
 export function resolveSingleMember(
-  entry: string | undefined,
+  entry: string | number | undefined | null,
   members: Member[] = [],
   fallbackDeletedLabel: string = DELETED_MEMBER_LABEL
 ): ResolvedSingleMember {
-  const raw = typeof entry === 'string' ? entry.trim() : '';
+  const entryStr = typeof entry === 'string' ? entry : typeof entry === 'number' ? String(entry) : '';
+  const raw = entryStr.trim();
   if (!raw) {
     return {
       id: '',
@@ -131,12 +152,28 @@ export function resolveSingleMember(
     };
   }
 
-  const matched = members.find(
-    (m) => m.id === entry || m.id === raw || m.name === entry || m.name.trim() === raw
-  );
+  let matched = members.find((m) => {
+    if (!m) return false;
+    const mId = m.id !== undefined && m.id !== null ? String(m.id) : '';
+    const mName = typeof m.name === 'string' ? m.name : '';
+    return mId === entryStr || mId.trim() === raw || mName === entryStr || mName.trim() === raw;
+  });
+
+  if (!matched) {
+    const norm = normalizeMemberNameKey(raw);
+    if (norm) {
+      const normMatches = members.filter(
+        (m) => m && typeof m.name === 'string' && normalizeMemberNameKey(m.name) === norm
+      );
+      if (normMatches.length === 1) {
+        matched = normMatches[0];
+      }
+    }
+  }
+
   if (matched) {
     return {
-      id: matched.id,
+      id: String(matched.id),
       name: matched.name,
       member: matched,
       isMissing: false,
@@ -172,7 +209,12 @@ export function hasDuplicateMemberName(
 ): boolean {
   const normalized = normalizeMemberNameKey(name);
   if (!normalized) return false;
-  return members.some((m) => m.id !== excludeId && normalizeMemberNameKey(m.name || '') === normalized);
+  const excludeStr = excludeId !== undefined ? String(excludeId) : undefined;
+  return members.some(
+    (m) =>
+      (excludeStr === undefined || String(m.id) !== excludeStr) &&
+      normalizeMemberNameKey(m.name || '') === normalized
+  );
 }
 
 /**

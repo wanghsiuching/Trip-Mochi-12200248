@@ -1791,24 +1791,36 @@ export const updateTripMemberAndReferences = async (
         }
       }
 
-      const subBatches = partitionWritesIntoBatches(subWrites, 100, 2_000_000);
+      const MAX_BATCH_BYTES = 2_000_000;
+      let rootBytes = 1024;
+      try {
+        rootBytes = JSON.stringify(rootPayload).length + 512;
+      } catch {
+        rootBytes = 1024;
+      }
 
-      const firstBatch = writeBatch(db);
-      firstBatch.set(tripRef, rootPayload, { merge: true });
+      const subBatches = partitionWritesIntoBatches(subWrites, 100, MAX_BATCH_BYTES);
+      let rootSubBatch: SubcollectionWriteOp[] = [];
+      let preRootBatches: SubcollectionWriteOp[][] = subBatches;
+
       if (subBatches.length > 0) {
-        for (const op of subBatches[0]) {
-          firstBatch.set(
-            doc(db, 'trips', tripId, op.collectionName, op.docId),
-            op.data,
-            { merge: true }
-          );
+        let lastBatchBytes = 0;
+        const lastBatch = subBatches[subBatches.length - 1];
+        try {
+          lastBatchBytes = lastBatch.reduce((sum, op) => sum + JSON.stringify(op.data).length + 256, 0);
+        } catch {
+          lastBatchBytes = MAX_BATCH_BYTES;
+        }
+        if (rootBytes + lastBatchBytes <= MAX_BATCH_BYTES && lastBatch.length < 100) {
+          rootSubBatch = lastBatch;
+          preRootBatches = subBatches.slice(0, -1);
         }
       }
-      await firstBatch.commit();
 
-      for (let i = 1; i < subBatches.length; i++) {
+      // 先寫入溢出的子集合遷移（改名完成前舊名與 memberId 皆可解析），再寫入主文件 members/expenses
+      for (const batchOps of preRootBatches) {
         const extraBatch = writeBatch(db);
-        for (const op of subBatches[i]) {
+        for (const op of batchOps) {
           extraBatch.set(
             doc(db, 'trips', tripId, op.collectionName, op.docId),
             op.data,
@@ -1817,6 +1829,17 @@ export const updateTripMemberAndReferences = async (
         }
         await extraBatch.commit();
       }
+
+      const finalBatch = writeBatch(db);
+      finalBatch.set(tripRef, rootPayload, { merge: true });
+      for (const op of rootSubBatch) {
+        finalBatch.set(
+          doc(db, 'trips', tripId, op.collectionName, op.docId),
+          op.data,
+          { merge: true }
+        );
+      }
+      await finalBatch.commit();
     } catch (error) {
       console.error('Failed to update member and references:', error);
       throw new Error(formatTripErrorMessage(error, '更新成員與關聯資料失敗'));

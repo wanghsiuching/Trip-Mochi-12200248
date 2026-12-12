@@ -805,7 +805,7 @@ export const FreePlanGuideContent: React.FC = () => {
               ref={mailCodeRef}
               className="font-mono font-bold text-[17px] bg-[#FFFDF6] dark:bg-[#1F1A17] border-2 border-dashed border-[#E6DCC8] dark:border-[#40362E] rounded-xl px-3.5 py-1.5 select-all [overflow-wrap:anywhere] text-[#3F2E24] dark:text-[#F4EBDD]"
             >
-              （信箱待填）
+              hunter_nater@hotmail.com
             </code>
             <button
               type="button"

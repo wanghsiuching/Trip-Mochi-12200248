@@ -300,9 +300,9 @@ export const ExpenseDistributionChart: React.FC<ExpenseDistributionChartProps> =
       </div>
 
       {isExpanded && (
-        <div className="mt-5 pt-4 border-t-2 border-dashed border-beige-dark animate-scale-in">
-          {/* Main layout: Chart on Left / Legend on Right */}
-          <div className="flex flex-col md:flex-row items-center gap-6">
+        <div className="@container mt-5 pt-4 border-t-2 border-dashed border-beige-dark animate-scale-in">
+          {/* Main layout: Chart on Left / Legend on Right when container is wide enough */}
+          <div className="flex flex-col @xl:flex-row items-center gap-6">
             {/* D3 Donut Chart Centerpiece */}
             <div className="relative w-48 h-48 flex-shrink-0 flex items-center justify-center">
               <svg 
@@ -364,7 +364,7 @@ export const ExpenseDistributionChart: React.FC<ExpenseDistributionChartProps> =
             </div>
 
             {/* Category Legend & Breakdown Cards */}
-            <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="flex-1 w-full grid grid-cols-1 @lg:grid-cols-2 gap-2.5">
               {categoryData.map(cat => {
                 const Icon = cat.icon;
                 const isSelected = (hoveredCategory || selectedCategory) === cat.key;

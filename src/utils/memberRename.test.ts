@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { applyMemberRenameAcrossTrip } from './memberRename';
-import { hasDuplicateMemberName, validateMemberName } from './participants';
+import {
+  hasDuplicateMemberName,
+  resolveParticipantIds,
+  resolveSingleMember,
+  validateMemberName,
+} from './participants';
 import { resolveStayDetails } from './splitCost';
 import type {
   BookingAccommodation,
@@ -391,5 +396,118 @@ describe('成員更名同步與重複名稱限制', () => {
     expect(validateMemberName('Show', members, 'm2')).toBe('成員名稱不可重複，請使用不同姓名');
     expect(validateMemberName('Show', members, 'm1')).toBeNull();
     expect(validateMemberName('新旅伴', members)).toBeNull();
+  });
+
+  it('分帳紀錄含空值付款人、大小寫／多餘空白差異或數字型舊 ID 時，更名同步不中斷且不會變為「已離開的成員」', () => {
+    const legacyMembers = [
+      { id: 1 as unknown as string, name: 'Alice Chen' },
+      { id: 'm2', name: 'Bob' },
+    ];
+
+    const expenses = [
+      {
+        id: 'exp-missing-payer',
+        amount: 200,
+        title: '零食',
+        currency: 'TWD',
+        payer: undefined as unknown as string,
+        paymentMethod: '現金',
+        location: '',
+        image: null,
+        date: '2026-05-01',
+        time: '12:00',
+        involvedMembers: ['alice   chen', 'm2'],
+        settledMembers: ['ALICE CHEN'],
+      },
+      {
+        id: 'exp-numeric-id',
+        amount: 1000,
+        title: '交通票',
+        currency: 'TWD',
+        payer: 1 as unknown as string,
+        paymentMethod: '現金',
+        location: '',
+        image: null,
+        date: '2026-05-01',
+        time: '14:00',
+        involvedMembers: [1 as unknown as string, 'm2'],
+      },
+      {
+        id: 'exp-deposit',
+        amount: 3000,
+        title: '公費入金',
+        currency: 'TWD',
+        payer: ' alice  chen ',
+        paymentMethod: '現金',
+        location: '',
+        image: null,
+        date: '2026-05-01',
+        time: '09:00',
+        category: 'public_fund',
+        fundType: 'deposit',
+        involvedMembers: [],
+      },
+    ] as Expense[];
+
+    const result = applyMemberRenameAcrossTrip({
+      memberId: '1',
+      oldName: 'Alice Chen',
+      newName: '小愛',
+      members: legacyMembers,
+      expenses,
+    });
+
+    expect(result.expensesChanged).toBe(true);
+    expect(result.updatedExpenses[0].involvedMembers).toEqual(['1', 'm2']);
+    expect(result.updatedExpenses[0].settledMembers).toEqual(['1']);
+    expect(result.updatedExpenses[1].payer).toBe('1');
+    expect(result.updatedExpenses[1].involvedMembers).toEqual(['1', 'm2']);
+    expect(result.updatedExpenses[2].payer).toBe('1');
+
+    const renamedMembers: Member[] = [
+      { id: '1', name: '小愛' },
+      { id: 'm2', name: 'Bob' },
+    ];
+    expect(resolveSingleMember(result.updatedExpenses[1].payer, renamedMembers).name).toBe('小愛');
+    expect(resolveSingleMember(result.updatedExpenses[2].payer, renamedMembers).isMissing).toBe(false);
+    expect(resolveParticipantIds(result.updatedExpenses[0].involvedMembers, renamedMembers)).toMatchObject({
+      participantIds: ['1', 'm2'],
+      participantNames: ['小愛', 'Bob'],
+      missingEntries: [],
+      hasDeletedMembers: false,
+    });
+  });
+
+  it('舊行程若同時存在僅大小寫不同的兩位成員，更名不應誤遷另一位成員的紀錄', () => {
+    const duplicateLegacyMembers: Member[] = [
+      { id: 'm1', name: 'Show' },
+      { id: 'm2', name: 'show' },
+    ];
+    const expenses: Expense[] = [
+      {
+        id: 'exp-1',
+        amount: 300,
+        title: '咖啡',
+        currency: 'TWD',
+        payer: 'show',
+        paymentMethod: '現金',
+        location: '',
+        image: null,
+        date: '2026-05-01',
+        time: '15:00',
+        involvedMembers: ['Show', 'show'],
+      },
+    ];
+
+    const result = applyMemberRenameAcrossTrip({
+      memberId: 'm1',
+      oldName: 'Show',
+      newName: '大秀',
+      members: duplicateLegacyMembers,
+      expenses,
+    });
+
+    expect(result.updatedExpenses[0].payer).toBe('show');
+    expect(result.updatedExpenses[0].involvedMembers).toEqual(['m1', 'show']);
   });
 });
