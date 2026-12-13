@@ -89,7 +89,7 @@ import { TripAccessModal } from './src/components/trip/TripAccessModal';
 import { joinTripWithInviteCode } from './src/services/inviteService';
 import { isSuperAdminUid } from './src/constants/admin';
 import { MochiAvatar } from './components/MochiAvatar';
-import { JournalSticker, TornPaperEdge, WashiTape } from './components/JournalDecorations';
+import { JournalSticker, TornPaperEdge, TripMochiWordmark, WashiTape } from './components/JournalDecorations';
 
 const LazyAdminConsoleModal = React.lazy(() => import('./src/components/admin/AdminConsoleModal'));
 
@@ -1362,7 +1362,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
               <WashiTape tone="sage" className="absolute -top-2 left-1/2 -translate-x-1/2 -rotate-2" />
               <MochiAvatar variant="loading" interactive={false} size={92} ariaLabel="Trip Mochi 載入中" />
             </div>
-            <h1 className="text-4xl font-black text-[color:var(--mochi-sage-deep,#2D4A3A)] tracking-[0.06em] mb-3">Trip Mochi</h1>
+            <TripMochiWordmark as="h1" size="xl" className="mb-3" />
             <div className="bg-[color:var(--mochi-sage,#88C9A1)] text-white px-6 py-2 rounded-full text-lg font-bold tracking-wider shadow-hard-sm">載入旅程中...</div>
         </div>
       </div>
@@ -1378,9 +1378,9 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
          <div className="text-left flex items-center gap-3 min-w-0">
            <MochiAvatar size={46} variant="idle" ariaLabel="Trip Mochi 吉祥物" />
            <div className="min-w-0">
-             <div className="inline-flex items-center gap-1 mb-0.5">
-               <span className="text-xs font-black tracking-[0.08em] text-[color:var(--mochi-sage-dark,#4A6F52)]">Trip Mochi</span>
-               <JournalSticker type="plane" size={14} className="rotate-6" />
+             <div className="inline-flex items-center gap-1.5 mb-1">
+               <TripMochiWordmark size="xs" />
+               <JournalSticker type="plane" size={18} className="rotate-6" />
              </div>
              <h1 className="text-2xl font-black text-[color:var(--mochi-cocoa,#5A4D41)] tracking-tight leading-tight">我的旅遊手帳</h1>
              <p className="text-[color:var(--mochi-cocoa-light,#7A6D61)] font-bold text-xs mt-0.5">準備好出發了嗎？</p>
@@ -1443,14 +1443,17 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
         </div>
       </div>
       <div className="w-full flex-1 overflow-y-auto pb-10 no-scrollbar relative z-10">
-        <h2 className="text-sm font-bold text-gray-400 tracking-widest mb-4 uppercase text-left pl-2">我的收藏</h2>
+        <h2 className="text-sm font-bold text-gray-400 tracking-widest mb-4 uppercase text-left pl-2 inline-flex items-center gap-1.5">
+          <span>我的收藏</span>
+          <JournalSticker type="heart" size={16} className="-rotate-6 opacity-90" />
+        </h2>
         <div className="flex flex-col gap-3">
         {savedTrips.length === 0 ? (
           <div className="relative py-10 px-6 mochi-stitch-border rounded-3xl bg-white/80 flex flex-col items-center justify-center text-[color:var(--mochi-cocoa-light,#7A6D61)]">
             <WashiTape tone="amber" className="absolute -top-2 left-1/2 -translate-x-1/2 -rotate-2" />
             <div className="relative mb-2">
               <MochiAvatar size={74} variant="sleepy" interactive={false} ariaLabel="還沒有行程的 Mochi" />
-              <JournalSticker type="suitcase" size={20} className="absolute -right-3 bottom-1 rotate-12" />
+              <JournalSticker type="suitcase" size={22} className="absolute -right-3 bottom-1 rotate-12" />
             </div>
             <p className="font-black text-[color:var(--mochi-cocoa,#5A4D41)]">還沒有行程</p>
             <p className="text-xs font-bold text-[color:var(--mochi-cocoa-light,#7A6D61)] mt-1">點擊上方建立第一本旅遊手帳吧！</p>
@@ -1520,7 +1523,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
     <div className={`min-h-screen ${THEME.colors.bg}`}>
       <div className="max-w-md mx-auto min-h-screen relative shadow-2xl bg-beige">
         <header 
-          className="relative px-5 sm:px-6 pb-0 bg-[color:var(--mochi-cream,#F7F4EB)] mochi-dot-grid pt-safe overflow-visible"
+          className="relative px-5 sm:px-6 pb-7 mochi-torn-header mochi-dot-grid pt-safe"
           style={{ paddingTop: 'max(1.25rem, calc(env(safe-area-inset-top) + 0.75rem))' }}
         >
           {/* Subtle corner washi tape & sticker accent */}
@@ -1535,12 +1538,10 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
               <ChevronLeft size={16} strokeWidth={3}/> 返回首頁
             </button>
 
-            <div className="inline-flex items-center gap-1.5 min-w-0 px-2.5 py-1 rounded-2xl bg-white/90 border border-dashed border-[color:var(--mochi-cream-dark,#E0E5D5)] shadow-2xs relative">
-              <MochiAvatar size={30} variant="idle" ariaLabel="Trip Mochi 吉祥物" />
-              <span className="text-sm sm:text-[15px] font-black tracking-[0.07em] text-[color:var(--mochi-sage-deep,#2D4A3A)] whitespace-nowrap">
-                Trip Mochi
-              </span>
-              <JournalSticker type="star" size={14} className="hidden sm:block -mr-0.5 rotate-12" />
+            <div className="inline-flex items-center gap-1.5 min-w-0">
+              <MochiAvatar size={32} variant="idle" ariaLabel="Trip Mochi 吉祥物" />
+              <TripMochiWordmark size="sm" />
+              <JournalSticker type="star" size={16} className="shrink-0 rotate-12 opacity-90" />
             </div>
 
             {activeTab === 'schedule' ? (
@@ -1562,7 +1563,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
             <h1 className="text-xl sm:text-2xl font-black text-cocoa tracking-tight break-words leading-snug min-w-0">
               {currentTripName}
             </h1>
-            <JournalSticker type="plane" size={18} className="shrink-0 opacity-85 rotate-6" />
+            <JournalSticker type="plane" size={21} className="shrink-0 opacity-90 rotate-6" />
           </div>
 
           {/* Limit & Validity Badges Row */}
@@ -1702,7 +1703,6 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
               isReadOnly={isReadOnly}
             />
           )}
-          <TornPaperEdge className="-mx-5 sm:-mx-6 mt-3" />
         </header>
 
         <main className="min-h-[calc(100vh-160px)]">
@@ -1906,53 +1906,87 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                <div className="px-2.5 sm:px-4 pt-2">
                   {/* 今日旅遊 TIP 摘要卡片 (Daily TIP Summary Card) */}
                   {hasCurrentDayTip && currentDayObj && (
-                    <div className="mb-4 bg-gradient-to-br from-amber-50/95 via-orange-50/50 to-white rounded-2xl border-2 border-amber-200/90 p-3.5 shadow-hard-sm relative overflow-hidden transition-all hover:border-amber-300">
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-lg bg-amber-400 text-white flex items-center justify-center shadow-xs flex-shrink-0">
+                    <div className="mb-4 relative bg-[color:var(--mochi-sky-soft,#EEF6FC)] mochi-dot-grid rounded-2xl border-2 border-dashed border-[color:var(--mochi-sky-border,#A7D0EC)] p-3.5 pt-4 shadow-hard-sm transition-all hover:border-[color:var(--mochi-sky,#7DB9E8)]">
+                      <WashiTape tone="sky" className="absolute -top-2 left-6 -rotate-2 z-10" />
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div
+                            className="w-6 h-6 rounded-lg text-white flex items-center justify-center shadow-xs flex-shrink-0"
+                            style={{ backgroundColor: 'var(--mochi-sky, #7DB9E8)' }}
+                          >
                             <Lightbulb size={13} className="fill-white" />
                           </div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-[10px] font-black text-amber-800 uppercase tracking-wider bg-amber-100/90 px-2 py-0.5 rounded-md border border-amber-200/60">
+                          <div className="flex items-center gap-2 flex-wrap min-w-0">
+                            <span
+                              className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md border"
+                              style={{
+                                color: 'var(--mochi-sky-deep, #1E5278)',
+                                backgroundColor: '#D8ECFA',
+                                borderColor: 'var(--mochi-sky-border, #A7D0EC)',
+                              }}
+                            >
                               Day {currentDayNumber} TIP 摘要
                             </span>
                             {currentDayObj.tipTitle && (
-                              <h4 className="text-xs sm:text-sm font-black text-cocoa">{currentDayObj.tipTitle}</h4>
+                              <h4 className="text-xs sm:text-sm font-black text-[color:var(--mochi-sky-deep,#1E5278)] break-words">
+                                {currentDayObj.tipTitle}
+                              </h4>
                             )}
                           </div>
                         </div>
                         <button 
                           type="button"
                           onClick={() => setIsDayTipModalOpen(true)}
-                          className="text-[11px] font-black text-amber-800 bg-white hover:bg-amber-100/80 border border-amber-200 px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer flex-shrink-0"
+                          className="text-[11px] font-black bg-white hover:bg-[#E1F0FA] border px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer flex-shrink-0"
+                          style={{
+                            color: 'var(--mochi-sky-deep, #1E5278)',
+                            borderColor: 'var(--mochi-sky-border, #A7D0EC)',
+                          }}
                           title={isReadOnly ? '檢視今日 TIP' : '編輯今日 TIP'}
                         >
                           {isReadOnly ? <><Eye size={11} /><span>檢視</span></> : <><Edit3 size={11} /><span>編輯</span></>}
                         </button>
                       </div>
 
-                      {currentDayObj.tip && (
-                        <p className="text-xs font-bold text-[#5c4a38] leading-relaxed whitespace-pre-wrap pl-8 mb-2.5">
-                          {currentDayObj.tip}
-                        </p>
-                      )}
+                      {(currentDayObj.tip || (currentDayObj.tipPhotos && currentDayObj.tipPhotos.length > 0)) && (
+                        <div className="mt-2">
+                          <TornPaperEdge
+                            fillColor="rgba(255, 255, 255, 0.92)"
+                            strokeColor="var(--mochi-sky-border, #A7D0EC)"
+                            className="-mb-px"
+                          />
+                          <div
+                            className="rounded-b-xl px-3 py-2.5 border-x border-b"
+                            style={{
+                              backgroundColor: 'rgba(255, 255, 255, 0.92)',
+                              borderColor: 'var(--mochi-sky-border, #A7D0EC)',
+                            }}
+                          >
+                            {currentDayObj.tip && (
+                              <p className="text-xs font-bold text-[#2D475D] leading-relaxed whitespace-pre-wrap">
+                                {currentDayObj.tip}
+                              </p>
+                            )}
 
-                      {/* 相片縮圖 (點擊可放大預覽) */}
-                      {currentDayObj.tipPhotos && currentDayObj.tipPhotos.length > 0 && (
-                        <div className="pl-8 flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-                          {currentDayObj.tipPhotos.map((photo, pIdx) => (
-                            <div 
-                              key={pIdx}
-                              onClick={() => setLightboxState({ images: currentDayObj.tipPhotos || [], index: pIdx })}
-                              className="w-14 h-14 rounded-xl border border-amber-200/80 overflow-hidden flex-shrink-0 cursor-pointer shadow-xs hover:opacity-90 active:scale-95 transition-all bg-white relative group"
-                              title="點擊查看相片"
-                            >
-                              <img src={photo} alt={`Day ${currentDayNumber} Tip Photo ${pIdx + 1}`} className="w-full h-full object-cover" />
-                              <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                                <Eye size={12} className="text-white drop-shadow" />
+                            {/* 相片縮圖 (點擊可放大預覽) */}
+                            {currentDayObj.tipPhotos && currentDayObj.tipPhotos.length > 0 && (
+                              <div className={`${currentDayObj.tip ? 'mt-2.5' : ''} flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5`}>
+                                {currentDayObj.tipPhotos.map((photo, pIdx) => (
+                                  <div 
+                                    key={pIdx}
+                                    onClick={() => setLightboxState({ images: currentDayObj.tipPhotos || [], index: pIdx })}
+                                    className="w-14 h-14 rounded-xl border border-[#A7D0EC] overflow-hidden flex-shrink-0 cursor-pointer shadow-xs hover:opacity-90 active:scale-95 transition-all bg-white relative group"
+                                    title="點擊查看相片"
+                                  >
+                                    <img src={photo} alt={`Day ${currentDayNumber} Tip Photo ${pIdx + 1}`} className="w-full h-full object-cover" />
+                                    <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                      <Eye size={12} className="text-white drop-shadow" />
+                                    </div>
+                                  </div>
+                                ))}
                               </div>
-                            </div>
-                          ))}
+                            )}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -1981,7 +2015,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                           <WashiTape tone="blush" className="absolute -top-2 left-1/2 -translate-x-1/2 rotate-1" />
                           <div className="relative mb-2">
                             <MochiAvatar size={64} variant="sleepy" interactive={false} ariaLabel="尚無行程的 Mochi" />
-                            <JournalSticker type="star" size={16} className="absolute -right-2 top-0 rotate-12" />
+                            <JournalSticker type="star" size={20} className="absolute -right-2 top-0 rotate-12" />
                           </div>
                           <p className="text-sm font-bold text-[color:var(--mochi-cocoa-light,#7A6D61)]">
                             {isReadOnly ? '此日期尚無行程紀錄' : '此日期尚無行程，點擊右下角新增！'}

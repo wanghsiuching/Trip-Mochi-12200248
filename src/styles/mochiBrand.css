@@ -6,6 +6,7 @@
   --mochi-white: #FFFFFF;
   --mochi-sage: #88C9A1;
   --mochi-sage-light: #F0F7F4;
+  --mochi-paper-sage: #DFECE4;
   --mochi-sage-dark: #4A6F52;
   --mochi-sage-deep: #2D4A3A;
   --mochi-leaf: #8EC8A5;
@@ -14,9 +15,17 @@
   --mochi-cocoa-dark: #3A2A22;
   --mochi-cocoa-light: #7A6D61;
   --mochi-amber-soft: #F7D98C;
+  --mochi-sticker-gold: #F2CA4E;
+  --mochi-sticker-sky: #B8DFF0;
+  --mochi-sticker-sage: #9DBFAE;
+  --mochi-sky: #7DB9E8;
+  --mochi-sky-soft: #EEF6FC;
+  --mochi-sky-deep: #1E5278;
+  --mochi-sky-border: #A7D0EC;
   --mochi-tape-sage: rgba(136, 201, 161, 0.38);
   --mochi-tape-amber: rgba(247, 217, 140, 0.46);
   --mochi-tape-blush: rgba(245, 163, 163, 0.36);
+  --mochi-tape-sky: rgba(125, 185, 232, 0.42);
   --mochi-dot: rgba(90, 77, 65, 0.085);
 }
 
@@ -45,6 +54,24 @@
 
 .mochi-washi-tape--blush {
   background: linear-gradient(135deg, var(--mochi-tape-blush, rgba(245, 163, 163, 0.36)), rgba(255, 255, 255, 0.28));
+}
+
+.mochi-washi-tape--sky {
+  background: linear-gradient(135deg, var(--mochi-tape-sky, rgba(125, 185, 232, 0.42)), rgba(255, 255, 255, 0.32));
+}
+
+.mochi-torn-header {
+  background-color: var(--mochi-paper-sage, #DFECE4);
+  clip-path: polygon(
+    0% 0%, 100% 0%, 100% calc(100% - 10px),
+    96% calc(100% - 2px), 91% calc(100% - 11px), 86% calc(100% - 3px),
+    81% calc(100% - 12px), 76% calc(100% - 2px), 71% calc(100% - 11px),
+    66% calc(100% - 3px), 61% calc(100% - 12px), 56% calc(100% - 2px),
+    50% calc(100% - 11px), 45% calc(100% - 3px), 40% calc(100% - 12px),
+    35% calc(100% - 2px), 30% calc(100% - 11px), 25% calc(100% - 3px),
+    20% calc(100% - 12px), 15% calc(100% - 2px), 10% calc(100% - 11px),
+    5% calc(100% - 3px), 0% calc(100% - 10px)
+  );
 }
 
 /* Mochi Mascot Pure CSS Animations */

@@ -6,7 +6,7 @@ import { isSuperAdminUid } from '../../constants/admin';
 import { getInitials } from '../../services/userService';
 import { MochiLogo } from '../MochiLogo';
 import { MochiAvatar } from '../../../components/MochiAvatar';
-import { JournalSticker, WashiTape } from '../../../components/JournalDecorations';
+import { JournalSticker, TripMochiWordmark, WashiTape } from '../../../components/JournalDecorations';
 
 const FONT_STYLE = { fontFamily: "'Noto Sans TC', system-ui, sans-serif" };
 const FOCUS_RING =
@@ -146,7 +146,7 @@ export const AuthLoadingScreen: React.FC = () => (
   >
     <div className="w-full max-w-[390px] flex flex-col items-center">
       <MochiAvatar variant="loading" interactive={false} size={96} className="mb-4" ariaLabel="Trip Mochi 載入中" />
-      <h1 className="text-[30px] font-bold text-[color:var(--mochi-sage-deep,#2D4A3A)] tracking-[0.06em] leading-tight">Trip Mochi</h1>
+      <TripMochiWordmark as="h1" size="lg" />
       <p className="text-[16px] text-[#5E554C] mt-2">正在確認帳號狀態...</p>
     </div>
   </div>
@@ -284,10 +284,8 @@ export const LoginRegisterScreen: React.FC = () => {
           <MochiAvatar variant="idle" size={96} ariaLabel="Trip Mochi 吉祥物" />
           <JournalSticker type="plane" size={20} className="absolute -top-1 -right-4 rotate-12 opacity-90" />
         </div>
-        <h1 className="text-[30px] font-bold text-[color:var(--mochi-sage-deep,#2D4A3A)] tracking-[0.06em] leading-tight text-center">
-          Trip Mochi
-        </h1>
-        <p className="text-[16px] text-[#5E554C] mt-1 mb-6 text-center">
+        <TripMochiWordmark as="h1" size="lg" />
+        <p className="text-[16px] text-[#5E554C] mt-1.5 mb-6 text-center">
           和朋友一起規劃旅程
         </p>
 

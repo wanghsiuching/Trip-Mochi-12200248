@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { MochiAvatar } from './MochiAvatar';
-import { JournalSticker, WashiTape } from './JournalDecorations';
+import { JournalSticker, TripMochiWordmark, WashiTape } from './JournalDecorations';
 
 interface LoginViewProps {
   onLogin: () => void;
@@ -55,7 +55,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
           <MochiAvatar size={74} variant="idle" ariaLabel="Trip Mochi 吉祥物" />
         </div>
 
-        <h1 className="text-2xl font-black text-[color:var(--mochi-sage-deep,#2D4A3A)] mb-1 tracking-[0.07em]">Trip Mochi</h1>
+        <TripMochiWordmark as="h1" size="md" className="mb-1.5 mx-auto" />
         <p className="text-xs text-[color:var(--mochi-cocoa-light,#7A6D61)] font-bold mb-8">請輸入通行密碼以繼續</p>
 
         {/* PIN Display */}

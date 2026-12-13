@@ -3,7 +3,7 @@ import React from 'react';
 import { Member, Tab } from '../types';
 import { Avatar } from '../src/avatar/Avatar';
 import { MochiAvatar } from './MochiAvatar';
-import { JournalSticker, WashiTape } from './JournalDecorations';
+import { JournalSticker, TripMochiWordmark, WashiTape } from './JournalDecorations';
 
 interface LayoutProps {
   currentTab: Tab;
@@ -30,8 +30,8 @@ export const Layout: React.FC<LayoutProps> = ({ currentTab, setCurrentTab, membe
         <div className="mb-8 mt-2 flex items-center gap-3 flex-shrink-0">
           <MochiAvatar size={42} variant="idle" ariaLabel="Trip Mochi 吉祥物" />
           <div className="min-w-0">
-            <div className="flex items-center gap-1">
-              <h1 className="text-xl font-black text-[color:var(--mochi-sage-deep,#2D4A3A)] tracking-[0.06em] truncate">Trip Mochi</h1>
+            <div className="flex items-center gap-1.5 mb-0.5">
+              <TripMochiWordmark as="h1" size="md" />
               <JournalSticker type="star" size={14} className="shrink-0 rotate-12" />
             </div>
             <p className="text-xs text-[color:var(--mochi-cocoa-light,#7A6D61)] font-bold">旅遊手帳</p>
@@ -67,8 +67,8 @@ export const Layout: React.FC<LayoutProps> = ({ currentTab, setCurrentTab, membe
             <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
                 <MochiAvatar size={34} variant="idle" ariaLabel="Trip Mochi 吉祥物" />
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1">
-                    <h1 className="text-lg font-black text-[color:var(--mochi-sage-deep,#2D4A3A)] tracking-[0.06em] leading-tight truncate">Trip Mochi</h1>
+                  <div className="flex items-center gap-1.5 mb-0.5">
+                    <TripMochiWordmark as="h1" size="sm" />
                     <JournalSticker type="plane" size={14} className="shrink-0 rotate-6" />
                   </div>
                   <p className="text-[11px] font-bold text-[color:var(--mochi-cocoa-light,#7A6D61)] leading-none mt-0.5">
