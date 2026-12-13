@@ -6,6 +6,7 @@ import { Avatar } from '../../src/avatar/Avatar';
 import { resolveStayDetails, resolveTransitDetails, formatTicketAmount } from '../../src/utils/splitCost';
 import { convertToTWD, formatMissingRateWarning, formatMissingRatesSummary } from '../../utils/currency';
 import { DELETED_MEMBER_LABEL, resolveParticipantIds } from '../../src/utils/participants';
+import { MochiAvatar } from '../MochiAvatar';
 
 export const PotentialExpensesModal = ({ 
     isOpen, onClose, items, currencies, members, onJumpToSchedule 
@@ -252,7 +253,10 @@ export const PotentialExpensesModal = ({
                     <div className="space-y-3">
                         <h4 className="text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">項目明細</h4>
                         {potentialItems.length === 0 ? (
-                            <div className="text-center text-gray-400 font-bold py-8">沒有列入潛在花費的項目</div>
+                            <div className="text-center text-gray-400 font-bold py-8 flex flex-col items-center gap-2">
+                                <MochiAvatar variant="think" interactive={false} size={76} label="思考預算中的 Mochi" />
+                                <span>沒有列入潛在花費的項目</span>
+                            </div>
                         ) : (
                             potentialItems.map((p, i) => (
                                 <div 

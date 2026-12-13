@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { X, Copy, Check, Loader2, ArrowRight } from 'lucide-react';
+import { X, Copy, Check, ArrowRight } from 'lucide-react';
+import { MochiAvatar } from '../MochiAvatar';
 
 interface BackupConfirmModalProps {
   isOpen: boolean;
@@ -74,8 +75,8 @@ export const BackupConfirmModal: React.FC<BackupConfirmModalProps> = ({
         <div className="my-auto py-6 text-center space-y-4">
           {createdTripCode ? (
             <>
-              <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto text-emerald-600 border-2 border-emerald-200 shadow-sm">
-                <Check size={30} strokeWidth={3} />
+              <div className="flex justify-center">
+                <MochiAvatar variant="happy" interactive={false} size={84} label="開心完成副本的 Mochi" />
               </div>
               <div>
                 <h4 className="text-xl font-black text-cocoa mb-1">副本已建立成功！</h4>
@@ -104,8 +105,8 @@ export const BackupConfirmModal: React.FC<BackupConfirmModalProps> = ({
             </>
           ) : isProcessing ? (
             <>
-              <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto text-blue-500 border-2 border-blue-200 shadow-sm">
-                <Loader2 size={28} className="animate-spin" />
+              <div className="flex justify-center">
+                <MochiAvatar variant="loading" interactive={false} size={78} label="正在複製行程的 Mochi" />
               </div>
               <div>
                 <h4 className="text-xl font-black text-cocoa mb-1">正在建立行程副本...</h4>

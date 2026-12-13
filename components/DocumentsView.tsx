@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AutoWrapInput } from './AutoWrapInput';
+import { MochiAvatar } from './MochiAvatar';
 import { 
   FolderClosed, 
   Plus, 
@@ -325,10 +326,8 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
       {/* Document Grid (Vertical Cards) */}
       {filteredDocs.length === 0 ? (
-        <div className="bg-white p-10 rounded-[2.5rem] border-2 border-dashed border-beige-dark text-center space-y-3">
-          <div className="w-16 h-16 rounded-3xl bg-beige-light text-gray-300 mx-auto flex items-center justify-center border-2 border-beige-dark">
-            <FolderClosed size={32} />
-          </div>
+        <div className="bg-white p-10 rounded-[2.5rem] border-2 border-dashed border-beige-dark text-center space-y-3 flex flex-col items-center">
+          <MochiAvatar size={80} variant="search" interactive={false} label="搜尋文件的 Mochi" />
           <div className="font-black text-cocoa text-base">尚無入境資料或文件</div>
           <p className="text-xs font-bold text-gray-400 max-w-xs mx-auto">
             {isReadOnly

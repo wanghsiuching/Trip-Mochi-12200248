@@ -1,6 +1,20 @@
 :root {
-  /* Trip Mochi Brand Palette */
-  --mochi-cream: #F7F4EB;
+  /* Trip Mochi Brand Palette (--tm-* design tokens + existing --mochi-* aliases) */
+  --tm-cream: #F7F4EB;
+  --tm-paper: #FFFDF6;
+  --tm-sage: #9DB8A3;
+  --tm-sage-d: #47634F;
+  --tm-sage-l: #E4EDE5;
+  --tm-brown: #4A3024;
+  --tm-brown-m: #6A5648;
+  --tm-blush: #F6B7B7;
+  --tm-leaf: #8EC8A5;
+  --tm-yellow: #F7C948;
+  --tm-sky: #BFE3F2;
+  --tm-line: #E4DCC8;
+
+  /* Existing Brand & Journal Tokens */
+  --mochi-cream: var(--tm-cream, #F7F4EB);
   --mochi-cream-soft: #FAF5EA;
   --mochi-cream-dark: #E0E5D5;
   --mochi-white: #FFFFFF;
@@ -9,7 +23,7 @@
   --mochi-paper-sage: #DFECE4;
   --mochi-sage-dark: #4A6F52;
   --mochi-sage-deep: #2D4A3A;
-  --mochi-leaf: #8EC8A5;
+  --mochi-leaf: var(--tm-leaf, #8EC8A5);
   --mochi-blush: #F5A3A3;
   --mochi-cocoa: #5A4D41;
   --mochi-cocoa-dark: #3A2A22;
@@ -74,121 +88,107 @@
   );
 }
 
-/* Mochi Mascot Pure CSS Animations */
-@keyframes mochi-idle-float {
-  0%, 100% {
-    transform: translateY(0px) scaleX(1.02) scaleY(0.98);
-  }
-  50% {
-    transform: translateY(-4px) scaleX(0.985) scaleY(1.025);
-  }
+/* Mochi 12-Variant SVG Pure CSS Animations */
+.mo {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
 }
 
-@keyframes mochi-blush-breathe {
-  0%, 100% { opacity: 0.62; }
-  50% { opacity: 0.92; }
-}
-
-@keyframes mochi-eye-blink {
-  0%, 88%, 100% { transform: scaleY(1); }
-  91%, 96% { transform: scaleY(0.12); }
-  93.5% { transform: scaleY(1); }
-}
-
-@keyframes mochi-click-bounce {
-  0% { transform: translateY(0) scaleX(1) scaleY(1); }
-  22% { transform: translateY(2px) scaleX(1.13) scaleY(0.87); }
-  52% { transform: translateY(-9px) scaleX(0.93) scaleY(1.09); }
-  76% { transform: translateY(1px) scaleX(1.05) scaleY(0.96); }
-  100% { transform: translateY(0) scaleX(1) scaleY(1); }
-}
-
-@keyframes mochi-loading-rock {
-  0%, 100% { transform: translateY(0) rotate(-7deg) scaleX(1.02) scaleY(0.98); }
-  25% { transform: translateY(-4px) rotate(0deg) scaleX(0.97) scaleY(1.04); }
-  50% { transform: translateY(0) rotate(7deg) scaleX(1.02) scaleY(0.98); }
-  75% { transform: translateY(-4px) rotate(0deg) scaleX(0.97) scaleY(1.04); }
-}
-
-@keyframes mochi-sleepy-breath {
-  0%, 100% { transform: translateY(0) scaleX(1.03) scaleY(0.97); }
-  50% { transform: translateY(-1.5px) scaleX(0.99) scaleY(1.02); }
-}
-
-@keyframes mochi-zzz-rise {
-  0% { transform: translate(0px, 2px) scale(0.75); opacity: 0; }
-  30% { opacity: 0.95; }
-  80% { opacity: 0.85; }
-  100% { transform: translate(4px, -7px) scale(1.08); opacity: 0; }
-}
-
-@keyframes mochi-particle-burst {
-  0% { transform: translate(0, 0) scale(0.45) rotate(0deg); opacity: 0; }
-  22% { opacity: 1; }
-  100% { transform: translate(var(--px, 0px), var(--py, -20px)) scale(1.05) rotate(var(--pr, 15deg)); opacity: 0; }
-}
-
-.mochi-anim-idle {
-  transform-origin: center bottom;
-  animation: mochi-idle-float 3.4s ease-in-out infinite;
-}
-
-.mochi-anim-blush {
-  animation: mochi-blush-breathe 3.4s ease-in-out infinite;
-}
-
-.mochi-anim-blink {
+.mo * {
   transform-box: fill-box;
-  transform-origin: center;
-  animation: mochi-eye-blink 4.2s ease-in-out infinite;
 }
 
-.mochi-anim-bounce {
-  transform-origin: center bottom;
-  animation: mochi-click-bounce 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
+.mo-float { animation: moFloat 3.2s ease-in-out infinite; transform-origin: 50% 100%; }
+.mo-squash { animation: moSquash 3.2s ease-in-out infinite; transform-origin: 50% 100%; }
+.mo-eye { animation: moBlink 4.2s infinite; transform-origin: 50% 50%; }
+.mo-leaf { animation: moLeaf 3.2s ease-in-out infinite; transform-origin: 15% 95%; }
+.mo-cheek { animation: moCheek 3.2s ease-in-out infinite; }
+.mo-shadow { animation: moShadow 3.2s ease-in-out infinite; transform-origin: 50% 50%; }
+.mo-hop { animation: moBounce 1.3s ease-out infinite; transform-origin: 50% 100%; }
+.mo-once { animation: moBounce .9s ease-out 1; transform-origin: 50% 100%; }
+.mo-wobble { animation: moWobble 1.1s ease-in-out infinite; transform-origin: 50% 100%; }
+.mo-slow { animation: moSquash 4.6s ease-in-out infinite; transform-origin: 50% 100%; }
+.mo-z { animation: moZ 2.4s ease-out infinite; opacity: 0; }
+.mo-z2 { animation-delay: .8s; }
+.mo-z3 { animation-delay: 1.6s; }
+.mo-wave { animation: moWave .9s ease-in-out infinite; transform-origin: 20% 90%; }
+.mo-walk { animation: moWalk .7s ease-in-out infinite; transform-origin: 50% 100%; }
+.mo-swing { animation: moSwing .7s ease-in-out infinite; transform-origin: 50% 0; }
+.mo-chew { animation: moChew .6s ease-in-out infinite; transform-origin: 50% 0; }
+.mo-fall { animation: moFall 1.9s linear infinite; }
+.mo-shake { animation: moShake 1.6s ease-in-out infinite; transform-origin: 50% 100%; }
+.mo-tear { animation: moTear 1.8s ease-in infinite; }
+.mo-search { animation: moSearch 3s ease-in-out infinite; transform-origin: 50% 50%; }
+.mo-pop { animation: moPop 2s ease-in-out infinite; transform-origin: 20% 90%; }
+.mo-sag { animation: moSag 4s ease-in-out infinite; transform-origin: 15% 95%; }
 
-.mochi-anim-loading {
-  transform-origin: center bottom;
-  animation: mochi-loading-rock 1.15s ease-in-out infinite;
-}
-
-.mochi-anim-sleepy {
-  transform-origin: center bottom;
-  animation: mochi-sleepy-breath 3.8s ease-in-out infinite;
-}
-
-.mochi-anim-zzz {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: mochi-zzz-rise 2.6s ease-in-out infinite;
-}
-
-.mochi-anim-zzz-delayed {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: mochi-zzz-rise 2.6s ease-in-out 1.1s infinite;
+.heart {
+  position: absolute;
+  bottom: 55%;
   opacity: 0;
+  animation: moHeart 1.4s ease-out forwards;
+  pointer-events: none;
 }
 
-.mochi-anim-particle {
-  animation: mochi-particle-burst 0.85s ease-out forwards;
+.mo-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tm-sage-d, #47634F);
+  animation: moDots 1.2s infinite;
 }
+
+.mo-dot:nth-child(2) { animation-delay: .15s; }
+.mo-dot:nth-child(3) { animation-delay: .3s; }
+
+.mo-dot--sm {
+  width: 4px;
+  height: 4px;
+}
+
+.mochi-static,
+.mochi-static * {
+  animation: none !important;
+  transition: none !important;
+}
+
+@keyframes moFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes moSquash { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.05, .95); } }
+@keyframes moBlink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes moLeaf { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(6deg); } }
+@keyframes moCheek { 0%, 100% { opacity: .7; } 50% { opacity: 1; } }
+@keyframes moShadow { 0%, 100% { transform: scale(1); } 50% { transform: scale(.86); } }
+@keyframes moBounce {
+  0% { transform: translateY(0) scale(1, 1); }
+  25% { transform: translateY(0) scale(1.12, .86); }
+  50% { transform: translateY(-18px) scale(.94, 1.08); }
+  75% { transform: translateY(0) scale(1.1, .88); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+@keyframes moWobble { 0%, 100% { transform: rotate(-9deg) translateX(-3px); } 50% { transform: rotate(9deg) translateX(3px); } }
+@keyframes moZ { 0% { opacity: 0; transform: translate(0, 6px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -14px); } }
+@keyframes moHeart { 0% { opacity: 0; transform: translateY(0) scale(.5); } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(-80px) scale(1.15); } }
+@keyframes moDots { 0%, 80%, 100% { transform: translateY(0); opacity: .4; } 40% { transform: translateY(-6px); opacity: 1; } }
+@keyframes moWave { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(30deg); } }
+@keyframes moWalk { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-6px) rotate(2deg); } }
+@keyframes moSwing { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(8deg); } }
+@keyframes moChew { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.35); } }
+@keyframes moFall { 0% { transform: translateY(-12px) rotate(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(46px) rotate(260deg); opacity: 0; } }
+@keyframes moShake { 0%, 55%, 100% { transform: translateX(0); } 60% { transform: translateX(-3px); } 70% { transform: translateX(3px); } 80% { transform: translateX(-3px); } 90% { transform: translateX(2px); } }
+@keyframes moTear { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(18px); opacity: 0; } }
+@keyframes moSearch { 0%, 100% { transform: translateX(-12px) rotate(-8deg); } 50% { transform: translateX(12px) rotate(8deg); } }
+@keyframes moPop { 0%, 100% { transform: scale(.92); } 50% { transform: scale(1.1); } }
+@keyframes moSag { 0%, 100% { transform: rotate(22deg); } 50% { transform: rotate(28deg); } }
 
 .mochi-interactive:hover .mochi-hover-target {
   transform: translateY(-2px) scale(1.04);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mochi-anim-idle,
-  .mochi-anim-blush,
-  .mochi-anim-blink,
-  .mochi-anim-bounce,
-  .mochi-anim-loading,
-  .mochi-anim-sleepy,
-  .mochi-anim-zzz,
-  .mochi-anim-zzz-delayed,
-  .mochi-anim-particle {
+  *, *::before, *::after {
     animation: none !important;
     transition: none !important;
   }

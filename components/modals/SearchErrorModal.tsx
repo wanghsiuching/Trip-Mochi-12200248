@@ -1,5 +1,6 @@
 import React from 'react';
-import { X, AlertCircle } from 'lucide-react';
+import { X } from 'lucide-react';
+import { MochiAvatar } from '../MochiAvatar';
 
 export const SearchErrorModal = ({ isOpen, onClose, message }: { isOpen: boolean, onClose: () => void, message: string }) => {
     if (!isOpen) return null;
@@ -12,10 +13,8 @@ export const SearchErrorModal = ({ isOpen, onClose, message }: { isOpen: boolean
                         <X size={18} />
                     </button>
                 </div>
-                <div className="my-auto py-6 text-center">
-                    <div className="w-16 h-16 bg-yellow-100 rounded-full flex items-center justify-center mx-auto mb-4 text-yellow-500 border-2 border-yellow-200 shadow-sm">
-                        <AlertCircle size={28} />
-                    </div>
+                <div className="my-auto py-6 text-center flex flex-col items-center">
+                    <MochiAvatar variant="sad" interactive={false} size={86} className="mb-3" label="找不到行程的 Mochi" />
                     <h4 className="text-xl font-black text-cocoa mb-2">提示訊息</h4>
                     <p className="text-gray-400 font-bold text-sm leading-relaxed">{message}</p>
                 </div>

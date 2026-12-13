@@ -11,6 +11,7 @@ import { Lightbox } from './Lightbox';
 import { DeleteItemConfirmModal } from './modals/DeleteItemConfirmModal';
 import { compressImageToBase64, uploadOrCompressImage, calculateImageBudget, compressBase64IfNeeded } from '../utils/imageService';
 import { AutoWrapInput } from './AutoWrapInput';
+import { MochiAvatar } from './MochiAvatar';
 import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 import { normalizeSafeHttpUrl } from '../utils/safeUrl';
 import { randomId } from '../utils/secureRandom';
@@ -1052,17 +1053,22 @@ export const PocketPlacesModal: React.FC<PocketPlacesModalProps> = ({
         <div ref={listContainerRef} className="flex-1 overflow-y-auto no-scrollbar">
           <div className="w-full max-w-3xl mx-auto p-4 sm:p-6 space-y-3">
           {filteredItems.length === 0 ? (
-            <div className="text-center py-12 px-4 bg-white/70 rounded-3xl border-2 border-dashed border-beige-dark">
-              <div className={`w-16 h-16 mx-auto rounded-full ${currentTheme.lightBg} flex items-center justify-center mb-3`}>
-                {activeTab === 'food' ? (
-                  <Utensils size={28} className="text-orange-400" />
-                ) : activeTab === 'spot' ? (
-                  <Compass size={28} className="text-teal-500" />
-                ) : activeTab === 'shopping' ? (
-                  <ShoppingBag size={28} className="text-rose-500" />
-                ) : (
-                  <Layers size={28} className="text-cocoa" />
-                )}
+            <div className="text-center py-12 px-4 bg-white/70 rounded-3xl border-2 border-dashed border-beige-dark flex flex-col items-center">
+              <div className="mb-2">
+                <MochiAvatar
+                  size={84}
+                  variant={
+                    activeTab === 'food' && !(searchQuery || selectedTag !== '全部' || filterVisited !== 'all')
+                      ? 'eat'
+                      : 'search'
+                  }
+                  interactive={false}
+                  label={
+                    activeTab === 'food' && !(searchQuery || selectedTag !== '全部' || filterVisited !== 'all')
+                      ? '吃糰子的 Mochi'
+                      : '搜尋中的 Mochi'
+                  }
+                />
               </div>
               <h4 className="font-black text-cocoa text-base mb-1">
                 {searchQuery || selectedTag !== '全部' || filterVisited !== 'all' ? '沒有符合篩選條件的項目' : `尚未新增任何${currentTheme.itemType}`}

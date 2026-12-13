@@ -1,6 +1,8 @@
 import React from 'react';
 import { X, ArrowLeftRight, Calendar } from 'lucide-react';
 import { TripDay, ScheduleItem } from '../../types';
+import { MochiAvatar } from '../MochiAvatar';
+import { DayIconDisplay } from '../DayIconDisplay';
 
 interface SwapDaysConfirmModalProps {
   isOpen: boolean;
@@ -62,9 +64,12 @@ export const SwapDaysConfirmModal: React.FC<SwapDaysConfirmModalProps> = ({
 
         {/* Content Body */}
         <div className="py-5 space-y-4">
-          <p className="text-xs text-gray-500 font-bold text-center leading-relaxed">
-            確定要將以下兩天的<span className="text-cocoa font-black">地點與所有行程內容</span>互相對調嗎？
-          </p>
+          <div className="flex flex-col items-center gap-2">
+            <MochiAvatar variant="surprised" interactive={false} size={64} label="行程日期對調提示" />
+            <p className="text-xs text-gray-500 font-bold text-center leading-relaxed">
+              確定要將以下兩天的<span className="text-cocoa font-black">地點與所有行程內容</span>互相對調嗎？
+            </p>
+          </div>
 
           {/* Cards Comparison Container */}
           <div className="relative flex flex-col gap-2.5">
@@ -80,8 +85,9 @@ export const SwapDaysConfirmModal: React.FC<SwapDaysConfirmModalProps> = ({
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <div className="font-black text-cocoa text-sm truncate max-w-[200px]">
-                  {day1.fruit || '📍'} {day1.location || '未設定地點'}
+                <div className="font-black text-cocoa text-sm truncate max-w-[200px] flex items-center gap-1.5">
+                  <DayIconDisplay value={day1.fruit} size={20} staticMotion className="shrink-0" />
+                  <span className="truncate">{day1.location || '未設定地點'}</span>
                 </div>
                 <div className="text-xs font-bold text-gray-400 bg-gray-50 px-2 py-0.5 rounded-lg border border-gray-100">
                   {items1Count} 個行程
@@ -108,8 +114,9 @@ export const SwapDaysConfirmModal: React.FC<SwapDaysConfirmModalProps> = ({
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <div className="font-black text-cocoa text-sm truncate max-w-[200px]">
-                  {day2.fruit || '📍'} {day2.location || '未設定地點'}
+                <div className="font-black text-cocoa text-sm truncate max-w-[200px] flex items-center gap-1.5">
+                  <DayIconDisplay value={day2.fruit} size={20} staticMotion className="shrink-0" />
+                  <span className="truncate">{day2.location || '未設定地點'}</span>
                 </div>
                 <div className="text-xs font-bold text-gray-400 bg-gray-50 px-2 py-0.5 rounded-lg border border-gray-100">
                   {items2Count} 個行程

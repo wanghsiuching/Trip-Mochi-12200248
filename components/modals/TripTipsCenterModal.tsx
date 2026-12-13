@@ -9,6 +9,7 @@ import { processImageFilesWithCapacity } from '../../utils/imageService';
 import { DeleteTipConfirmModal } from './DeleteTipConfirmModal';
 import { DayTipModal } from './DayTipModal';
 import { AutoWrapInput } from '../AutoWrapInput';
+import { DayIconDisplay } from '../DayIconDisplay';
 import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
 import { randomId } from '../../utils/secureRandom';
 
@@ -409,7 +410,7 @@ export const TripTipsCenterModal: React.FC<TripTipsCenterModalProps> = ({
 
                   {/* Row 2: Location Title (Fruit + Location) */}
                   <div className="pt-2.5 pb-2.5 flex items-center gap-1.5 min-w-0">
-                    <span className="text-base flex-shrink-0 leading-none">{d.fruit || '📍'}</span>
+                    <DayIconDisplay value={d.fruit} size={22} staticMotion className="flex-shrink-0 text-base" />
                     <h3 className="font-black text-sm sm:text-base text-cocoa truncate">
                       {d.location || '當日行程'}
                     </h3>

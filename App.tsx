@@ -89,6 +89,8 @@ import { TripAccessModal } from './src/components/trip/TripAccessModal';
 import { joinTripWithInviteCode } from './src/services/inviteService';
 import { isSuperAdminUid } from './src/constants/admin';
 import { MochiAvatar } from './components/MochiAvatar';
+import { DayIconDisplay } from './components/DayIconDisplay';
+import { getPlainTextDayIcon } from './src/utils/dayIcon';
 import { JournalSticker, TornPaperEdge, TripMochiWordmark, WashiTape } from './components/JournalDecorations';
 
 const LazyAdminConsoleModal = React.lazy(() => import('./src/components/admin/AdminConsoleModal'));
@@ -1673,13 +1675,12 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
 
 
           {!isTripLoading && isReadOnly && (
-            <div className="mt-3 bg-[#FBF2F2] border-2 border-[#E5B8B8] rounded-2xl px-3.5 py-3 flex items-start gap-2.5 shadow-2xs">
-              <div className="w-7 h-7 rounded-xl bg-[#8A2A2A] text-white flex items-center justify-center flex-shrink-0 mt-0.5">
-                <Lock size={14} strokeWidth={2.5} />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-black text-[#8A2A2A]">
-                  {isOfflineReadOnly ? OFFLINE_CACHE_READONLY_MESSAGE : TRIP_READONLY_NOTICE}
+            <div className="mt-3 bg-[#FBF2F2] border-2 border-[#E5B8B8] rounded-2xl px-3.5 py-3 flex items-center gap-2.5 shadow-2xs">
+              <MochiAvatar variant="surprised" interactive={false} size={36} label="唯讀提示 Mochi" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-black text-[#8A2A2A] flex items-center gap-1">
+                  <Lock size={12} strokeWidth={2.5} className="shrink-0" />
+                  <span>{isOfflineReadOnly ? OFFLINE_CACHE_READONLY_MESSAGE : TRIP_READONLY_NOTICE}</span>
                 </p>
                 {!isOfflineReadOnly && readOnlyReason && (
                   <p className="text-[11px] font-bold text-[#6E4545] leading-snug mt-0.5">
@@ -1712,9 +1713,9 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                 className="sticky z-30 bg-beige/90 backdrop-blur-md border-b border-[#E0E5D5]/70 px-4 pb-2 pt-2 mb-4"
                 style={{ top: 'env(safe-area-inset-top, 0px)' }}
               >
-                 <div className="flex items-center justify-between gap-1.5 mb-2 px-1 flex-nowrap overflow-x-auto no-scrollbar">
+                 <div className="flex items-center justify-between gap-2 mb-2 px-1 py-1 flex-nowrap overflow-x-auto no-scrollbar">
                     {/* Left: 行程日期標題與今日 TIP 按鈕 */}
-                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <div className="flex items-center gap-2 flex-shrink-0">
                       <button 
                         type="button"
                         disabled={isReadOnly}
@@ -1729,15 +1730,15 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                       <button
                         type="button"
                         onClick={() => setIsDayTipModalOpen(true)}
-                        className={`text-[10px] sm:text-[11px] font-black px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full border flex items-center gap-1 shadow-2xs transition-all active:scale-95 whitespace-nowrap cursor-pointer flex-shrink-0 ${
+                        className={`text-xs font-black px-3 py-1.5 rounded-xl border-2 flex items-center gap-1.5 shadow-hard-sm transition-all active:scale-95 whitespace-nowrap cursor-pointer flex-shrink-0 ${
                           hasCurrentDayTip
-                            ? 'bg-amber-100 border-amber-300 text-amber-900 hover:bg-amber-200/80'
-                            : 'bg-amber-50 border-amber-200/90 text-amber-800 hover:bg-amber-100 hover:border-amber-300'
+                            ? 'bg-amber-100 border-amber-300 text-amber-900 hover:bg-amber-200/80 hover:border-amber-400'
+                            : 'bg-amber-50 border-amber-200/90 text-amber-900 hover:bg-amber-100 hover:border-amber-400'
                         }`}
                         title={isReadOnly ? `檢視 Day ${currentDayNumber} TIP` : (hasCurrentDayTip ? `編輯 Day ${currentDayNumber} TIP` : `新增 Day ${currentDayNumber} TIP`)}
                       >
                         <Lightbulb
-                          size={11}
+                          size={13}
                           strokeWidth={2.5}
                           className={hasCurrentDayTip ? 'text-amber-500 fill-amber-400 flex-shrink-0' : 'text-amber-500 flex-shrink-0'}
                         />
@@ -1751,10 +1752,11 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                         type="button"
                         disabled={isReadOnly}
                         onClick={() => !isReadOnly && setIsEditDayModalOpen(true)} 
-                        className={`text-[10px] sm:text-[11px] font-bold px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full border bg-white border-[#E0E5D5] text-cocoa flex items-center gap-1 shadow-2xs transition-colors whitespace-nowrap flex-shrink-0 disabled:opacity-60 disabled:cursor-not-allowed ${isReadOnly ? '' : 'hover:border-sage cursor-pointer'}`}
-                        title={isReadOnly ? TRIP_READONLY_NOTICE : `${currentFruit} ${currentLocation || '行程地點'}`}
+                        className={`text-xs font-black px-3 py-1.5 rounded-xl border-2 bg-white border-beige-dark text-cocoa flex items-center gap-1.5 shadow-hard-sm transition-all active:scale-95 whitespace-nowrap flex-shrink-0 disabled:opacity-60 disabled:cursor-not-allowed ${isReadOnly ? '' : 'hover:bg-sage/10 hover:border-sage cursor-pointer'}`}
+                        title={isReadOnly ? TRIP_READONLY_NOTICE : `${getPlainTextDayIcon(currentFruit)} ${currentLocation || '行程地點'}`}
                       >
-                        <span className="whitespace-nowrap">{currentFruit} {currentLocation || '行程地點'}</span>
+                        <DayIconDisplay value={currentFruit} size={22} className="shrink-0" />
+                        <span className="whitespace-nowrap">{currentLocation || '行程地點'}</span>
                       </button>
                       {tripDays.length > 1 && (
                         <button 

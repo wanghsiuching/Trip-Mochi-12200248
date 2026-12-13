@@ -637,7 +637,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                         <div className="relative text-center py-14 px-6 bg-white rounded-[2.5rem] mochi-stitch-border flex flex-col items-center justify-center">
                             <WashiTape tone="sage" className="absolute -top-2 left-1/2 -translate-x-1/2 -rotate-1" />
                             <div className="relative mb-2">
-                                <MochiAvatar size={72} variant="sleepy" interactive={false} ariaLabel="尚未新增機票的 Mochi" />
+                                <MochiAvatar size={74} variant="travel" interactive={false} ariaLabel="準備出發的 Mochi" />
                                 <JournalSticker type="plane" size={18} className="absolute -right-2 top-0 rotate-12" />
                             </div>
                             <p className="text-[color:var(--mochi-cocoa,#5A4D41)] font-black text-lg">尚未新增機票</p>

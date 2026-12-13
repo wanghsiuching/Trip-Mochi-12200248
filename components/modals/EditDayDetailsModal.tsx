@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { X, Edit3, Shuffle, AlertCircle } from 'lucide-react';
+import { X, Edit3, Shuffle, AlertCircle, Check, Sparkles } from 'lucide-react';
 import { DatePickerField } from '../TimePickerComponents';
 import { AutoWrapInput } from '../AutoWrapInput';
+import { MochiAvatar, type MochiVariant } from '../MochiAvatar';
+import { DayIconDisplay } from '../DayIconDisplay';
 import {
     DUPLICATE_DATE_MESSAGE,
     INVALID_DATE_MESSAGE,
@@ -10,8 +12,13 @@ import {
 } from '../../src/utils/dateValidation';
 import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
 import { randomInt } from '../../utils/secureRandom';
+import {
+    MOCHI_VARIANTS,
+    formatMochiDayIcon,
+    parseMochiDayIcon,
+    getMochiVariantLabel
+} from '../../src/utils/dayIcon';
 
-// Extensive fruit/food icon list
 const FRUIT_ICONS = [
     '🍎', '🍐', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🫐', '🍈',
     '🍒', '🍑', '🥭', '🍍', '🥥', '🥝', '🍅', '🥑', '🍆', '🥔',
@@ -24,7 +31,6 @@ const FRUIT_ICONS = [
     '🍯', '🍼', '🥛', '☕', '🍵', '🍶', '🍺', '🍻', '🥂', '🍷'
 ];
 
-// Helper to get a random fruit
 const getRandomFruit = () => FRUIT_ICONS[randomInt(FRUIT_ICONS.length)];
 
 export const EditDayDetailsModal = ({
@@ -48,11 +54,27 @@ export const EditDayDetailsModal = ({
 }) => {
     const [loc, setLoc] = useState(initialLocation);
     const [date, setDate] = useState(initialDate);
+    const [selectedIcon, setSelectedIcon] = useState(initialFruit || formatMochiDayIcon('idle'));
+    const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
 
     useEffect(() => {
         setLoc(initialLocation);
         setDate(initialDate);
-    }, [initialLocation, initialDate, isOpen]);
+        setSelectedIcon(initialFruit || formatMochiDayIcon('idle'));
+        setIsAvatarPickerOpen(false);
+    }, [initialLocation, initialDate, initialFruit, isOpen]);
+
+    useEffect(() => {
+        if (!isAvatarPickerOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                setIsAvatarPickerOpen(false);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isAvatarPickerOpen]);
 
     const normalizedDate = date.trim();
     const isDateValid = isValidIsoDate(normalizedDate);
@@ -61,10 +83,22 @@ export const EditDayDetailsModal = ({
     const conflictingDayIndex = isDuplicateDate ? existingTripDays.findIndex(d => d.date === normalizedDate) : -1;
     const canSubmit = !isReadOnly && isDateValid && !isDuplicateDate && Boolean(loc.trim());
 
+    const activeMochiVariant = parseMochiDayIcon(selectedIcon);
+
     const handleConfirm = () => {
         if (!canSubmit) return;
-        const randomFruit = getRandomFruit();
-        onConfirm(normalizedDate, loc.trim(), randomFruit);
+        onConfirm(normalizedDate, loc.trim(), selectedIcon || formatMochiDayIcon('idle'));
+    };
+
+    const handleSelectMochi = (variant: MochiVariant) => {
+        setSelectedIcon(formatMochiDayIcon(variant));
+        setIsAvatarPickerOpen(false);
+    };
+
+    const handlePickRandomMochi = () => {
+        const picked = MOCHI_VARIANTS[randomInt(MOCHI_VARIANTS.length)];
+        setSelectedIcon(formatMochiDayIcon(picked.variant));
+        setIsAvatarPickerOpen(false);
     };
 
     if (!isOpen) return null;
@@ -117,9 +151,10 @@ export const EditDayDetailsModal = ({
                                         <p className="font-black text-amber-800 flex items-center gap-1">
                                             {DUPLICATE_DATE_MESSAGE}
                                         </p>
-                                        <p className="text-amber-700 leading-relaxed text-[11px]">
-                                            行程中已經有 <strong>{normalizedDate}</strong>（第 {conflictingDayIndex + 1} 天 {conflictingDay?.fruit} {conflictingDay?.location}）的卡片。
-                                            請選擇其他尚未使用的日期，或直接在上方切換至該天查看。
+                                        <p className="text-amber-700 leading-relaxed text-[11px] flex flex-wrap items-center gap-1">
+                                            <span>行程中已經有 <strong>{normalizedDate}</strong>（第 {conflictingDayIndex + 1} 天</span>
+                                            <DayIconDisplay value={conflictingDay?.fruit} size={18} staticMotion />
+                                            <span>{conflictingDay?.location}）的卡片。請選擇其他尚未使用的日期，或直接在上方切換至該天查看。</span>
                                         </p>
                                     </div>
                                 </div>
@@ -127,14 +162,34 @@ export const EditDayDetailsModal = ({
                         </div>
 
                         <div className="bg-white p-3 rounded-2xl border-2 border-beige-dark flex items-center gap-3 shadow-sm">
-                            <div className="w-10 h-10 bg-beige rounded-xl flex items-center justify-center text-xl shadow-sm border border-beige-dark flex-shrink-0 cursor-default select-none relative group">
-                                {initialFruit || '🍎'}
-                                <div className="absolute inset-0 bg-black/10 rounded-xl flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <Shuffle size={14} className="text-white"/>
+                            <button
+                                type="button"
+                                disabled={isReadOnly}
+                                onClick={() => !isReadOnly && setIsAvatarPickerOpen(true)}
+                                aria-label="點選選擇 12 種會動 Mochi 頭像"
+                                title={isReadOnly ? TRIP_READONLY_NOTICE : '點選選擇 12 種會動 Mochi 頭像'}
+                                className="w-12 h-12 min-w-[48px] min-h-[48px] bg-beige hover:bg-sage-light/70 rounded-xl flex items-center justify-center text-xl shadow-sm border-2 border-beige-dark hover:border-sage flex-shrink-0 cursor-pointer select-none relative group transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-[color:var(--tm-sage-d,#47634F)] focus-visible:outline-offset-2"
+                            >
+                                <DayIconDisplay value={selectedIcon} size={34} fallback="🍎" />
+                                <span
+                                    aria-hidden="true"
+                                    className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-white border border-beige-dark shadow-xs flex items-center justify-center text-[color:var(--tm-sage-d,#47634F)]"
+                                >
+                                    <Sparkles size={9} strokeWidth={2.5} />
+                                </span>
+                            </button>
+                            <div className="flex-1 min-w-0">
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                    <label className="text-[10px] font-bold text-gray-400 block">主要地點</label>
+                                    <button
+                                        type="button"
+                                        disabled={isReadOnly}
+                                        onClick={() => !isReadOnly && setIsAvatarPickerOpen(true)}
+                                        className="text-[10px] font-black text-[color:var(--tm-sage-d,#47634F)] hover:underline cursor-pointer disabled:opacity-50"
+                                    >
+                                        {activeMochiVariant ? `Mochi：${getMochiVariantLabel(activeMochiVariant)}` : '更換 Mochi 頭像'}
+                                    </button>
                                 </div>
-                            </div>
-                            <div className="flex-1">
-                                <label className="text-[10px] font-bold text-gray-400 block mb-1">主要地點</label>
                                 <AutoWrapInput
                                     value={loc}
                                     disabled={isReadOnly}
@@ -149,7 +204,9 @@ export const EditDayDetailsModal = ({
                                 />
                             </div>
                         </div>
-                        <p className="text-[10px] text-gray-400 font-bold text-center italic">* 確認修改時將會隨機更換水果圖示</p>
+                        <p className="text-[10px] text-gray-400 font-bold text-center italic">
+                            * 點擊左側圖示可開啟小視窗，選擇 12 種會動 Mochi 頭像
+                        </p>
                     </div>
                 </div>
                 </div>
@@ -174,6 +231,98 @@ export const EditDayDetailsModal = ({
                     </div>
                 </div>
             </div>
+
+            {/* 12 Animated Mochi Avatar Selector Popover Window */}
+            {isAvatarPickerOpen && (
+                <div
+                    className="fixed inset-0 bg-cocoa/50 backdrop-blur-xs z-[90] flex items-center justify-center p-4 animate-fade-in"
+                    onClick={() => setIsAvatarPickerOpen(false)}
+                >
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="選擇當日會動 Mochi 頭像"
+                        className="w-full max-w-sm bg-[color:var(--tm-paper,#FFFDF6)] rounded-3xl border-4 border-[color:var(--tm-line,#E4DCC8)] shadow-2xl p-4 sm:p-5 space-y-3.5 max-h-[85vh] flex flex-col"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="flex items-center justify-between gap-2 pb-2.5 border-b-2 border-dashed border-[color:var(--tm-line,#E4DCC8)]">
+                            <div>
+                                <h4 className="text-base font-black text-[color:var(--tm-brown,#4A3024)]">
+                                    選擇當日 Mochi 頭像
+                                </h4>
+                                <p className="text-[11px] font-bold text-[color:var(--tm-brown-m,#6A5648)]">
+                                    12 種會動動作，點選立即套用
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsAvatarPickerOpen(false)}
+                                aria-label="關閉頭像選擇視窗"
+                                className="w-9 h-9 rounded-full bg-white border border-beige-dark text-gray-400 hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                                <X size={16} />
+                            </button>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2.5 overflow-y-auto custom-scroll py-1 px-0.5">
+                            {MOCHI_VARIANTS.map((item) => {
+                                const isSelected = activeMochiVariant === item.variant;
+                                return (
+                                    <button
+                                        key={item.variant}
+                                        type="button"
+                                        onClick={() => handleSelectMochi(item.variant)}
+                                        className={`relative flex flex-col items-center justify-center gap-1 p-2.5 min-h-[86px] rounded-2xl border-2 transition-all cursor-pointer active:scale-95 focus-visible:outline-2 focus-visible:outline-[color:var(--tm-sage-d,#47634F)] focus-visible:outline-offset-2 ${
+                                            isSelected
+                                                ? 'bg-[color:var(--tm-sage-l,#E4EDE5)] border-[color:var(--tm-sage-d,#47634F)] shadow-sm'
+                                                : 'bg-white border-[color:var(--tm-line,#E4DCC8)] hover:border-[color:var(--tm-sage,#9DB8A3)] hover:bg-[color:var(--tm-cream,#F7F4EB)]'
+                                        }`}
+                                    >
+                                        {isSelected && (
+                                            <span
+                                                aria-hidden="true"
+                                                className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-[color:var(--tm-sage-d,#47634F)] text-white flex items-center justify-center"
+                                            >
+                                                <Check size={10} strokeWidth={3} />
+                                            </span>
+                                        )}
+                                        <MochiAvatar
+                                            variant={item.variant}
+                                            size={44}
+                                            interactive={false}
+                                            label={item.label}
+                                        />
+                                        <span className="text-[11px] font-black text-[color:var(--tm-brown,#4A3024)] leading-none mt-0.5 whitespace-nowrap">
+                                            {item.label}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t-2 border-dashed border-[color:var(--tm-line,#E4DCC8)]">
+                            <button
+                                type="button"
+                                onClick={handlePickRandomMochi}
+                                className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-[color:var(--tm-sage-l,#E4EDE5)] hover:bg-[color:var(--tm-sage,#9DB8A3)]/40 text-[color:var(--tm-sage-d,#47634F)] font-black text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                                <Shuffle size={13} strokeWidth={2.5} />
+                                <span>隨機選 Mochi</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSelectedIcon(getRandomFruit());
+                                    setIsAvatarPickerOpen(false);
+                                }}
+                                className="min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-gray-50 border border-beige-dark text-[color:var(--tm-brown-m,#6A5648)] font-bold text-xs transition-colors cursor-pointer"
+                            >
+                                改用隨機水果
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

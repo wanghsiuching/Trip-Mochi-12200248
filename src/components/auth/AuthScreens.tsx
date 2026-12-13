@@ -4,7 +4,6 @@ import { useAuth } from '../../contexts/AuthContext';
 import { CONTACT_TEXT, SUPPORT_EMAIL } from '../../constants/contact';
 import { isSuperAdminUid } from '../../constants/admin';
 import { getInitials } from '../../services/userService';
-import { MochiLogo } from '../MochiLogo';
 import { MochiAvatar } from '../../../components/MochiAvatar';
 import { JournalSticker, TripMochiWordmark, WashiTape } from '../../../components/JournalDecorations';
 
@@ -160,7 +159,7 @@ export const AuthErrorScreen: React.FC = () => {
       className="min-h-screen bg-[#FAF5EA] flex flex-col items-center justify-center px-5 py-8"
     >
       <main className="w-full max-w-[390px] flex flex-col items-center text-center">
-        <MochiLogo mood="sad" size={112} className="mb-4" />
+        <MochiAvatar variant="sad" interactive={false} size={112} className="mb-4" label="無法讀取帳號資料的 Mochi" />
         <span className="inline-flex items-center h-[26px] px-3 rounded-full text-[13px] font-bold bg-[#F6DEDE] text-[#8A2A2A] mb-3">
           連線異常
         </span>
@@ -281,7 +280,7 @@ export const LoginRegisterScreen: React.FC = () => {
       <main className="w-full max-w-[390px] flex flex-col items-center">
         {/* Header Logo & Titles */}
         <div className="relative mb-3 flex items-center justify-center">
-          <MochiAvatar variant="idle" size={96} ariaLabel="Trip Mochi 吉祥物" />
+          <MochiAvatar variant="hello" size={96} label="揮手打招呼的 Mochi" />
           <JournalSticker type="plane" size={20} className="absolute -top-1 -right-4 rotate-12 opacity-90" />
         </div>
         <TripMochiWordmark as="h1" size="lg" />
@@ -574,7 +573,7 @@ export const DisabledOrClosedScreen: React.FC<{ variant: 'disabled' | 'signup-cl
       className="min-h-screen bg-[#FAF5EA] flex flex-col items-center justify-center px-5 py-8 text-[#2B2420]"
     >
       <main className="w-full max-w-[390px] flex flex-col items-center text-center">
-        <MochiLogo mood="sad" size={120} className="mb-4" />
+        <MochiAvatar variant="sad" interactive={false} size={120} className="mb-4" label="帳號無法使用的 Mochi" />
 
         <span
           className={`inline-flex items-center h-[26px] px-3 rounded-full text-[13px] font-bold mb-3 ${

@@ -4,6 +4,7 @@ import { TripDay } from '../../types';
 import { processImageFilesWithCapacity } from '../../utils/imageService';
 import { DeleteTipConfirmModal } from './DeleteTipConfirmModal';
 import { AutoWrapInput } from '../AutoWrapInput';
+import { DayIconDisplay } from '../DayIconDisplay';
 import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
 
 interface DayTipModalProps {
@@ -126,8 +127,9 @@ export const DayTipModal: React.FC<DayTipModalProps> = ({
                   {day.date}
                 </span>
               </div>
-              <h3 className="text-base sm:text-lg font-black text-cocoa mt-0.5">
-                {day.fruit || '📍'} {day.location || '當日行程'} 旅遊 TIP
+              <h3 className="text-base sm:text-lg font-black text-cocoa mt-0.5 flex items-center gap-1.5 flex-wrap">
+                <DayIconDisplay value={day.fruit} size={24} className="shrink-0" />
+                <span>{day.location || '當日行程'} 旅遊 TIP</span>
               </h3>
             </div>
 

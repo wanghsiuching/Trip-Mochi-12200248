@@ -1,55 +1,84 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-export type MochiVariant = 'idle' | 'happy' | 'sleepy' | 'loading';
+export type MochiVariant =
+  | 'idle'
+  | 'happy'
+  | 'sleepy'
+  | 'loading'
+  | 'hello'
+  | 'travel'
+  | 'eat'
+  | 'celebrate'
+  | 'think'
+  | 'surprised'
+  | 'sad'
+  | 'search';
 
 export interface MochiAvatarProps {
-  size?: number;
+  size?: number | string;
   variant?: MochiVariant;
   interactive?: boolean;
-  className?: string;
+  label?: string;
   ariaLabel?: string;
+  className?: string;
+  staticMotion?: boolean;
   onClick?: () => void;
 }
 
-interface BurstParticle {
+const DEFAULT_LABELS: Record<MochiVariant, string> = {
+  idle: '待機中的 Mochi',
+  happy: '開心的 Mochi',
+  sleepy: '想睡的 Mochi',
+  loading: '載入中的 Mochi',
+  hello: '揮手的 Mochi',
+  travel: '拖著行李的 Mochi',
+  eat: '吃糰子的 Mochi',
+  celebrate: '慶祝的 Mochi',
+  think: '思考的 Mochi',
+  surprised: '驚訝的 Mochi',
+  sad: '難過的 Mochi',
+  search: '搜尋中的 Mochi',
+};
+
+interface FloatingHeart {
   id: number;
-  kind: 'heart' | 'star';
-  px: string;
-  py: string;
-  pr: string;
   left: string;
-  top: string;
-  color: string;
-  fallbackColor: string;
+  delay: string;
 }
 
-const PARTICLE_PRESETS: Omit<BurstParticle, 'id'>[] = [
-  { kind: 'heart', px: '-18px', py: '-26px', pr: '-18deg', left: '18%', top: '24%', color: 'var(--mochi-blush, #F5A3A3)', fallbackColor: '#F5A3A3' },
-  { kind: 'star', px: '20px', py: '-28px', pr: '22deg', left: '78%', top: '20%', color: 'var(--mochi-amber-soft, #F7D98C)', fallbackColor: '#F7D98C' },
-  { kind: 'star', px: '-24px', py: '-14px', pr: '-25deg', left: '10%', top: '48%', color: 'var(--mochi-sage, #88C9A1)', fallbackColor: '#88C9A1' },
-  { kind: 'heart', px: '22px', py: '-16px', pr: '18deg', left: '84%', top: '46%', color: 'var(--mochi-blush, #F5A3A3)', fallbackColor: '#F5A3A3' },
+const HEART_PRESETS: Omit<FloatingHeart, 'id'>[] = [
+  { left: '16%', delay: '0s' },
+  { left: '46%', delay: '0.16s' },
+  { left: '72%', delay: '0.3s' },
 ];
 
+const BODY_PATH =
+  'M14 78 C14 46 34 28 60 28 C86 28 106 46 106 78 C106 98 88 108 60 108 C32 108 14 98 14 78 Z';
+const LEAF_PATH =
+  'M56 30 C52 16 62 8 76 12 C76 24 70 30 56 30 Z';
+
 export const MochiAvatar: React.FC<MochiAvatarProps> = ({
-  size = 48,
+  size = 120,
   variant = 'idle' as MochiVariant,
   interactive,
+  label,
+  ariaLabel,
   className = '',
-  ariaLabel = 'Trip Mochi 吉祥物',
+  staticMotion = false,
   onClick,
 }) => {
   const isInteractive = interactive ?? (variant === 'idle' || variant === 'happy');
   const [isHovered, setIsHovered] = useState(false);
   const [isClickedHappy, setIsClickedHappy] = useState(false);
   const [bounceKey, setBounceKey] = useState(0);
-  const [particles, setParticles] = useState<BurstParticle[]>([]);
+  const [hearts, setHearts] = useState<FloatingHeart[]>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const particleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
-      if (particleTimerRef.current) clearTimeout(particleTimerRef.current);
+      if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
     };
   }, []);
 
@@ -59,9 +88,9 @@ export const MochiAvatar: React.FC<MochiAvatarProps> = ({
     setIsClickedHappy(true);
 
     const stamp = Date.now();
-    setParticles(
-      PARTICLE_PRESETS.map((p, idx) => ({
-        ...p,
+    setHearts(
+      HEART_PRESETS.map((preset, idx) => ({
+        ...preset,
         id: stamp + idx,
       }))
     );
@@ -69,355 +98,1042 @@ export const MochiAvatar: React.FC<MochiAvatarProps> = ({
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       setIsClickedHappy(false);
-    }, 1100);
+    }, 1800);
 
-    if (particleTimerRef.current) clearTimeout(particleTimerRef.current);
-    particleTimerRef.current = setTimeout(() => {
-      setParticles([]);
-    }, 900);
+    if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
+    heartTimerRef.current = setTimeout(() => {
+      setHearts([]);
+    }, 1450);
 
     onClick?.();
   };
 
-  const activeExpression: MochiVariant =
-    isInteractive && (isHovered || isClickedHappy) ? ('happy' as const) : variant;
+  const activeVariant: MochiVariant =
+    isInteractive && (isClickedHappy || isHovered) ? ('happy' as const) : variant;
+  const resolvedLabel = label || ariaLabel || DEFAULT_LABELS[activeVariant];
+  const numericWidth = typeof size === 'number' ? size : parseFloat(String(size)) || 120;
+  const isCompact = numericWidth < 40;
 
-  const bodyAnimClass =
-    bounceKey > 0 && isClickedHappy
-      ? 'mochi-anim-bounce'
-      : variant === 'loading'
-      ? 'mochi-anim-loading'
-      : variant === 'sleepy'
-      ? 'mochi-anim-sleepy'
-      : 'mochi-anim-idle';
-
-  const svgContent = (
-    <span
-      className={`relative inline-flex items-center justify-center select-none ${
-        isInteractive ? 'mochi-interactive' : ''
-      }`}
-      style={{ width: size, height: size }}
-    >
-      {/* Click particle burst (pure CSS + SVG, auto-clears after animation) */}
-      {particles.map((particle) => (
-        <span
-          key={particle.id}
-          aria-hidden="true"
-          className="pointer-events-none absolute z-20 mochi-anim-particle"
-          style={
-            {
-              left: particle.left,
-              top: particle.top,
-              '--px': particle.px,
-              '--py': particle.py,
-              '--pr': particle.pr,
-            } as React.CSSProperties
-          }
-        >
-          {particle.kind === 'heart' ? (
-            <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
-              <path
-                d="M8 14s-5.5-3.4-5.5-7.4C2.5 4.4 4.2 3 6 3c1 0 1.7.5 2 1.2C8.3 3.5 9 3 10 3c1.8 0 3.5 1.4 3.5 3.6C13.5 10.6 8 14 8 14Z"
-                fill={particle.fallbackColor}
-                stroke="#FFFFFF"
-                strokeWidth="1.5"
-                style={{ fill: particle.color, stroke: 'var(--mochi-white, #FFFFFF)' }}
-              />
-            </svg>
-          ) : (
-            <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
-              <path
-                d="M8 1.5 9.8 5.6l4.2.5-3.1 2.9.8 4.2L8 11.1 4.3 13.2l.8-4.2L2 6.1l4.2-.5L8 1.5Z"
-                fill={particle.fallbackColor}
-                stroke="#FFFFFF"
-                strokeWidth="1.4"
-                strokeLinejoin="round"
-                style={{ fill: particle.color, stroke: 'var(--mochi-white, #FFFFFF)' }}
-              />
-            </svg>
-          )}
-        </span>
-      ))}
-
-      <svg
-        key={bounceKey > 0 && isClickedHappy ? `b-${bounceKey}` : 'steady'}
-        viewBox="0 0 96 96"
-        width={size}
-        height={size}
-        fill="none"
-        className={`overflow-visible transition-transform duration-200 mochi-hover-target ${bodyAnimClass}`}
-        aria-hidden="true"
-        focusable="false"
-      >
-        {/* Ground shadow */}
-        <ellipse
-          cx="48"
-          cy="86"
-          rx="27"
-          ry="4.5"
-          fill="#E0E5D5"
-          opacity="0.65"
-          style={{ fill: 'var(--mochi-cream-dark, #E0E5D5)' }}
-        />
-
-        {/* Mochi plump body */}
+  const renderStandardBodyAndLeaf = () => (
+    <>
+      <path
+        d={BODY_PATH}
+        fill="#FFFFFF"
+        stroke="#4A3024"
+        strokeWidth="4"
+        strokeLinejoin="round"
+        style={{ stroke: 'var(--tm-brown, #4A3024)' }}
+      />
+      <g className="mo-leaf">
         <path
-          d="M12 62 C12 36 28 22 48 22 C68 22 84 36 84 62 C84 76 70 84 48 84 C26 84 12 76 12 62 Z"
-          fill="#FFFFFF"
-          stroke="#3A2A22"
-          strokeWidth="3.2"
-          strokeLinejoin="round"
-          style={{
-            fill: 'var(--mochi-white, #FFFFFF)',
-            stroke: 'var(--mochi-cocoa-dark, #3A2A22)',
-          }}
-        />
-
-        {/* Subtle warm highlight */}
-        <path
-          d="M24 44 C26 36 33 31 41 29"
-          fill="none"
-          stroke="#FAF5EA"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          style={{ stroke: 'var(--mochi-cream-soft, #FAF5EA)' }}
-        />
-
-        {/* Head leaf */}
-        <path
-          d="M41 24 C39 12 49 6 59 10 C59 18 53 24 41 24 Z"
+          d={LEAF_PATH}
           fill="#8EC8A5"
-          stroke="#3A2A22"
-          strokeWidth="3"
+          stroke="#4A3024"
+          strokeWidth="4"
           strokeLinejoin="round"
-          style={{
-            fill: 'var(--mochi-leaf, #8EC8A5)',
-            stroke: 'var(--mochi-cocoa-dark, #3A2A22)',
-          }}
+          style={{ fill: 'var(--tm-leaf, #8EC8A5)', stroke: 'var(--tm-brown, #4A3024)' }}
         />
-        <path
-          d="M44 21 Q50 16 55 13"
-          fill="none"
-          stroke="#4A6F52"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          style={{ stroke: 'var(--mochi-sage-dark, #4A6F52)' }}
-        />
+      </g>
+    </>
+  );
 
-        {/* IDLE / LOADING expressions (with blink) */}
-        {(activeExpression === 'idle' || activeExpression === 'loading') && (
-          <>
-            <g className={activeExpression === 'idle' ? 'mochi-anim-blink' : ''}>
-              <circle
-                cx="36"
-                cy="57"
-                r="3.6"
-                fill="#3A2A22"
-                style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+  const renderShadow = () => (
+    <ellipse
+      className="mo-shadow"
+      cx="60"
+      cy="113"
+      rx="34"
+      ry="5"
+      fill="#4A3024"
+      opacity="0.14"
+      style={{ fill: 'var(--tm-brown, #4A3024)' }}
+    />
+  );
+
+  const renderSvg = () => {
+    switch (activeVariant) {
+      case 'happy':
+        return (
+          <svg
+            key={bounceKey > 0 && isClickedHappy ? `once-${bounceKey}` : 'happy'}
+            className="mo mochi-hover-target"
+            viewBox="-14 -16 148 140"
+            role="img"
+            aria-label={resolvedLabel}
+            focusable="false"
+          >
+            {renderShadow()}
+            <g className={isClickedHappy ? 'mo-once' : 'mo-hop'}>
+              {renderStandardBodyAndLeaf()}
+              <path
+                d="M38 72 Q44 62 50 72 M70 72 Q76 62 82 72"
+                fill="none"
+                stroke="#3A2A22"
+                strokeWidth="4"
+                strokeLinecap="round"
+                style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
               />
               <circle
-                cx="60"
-                cy="57"
-                r="3.6"
-                fill="#3A2A22"
-                style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                cx="32"
+                cy="80"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
               />
               <circle
-                cx="34.9"
-                cy="55.6"
-                r="1.1"
-                fill="#FFFFFF"
-                style={{ fill: 'var(--mochi-white, #FFFFFF)' }}
+                cx="88"
+                cy="80"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <path
+                d="M52 78 Q60 96 68 78 Z"
+                fill="#8A3F35"
+                stroke="#3A2A22"
+                strokeWidth="2.5"
+                strokeLinejoin="round"
+                style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <ellipse cx="60" cy="85" rx="4" ry="2.2" fill="#F08A8A" />
+            </g>
+          </svg>
+        );
+
+      case 'sleepy':
+        return (
+          <svg
+            className="mo"
+            viewBox="-14 -16 148 140"
+            role="img"
+            aria-label={resolvedLabel}
+            focusable="false"
+          >
+            {renderShadow()}
+            <g className="mo-slow">
+              {renderStandardBodyAndLeaf()}
+              <path
+                d="M38 70 Q44 77 50 70 M70 70 Q76 77 82 70"
+                fill="none"
+                stroke="#3A2A22"
+                strokeWidth="3.6"
+                strokeLinecap="round"
+                style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
               />
               <circle
-                cx="58.9"
-                cy="55.6"
-                r="1.1"
-                fill="#FFFFFF"
-                style={{ fill: 'var(--mochi-white, #FFFFFF)' }}
+                cx="32"
+                cy="80"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <circle
+                cx="88"
+                cy="80"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <path
+                d="M56 83 Q60 86 64 83"
+                fill="none"
+                stroke="#3A2A22"
+                strokeWidth="3"
+                strokeLinecap="round"
+                style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
               />
             </g>
-            <ellipse
-              cx="27.5"
-              cy="66.5"
-              rx="6.2"
-              ry="4"
-              fill="#F5A3A3"
-              className="mochi-anim-blush"
-              style={{ fill: 'var(--mochi-blush, #F5A3A3)' }}
-            />
-            <ellipse
-              cx="68.5"
-              cy="66.5"
-              rx="6.2"
-              ry="4"
-              fill="#F5A3A3"
-              className="mochi-anim-blush"
-              style={{ fill: 'var(--mochi-blush, #F5A3A3)' }}
-            />
-            <path
-              d="M43 65.5 Q48 70.5 53 65.5"
-              fill="none"
-              stroke="#3A2A22"
-              strokeWidth="3"
-              strokeLinecap="round"
-              style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
-            />
-            {activeExpression === 'loading' && (
-              <>
-                <circle
-                  cx="13"
-                  cy="28"
-                  r="2.6"
-                  fill="#88C9A1"
-                  opacity="0.85"
-                  style={{ fill: 'var(--mochi-sage, #88C9A1)' }}
-                />
-                <circle
-                  cx="83"
-                  cy="30"
-                  r="2.2"
-                  fill="#F7D98C"
-                  opacity="0.9"
-                  style={{ fill: 'var(--mochi-amber-soft, #F7D98C)' }}
-                />
-              </>
-            )}
-          </>
-        )}
-
-        {/* HAPPY expression (^ ^ eyes + open joyful smile) */}
-        {activeExpression === 'happy' && (
-          <>
-            <path
-              d="M31 58 Q36 51.5 41 58"
-              fill="none"
-              stroke="#3A2A22"
-              strokeWidth="3.1"
-              strokeLinecap="round"
-              style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
-            />
-            <path
-              d="M55 58 Q60 51.5 65 58"
-              fill="none"
-              stroke="#3A2A22"
-              strokeWidth="3.1"
-              strokeLinecap="round"
-              style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
-            />
-            <ellipse
-              cx="27"
-              cy="66.5"
-              rx="6.6"
-              ry="4.3"
-              fill="#F5A3A3"
-              opacity="0.9"
-              style={{ fill: 'var(--mochi-blush, #F5A3A3)' }}
-            />
-            <ellipse
-              cx="69"
-              cy="66.5"
-              rx="6.6"
-              ry="4.3"
-              fill="#F5A3A3"
-              opacity="0.9"
-              style={{ fill: 'var(--mochi-blush, #F5A3A3)' }}
-            />
-            <path
-              d="M41.5 64.5 Q48 74 54.5 64.5 Z"
-              fill="#F5A3A3"
-              stroke="#3A2A22"
-              strokeWidth="2.6"
-              strokeLinejoin="round"
-              style={{
-                fill: 'var(--mochi-blush, #F5A3A3)',
-                stroke: 'var(--mochi-cocoa-dark, #3A2A22)',
-              }}
-            />
-          </>
-        )}
-
-        {/* SLEEPY expression (closed eyes + floating Zzz) */}
-        {activeExpression === 'sleepy' && (
-          <>
-            <path
-              d="M31 58 Q36 62 41 58"
-              fill="none"
-              stroke="#3A2A22"
-              strokeWidth="3"
-              strokeLinecap="round"
-              style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
-            />
-            <path
-              d="M55 58 Q60 62 65 58"
-              fill="none"
-              stroke="#3A2A22"
-              strokeWidth="3"
-              strokeLinecap="round"
-              style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
-            />
-            <ellipse
-              cx="27.5"
-              cy="67"
-              rx="5.8"
-              ry="3.8"
-              fill="#F5A3A3"
-              opacity="0.55"
-              style={{ fill: 'var(--mochi-blush, #F5A3A3)' }}
-            />
-            <ellipse
-              cx="68.5"
-              cy="67"
-              rx="5.8"
-              ry="3.8"
-              fill="#F5A3A3"
-              opacity="0.55"
-              style={{ fill: 'var(--mochi-blush, #F5A3A3)' }}
-            />
-            <path
-              d="M44.5 67.5 Q48 70.5 51.5 67.5"
-              fill="none"
-              stroke="#3A2A22"
-              strokeWidth="2.8"
-              strokeLinecap="round"
-              style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
-            />
             <text
-              x="68"
-              y="31"
-              fill="#5A4D41"
-              fontSize="11"
+              className="mo-z"
+              x="92"
+              y="40"
+              fontSize="12"
               fontWeight="900"
-              className="mochi-anim-zzz"
-              style={{ fill: 'var(--mochi-cocoa, #5A4D41)' }}
+              fill="#47634F"
+              fontFamily="Zen Maru Gothic, sans-serif"
+              style={{ fill: 'var(--tm-sage-d, #47634F)' }}
             >
               z
             </text>
             <text
-              x="77"
-              y="20"
-              fill="#5A4D41"
-              fontSize="14"
+              className="mo-z mo-z2"
+              x="101"
+              y="28"
+              fontSize="15"
               fontWeight="900"
-              className="mochi-anim-zzz-delayed"
-              style={{ fill: 'var(--mochi-cocoa, #5A4D41)' }}
+              fill="#47634F"
+              fontFamily="Zen Maru Gothic, sans-serif"
+              style={{ fill: 'var(--tm-sage-d, #47634F)' }}
+            >
+              z
+            </text>
+            <text
+              className="mo-z mo-z3"
+              x="110"
+              y="14"
+              fontSize="19"
+              fontWeight="900"
+              fill="#47634F"
+              fontFamily="Zen Maru Gothic, sans-serif"
+              style={{ fill: 'var(--tm-sage-d, #47634F)' }}
             >
               Z
             </text>
-          </>
-        )}
-      </svg>
+          </svg>
+        );
+
+      case 'loading':
+        return (
+          <div className="inline-flex flex-col items-center gap-1 w-full">
+            <svg
+              className="mo"
+              viewBox="-14 -16 148 140"
+              role="img"
+              aria-label={resolvedLabel}
+              focusable="false"
+            >
+              {renderShadow()}
+              <g className="mo-wobble">
+                {renderStandardBodyAndLeaf()}
+                <ellipse
+                  className="mo-eye"
+                  cx="48"
+                  cy="70"
+                  rx="4.6"
+                  ry="5.2"
+                  fill="#3A2A22"
+                  style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+                <ellipse
+                  className="mo-eye"
+                  cx="80"
+                  cy="70"
+                  rx="4.6"
+                  ry="5.2"
+                  fill="#3A2A22"
+                  style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+                <circle
+                  cx="32"
+                  cy="80"
+                  r="6.5"
+                  fill="#F6B7B7"
+                  style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+                />
+                <circle
+                  cx="88"
+                  cy="80"
+                  r="6.5"
+                  fill="#F6B7B7"
+                  style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+                />
+                <circle
+                  cx="64"
+                  cy="83"
+                  r="3.2"
+                  fill="none"
+                  stroke="#3A2A22"
+                  strokeWidth="3"
+                  style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+              </g>
+            </svg>
+            {!isCompact && (
+              <span aria-hidden="true" className="inline-flex items-center gap-1.5 leading-none">
+                <span className="mo-dot" />
+                <span className="mo-dot" />
+                <span className="mo-dot" />
+              </span>
+            )}
+          </div>
+        );
+
+      case 'hello':
+        return (
+          <svg
+            className="mo mochi-hover-target"
+            viewBox="-14 -16 148 140"
+            role="img"
+            aria-label={resolvedLabel}
+            focusable="false"
+          >
+            {renderShadow()}
+            <g className="mo-float">
+              <g className="mo-wave">
+                <ellipse
+                  cx="108"
+                  cy="70"
+                  rx="9"
+                  ry="13"
+                  fill="#FFFFFF"
+                  stroke="#4A3024"
+                  strokeWidth="4"
+                  style={{ stroke: 'var(--tm-brown, #4A3024)' }}
+                />
+              </g>
+              {renderStandardBodyAndLeaf()}
+              <ellipse
+                className="mo-eye"
+                cx="44"
+                cy="70"
+                rx="4.6"
+                ry="5.2"
+                fill="#3A2A22"
+                style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <ellipse
+                className="mo-eye"
+                cx="76"
+                cy="70"
+                rx="4.6"
+                ry="5.2"
+                fill="#3A2A22"
+                style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <circle
+                cx="32"
+                cy="80"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <circle
+                cx="88"
+                cy="80"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <path
+                d="M52 78 Q60 94 68 78 Z"
+                fill="#8A3F35"
+                stroke="#3A2A22"
+                strokeWidth="2.5"
+                strokeLinejoin="round"
+                style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+            </g>
+          </svg>
+        );
+
+      case 'travel':
+        return (
+          <svg
+            className="mo mochi-hover-target"
+            viewBox="-14 -16 148 140"
+            role="img"
+            aria-label={resolvedLabel}
+            focusable="false"
+          >
+            {renderShadow()}
+            <g className="mo-walk">
+              {renderStandardBodyAndLeaf()}
+              <ellipse
+                className="mo-eye"
+                cx="44"
+                cy="68"
+                rx="4.6"
+                ry="5.2"
+                fill="#3A2A22"
+                style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <ellipse
+                className="mo-eye"
+                cx="76"
+                cy="68"
+                rx="4.6"
+                ry="5.2"
+                fill="#3A2A22"
+                style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <circle
+                cx="32"
+                cy="78"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <circle
+                cx="88"
+                cy="78"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <path
+                d="M53 77 Q60 84 67 77"
+                fill="none"
+                stroke="#3A2A22"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <path
+                d="M22 92 Q60 104 98 92 L96 102 Q60 114 24 102 Z"
+                fill="#F6B7B7"
+                stroke="#4A3024"
+                strokeWidth="3.4"
+                strokeLinejoin="round"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)', stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+            </g>
+            <g className="mo-swing" style={{ transformOrigin: '112px 70px' }}>
+              <path
+                d="M112 70 V84"
+                stroke="#4A3024"
+                strokeWidth="3.4"
+                strokeLinecap="round"
+                fill="none"
+                style={{ stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+              <rect
+                x="100"
+                y="84"
+                width="24"
+                height="22"
+                rx="5"
+                fill="#F7C948"
+                stroke="#4A3024"
+                strokeWidth="3.4"
+                style={{ fill: 'var(--tm-yellow, #F7C948)', stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+              <path
+                d="M108 84 V106 M116 84 V106"
+                stroke="#4A3024"
+                strokeWidth="2.4"
+                fill="none"
+                style={{ stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+            </g>
+          </svg>
+        );
+
+      case 'eat':
+        return (
+          <svg
+            className="mo mochi-hover-target"
+            viewBox="-14 -16 148 140"
+            role="img"
+            aria-label={resolvedLabel}
+            focusable="false"
+          >
+            {renderShadow()}
+            <g className="mo-float">
+              {renderStandardBodyAndLeaf()}
+              <path
+                d="M38 70 Q44 62 50 70 M70 70 Q76 62 82 70"
+                fill="none"
+                stroke="#3A2A22"
+                strokeWidth="4"
+                strokeLinecap="round"
+                style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <circle
+                cx="32"
+                cy="80"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <circle
+                cx="88"
+                cy="80"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <g className="mo-chew">
+                <ellipse
+                  cx="60"
+                  cy="82"
+                  rx="6"
+                  ry="5"
+                  fill="#8A3F35"
+                  stroke="#3A2A22"
+                  strokeWidth="2.4"
+                  style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+              </g>
+              <path
+                d="M112 62 L84 96"
+                stroke="#4A3024"
+                strokeWidth="3.4"
+                strokeLinecap="round"
+                style={{ stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+              <circle
+                cx="108"
+                cy="67"
+                r="7.5"
+                fill="#F6B7B7"
+                stroke="#4A3024"
+                strokeWidth="3.2"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)', stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+              <circle
+                cx="100"
+                cy="77"
+                r="7.5"
+                fill="#FFFFFF"
+                stroke="#4A3024"
+                strokeWidth="3.2"
+                style={{ stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+              <circle
+                cx="92"
+                cy="87"
+                r="7.5"
+                fill="#8EC8A5"
+                stroke="#4A3024"
+                strokeWidth="3.2"
+                style={{ fill: 'var(--tm-leaf, #8EC8A5)', stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+            </g>
+          </svg>
+        );
+
+      case 'celebrate':
+        return (
+          <svg
+            className="mo mochi-hover-target"
+            viewBox="-14 -16 148 140"
+            role="img"
+            aria-label={resolvedLabel}
+            focusable="false"
+          >
+            {renderShadow()}
+            <g aria-hidden="true">
+              <rect
+                className="mo-fall"
+                x="8"
+                y="0"
+                width="7"
+                height="12"
+                rx="2"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <rect
+                className="mo-fall"
+                style={{ animationDelay: '.4s', fill: 'var(--tm-yellow, #F7C948)' }}
+                x="34"
+                y="-8"
+                width="7"
+                height="12"
+                rx="2"
+                fill="#F7C948"
+              />
+              <rect
+                className="mo-fall"
+                style={{ animationDelay: '.9s', fill: 'var(--tm-sage, #9DB8A3)' }}
+                x="64"
+                y="-4"
+                width="7"
+                height="12"
+                rx="2"
+                fill="#9DB8A3"
+              />
+              <rect
+                className="mo-fall"
+                style={{ animationDelay: '.2s', fill: 'var(--tm-sky, #BFE3F2)' }}
+                x="92"
+                y="-6"
+                width="7"
+                height="12"
+                rx="2"
+                fill="#BFE3F2"
+              />
+              <rect
+                className="mo-fall"
+                style={{ animationDelay: '1.2s', fill: 'var(--tm-blush, #F6B7B7)' }}
+                x="112"
+                y="2"
+                width="7"
+                height="12"
+                rx="2"
+                fill="#F6B7B7"
+              />
+              <circle
+                className="mo-fall"
+                style={{ animationDelay: '.7s' }}
+                cx="50"
+                cy="-6"
+                r="4"
+                fill="#F08A8A"
+              />
+              <circle
+                className="mo-fall"
+                style={{ animationDelay: '1.5s', fill: 'var(--tm-yellow, #F7C948)' }}
+                cx="104"
+                cy="-8"
+                r="4"
+                fill="#F7C948"
+              />
+            </g>
+            <g className="mo-hop">
+              {renderStandardBodyAndLeaf()}
+              <path
+                d="M38 72 Q44 62 50 72 M70 72 Q76 62 82 72"
+                fill="none"
+                stroke="#3A2A22"
+                strokeWidth="4"
+                strokeLinecap="round"
+                style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <circle
+                cx="32"
+                cy="80"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <circle
+                cx="88"
+                cy="80"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <path
+                d="M50 78 Q60 98 70 78 Z"
+                fill="#8A3F35"
+                stroke="#3A2A22"
+                strokeWidth="2.5"
+                strokeLinejoin="round"
+                style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <ellipse cx="60" cy="87" rx="4.5" ry="2.4" fill="#F08A8A" />
+            </g>
+          </svg>
+        );
+
+      case 'think':
+        return (
+          <svg
+            className="mo mochi-hover-target"
+            viewBox="-14 -16 148 140"
+            role="img"
+            aria-label={resolvedLabel}
+            focusable="false"
+          >
+            {renderShadow()}
+            <g className="mo-float">
+              <g className="mo-squash">
+                {renderStandardBodyAndLeaf()}
+                <ellipse
+                  className="mo-eye"
+                  cx="49"
+                  cy="64"
+                  rx="4.6"
+                  ry="5.2"
+                  fill="#3A2A22"
+                  style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+                <ellipse
+                  className="mo-eye"
+                  cx="81"
+                  cy="64"
+                  rx="4.6"
+                  ry="5.2"
+                  fill="#3A2A22"
+                  style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+                <circle
+                  cx="32"
+                  cy="80"
+                  r="6.5"
+                  fill="#F6B7B7"
+                  style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+                />
+                <circle
+                  cx="88"
+                  cy="80"
+                  r="6.5"
+                  fill="#F6B7B7"
+                  style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+                />
+                <path
+                  d="M56 84 Q62 80 68 84"
+                  fill="none"
+                  stroke="#3A2A22"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+              </g>
+            </g>
+            <g className="mo-pop">
+              <ellipse
+                cx="112"
+                cy="14"
+                rx="15"
+                ry="13"
+                fill="#FFFFFF"
+                stroke="#4A3024"
+                strokeWidth="3.2"
+                style={{ stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+              <circle
+                cx="98"
+                cy="30"
+                r="3.4"
+                fill="#FFFFFF"
+                stroke="#4A3024"
+                strokeWidth="2.6"
+                style={{ stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+              <text
+                x="112"
+                y="21"
+                textAnchor="middle"
+                fontSize="19"
+                fontWeight="900"
+                fill="#47634F"
+                fontFamily="Zen Maru Gothic, sans-serif"
+                style={{ fill: 'var(--tm-sage-d, #47634F)' }}
+              >
+                ?
+              </text>
+            </g>
+          </svg>
+        );
+
+      case 'surprised':
+        return (
+          <svg
+            className="mo mochi-hover-target"
+            viewBox="-14 -16 148 140"
+            role="img"
+            aria-label={resolvedLabel}
+            focusable="false"
+          >
+            {renderShadow()}
+            <g className="mo-shake">
+              {renderStandardBodyAndLeaf()}
+              <ellipse
+                cx="44"
+                cy="68"
+                rx="7"
+                ry="8.5"
+                fill="#3A2A22"
+                style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <ellipse
+                cx="76"
+                cy="68"
+                rx="7"
+                ry="8.5"
+                fill="#3A2A22"
+                style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <circle cx="46" cy="65" r="2.4" fill="#FFFFFF" />
+              <circle cx="78" cy="65" r="2.4" fill="#FFFFFF" />
+              <circle
+                cx="30"
+                cy="82"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <circle
+                cx="90"
+                cy="82"
+                r="6.5"
+                fill="#F6B7B7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <ellipse
+                cx="60"
+                cy="88"
+                rx="5"
+                ry="6.5"
+                fill="#8A3F35"
+                stroke="#3A2A22"
+                strokeWidth="2.4"
+                style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <path
+                d="M100 40 q6 8 0 14 q-6-6 0-14z"
+                fill="#BFE3F2"
+                stroke="#4A3024"
+                strokeWidth="2.6"
+                strokeLinejoin="round"
+                style={{ fill: 'var(--tm-sky, #BFE3F2)', stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+            </g>
+            <text
+              x="116"
+              y="14"
+              fontSize="26"
+              fontWeight="900"
+              fill="#F08A8A"
+              fontFamily="Zen Maru Gothic, sans-serif"
+            >
+              !
+            </text>
+          </svg>
+        );
+
+      case 'sad':
+        return (
+          <svg
+            className="mo mochi-hover-target"
+            viewBox="-14 -16 148 140"
+            role="img"
+            aria-label={resolvedLabel}
+            focusable="false"
+          >
+            {renderShadow()}
+            <g
+              className="mo-slow"
+              style={{ animation: 'moSquash 5s ease-in-out infinite', transformOrigin: '50% 100%' }}
+            >
+              <path
+                d="M14 80 C14 50 34 34 60 34 C86 34 106 50 106 80 C106 99 88 108 60 108 C32 108 14 99 14 80 Z"
+                fill="#FFFFFF"
+                stroke="#4A3024"
+                strokeWidth="4"
+                strokeLinejoin="round"
+                style={{ stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+              <g className="mo-sag">
+                <path
+                  d="M56 36 C52 22 62 14 76 18 C76 30 70 36 56 36 Z"
+                  fill="#8EC8A5"
+                  stroke="#4A3024"
+                  strokeWidth="4"
+                  strokeLinejoin="round"
+                  style={{ fill: 'var(--tm-leaf, #8EC8A5)', stroke: 'var(--tm-brown, #4A3024)' }}
+                />
+              </g>
+              <path
+                d="M37 72 Q44 66 51 72 M69 72 Q76 66 83 72"
+                fill="none"
+                stroke="#3A2A22"
+                strokeWidth="3.8"
+                strokeLinecap="round"
+                style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <circle
+                cx="32"
+                cy="84"
+                r="6.5"
+                fill="#F6B7B7"
+                opacity="0.7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <circle
+                cx="88"
+                cy="84"
+                r="6.5"
+                fill="#F6B7B7"
+                opacity="0.7"
+                style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+              />
+              <path
+                d="M53 92 Q60 85 67 92"
+                fill="none"
+                stroke="#3A2A22"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+              />
+              <path
+                className="mo-tear"
+                d="M44 78 q4 6 0 9 q-4-3 0-9z"
+                fill="#BFE3F2"
+                stroke="#4A3024"
+                strokeWidth="2.2"
+                strokeLinejoin="round"
+                style={{ fill: 'var(--tm-sky, #BFE3F2)', stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+            </g>
+          </svg>
+        );
+
+      case 'search':
+        return (
+          <svg
+            className="mo mochi-hover-target"
+            viewBox="-14 -16 148 140"
+            role="img"
+            aria-label={resolvedLabel}
+            focusable="false"
+          >
+            {renderShadow()}
+            <g className="mo-float">
+              <g className="mo-squash">
+                {renderStandardBodyAndLeaf()}
+                <ellipse
+                  className="mo-eye"
+                  cx="44"
+                  cy="70"
+                  rx="4.6"
+                  ry="5.2"
+                  fill="#3A2A22"
+                  style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+                <ellipse
+                  className="mo-eye"
+                  cx="76"
+                  cy="70"
+                  rx="4.6"
+                  ry="5.2"
+                  fill="#3A2A22"
+                  style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+                <circle
+                  cx="32"
+                  cy="80"
+                  r="6.5"
+                  fill="#F6B7B7"
+                  style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+                />
+                <circle
+                  cx="88"
+                  cy="80"
+                  r="6.5"
+                  fill="#F6B7B7"
+                  style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+                />
+                <path
+                  d="M54 82 Q60 86 66 82"
+                  fill="none"
+                  stroke="#3A2A22"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+              </g>
+            </g>
+            <g className="mo-search">
+              <circle
+                cx="60"
+                cy="66"
+                r="19"
+                fill="#BFE3F2"
+                fillOpacity="0.45"
+                stroke="#4A3024"
+                strokeWidth="4"
+                style={{ fill: 'var(--tm-sky, #BFE3F2)', stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+              <path
+                d="M74 80 L92 98"
+                stroke="#4A3024"
+                strokeWidth="7"
+                strokeLinecap="round"
+                style={{ stroke: 'var(--tm-brown, #4A3024)' }}
+              />
+              <path
+                d="M49 58 Q53 53 59 53"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+            </g>
+          </svg>
+        );
+
+      case 'idle':
+      default:
+        return (
+          <svg
+            className="mo mochi-hover-target"
+            viewBox="-14 -16 148 140"
+            role="img"
+            aria-label={resolvedLabel}
+            focusable="false"
+          >
+            {renderShadow()}
+            <g className="mo-float">
+              <g className="mo-squash">
+                {renderStandardBodyAndLeaf()}
+                <ellipse
+                  className="mo-eye"
+                  cx="44"
+                  cy="70"
+                  rx="4.6"
+                  ry="5.2"
+                  fill="#3A2A22"
+                  style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+                <ellipse
+                  className="mo-eye"
+                  cx="76"
+                  cy="70"
+                  rx="4.6"
+                  ry="5.2"
+                  fill="#3A2A22"
+                  style={{ fill: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+                <circle
+                  className="mo-cheek"
+                  cx="32"
+                  cy="80"
+                  r="6.5"
+                  fill="#F6B7B7"
+                  style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+                />
+                <circle
+                  className="mo-cheek"
+                  cx="88"
+                  cy="80"
+                  r="6.5"
+                  fill="#F6B7B7"
+                  style={{ fill: 'var(--tm-blush, #F6B7B7)' }}
+                />
+                <path
+                  d="M54 80 Q60 86 66 80"
+                  fill="none"
+                  stroke="#3A2A22"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  style={{ stroke: 'var(--mochi-cocoa-dark, #3A2A22)' }}
+                />
+              </g>
+            </g>
+          </svg>
+        );
+    }
+  };
+
+  const widthStyle = typeof size === 'number' ? `${size}px` : size;
+
+  const content = (
+    <span
+      className={`relative inline-flex items-center justify-center select-none ${
+        isInteractive ? 'mochi-interactive' : ''
+      } ${staticMotion ? 'mochi-static' : ''}`}
+      style={{ width: widthStyle }}
+    >
+      {hearts.map((heart) => (
+        <svg
+          key={heart.id}
+          aria-hidden="true"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          className="heart z-20"
+          style={{ left: heart.left, animationDelay: heart.delay }}
+        >
+          <path
+            d="M12 21s-7.5-4.8-9.5-9.7C.9 7.3 3.4 3.5 7.4 3.5c2.2 0 3.9 1.2 4.6 2.7.7-1.5 2.4-2.7 4.6-2.7 4 0 6.5 3.8 4.9 7.8C19.5 16.2 12 21 12 21Z"
+            fill="#F6B7B7"
+            stroke="#4A3024"
+            strokeWidth="1.8"
+            style={{ fill: 'var(--tm-blush, #F6B7B7)', stroke: 'var(--tm-brown, #4A3024)' }}
+          />
+        </svg>
+      ))}
+      {renderSvg()}
     </span>
   );
 
   if (!isInteractive) {
     return (
-      <span
-        role="img"
-        aria-label={ariaLabel}
-        className={`inline-flex items-center justify-center shrink-0 ${className}`}
-      >
-        {svgContent}
+      <span className={`inline-flex items-center justify-center shrink-0 ${className}`}>
+        {content}
       </span>
     );
   }
@@ -428,11 +1144,11 @@ export const MochiAvatar: React.FC<MochiAvatarProps> = ({
       onClick={triggerHappyReaction}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      aria-label={ariaLabel}
+      aria-label={resolvedLabel}
       title="點一下跟 Mochi 打招呼"
-      className={`inline-flex items-center justify-center shrink-0 bg-transparent border-0 p-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[color:var(--mochi-sage-deep,#2D4A3A)] focus-visible:outline-offset-2 rounded-full ${className}`}
+      className={`inline-flex items-center justify-center shrink-0 bg-transparent border-0 p-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[color:var(--tm-sage-d,#47634F)] focus-visible:outline-offset-2 rounded-full ${className}`}
     >
-      {svgContent}
+      {content}
     </button>
   );
 };

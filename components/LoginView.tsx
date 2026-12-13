@@ -52,7 +52,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
         <JournalSticker type="heart" size={18} className="absolute top-5 right-5 rotate-12 opacity-85" />
 
         <div className="w-24 h-24 bg-[color:var(--mochi-sage-light,#F0F7F4)] rounded-full flex items-center justify-center mx-auto mb-4 border-4 border-[color:var(--mochi-cream-dark,#E0E5D5)] shadow-sm">
-          <MochiAvatar size={74} variant="idle" ariaLabel="Trip Mochi 吉祥物" />
+          <MochiAvatar size={74} variant="hello" label="揮手歡迎的 Mochi" />
         </div>
 
         <TripMochiWordmark as="h1" size="md" className="mb-1.5 mx-auto" />

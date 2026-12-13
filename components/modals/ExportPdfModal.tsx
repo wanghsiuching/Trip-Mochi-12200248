@@ -19,6 +19,7 @@ import {
   exportTripToPdfFile, 
   downloadOfflineTripHtml
 } from '../../utils/pdfExport';
+import { MochiAvatar } from '../MochiAvatar';
 
 interface ExportPdfModalProps {
   isOpen: boolean;
@@ -131,7 +132,16 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({ isOpen, onClose,
             </span>
           </div>
 
-          {/* Progress Bar (if converting) */}
+          {/* Progress Bar (if converting) or Celebrate Mochi on download */}
+          {(hasDownloaded || hasDownloadedHtml) && !isConverting && (
+            <div className="bg-[#E4EDE5]/70 border-2 border-[#9DB8A3] px-4 py-3 rounded-2xl flex items-center gap-3 animate-fade-in">
+              <MochiAvatar variant="celebrate" interactive={false} size={58} label="慶祝匯出完成的 Mochi" />
+              <div>
+                <p className="text-sm font-black text-[#47634F]">太棒了！手帳已匯出完成</p>
+                <p className="text-[11px] font-bold text-[#6A5648]">帶著這份手帳安心出發吧！</p>
+              </div>
+            </div>
+          )}
           {pdfProgress && (
             <div className="bg-sage/10 border border-sage/30 p-3 rounded-2xl text-xs text-sage-dark font-bold space-y-1.5 animate-fade-in shadow-2xs">
               <div className="flex justify-between items-center">

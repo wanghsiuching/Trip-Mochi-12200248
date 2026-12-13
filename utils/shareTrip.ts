@@ -1,5 +1,6 @@
 import { ScheduleItem, TripDate, TransitLeg } from '../types';
 import { resolveStayDetails, resolveTransitDetails, formatTicketAmount } from '../src/utils/splitCost';
+import { getPlainTextDayIcon } from '../src/utils/dayIcon';
 import { parseLocalDate } from './dateUtils';
 
 const DIVIDER = '━━━━━━━━━━━━━━';
@@ -237,7 +238,7 @@ export const formatTripAsText = ({
         : day.date);
     dayLines.push(`📅 ${monthDayLabel}（${weekdayShort}）Day ${day.dayNum}`);
     
-    const dayIcon = day.fruit || '🇨🇭';
+    const dayIcon = getPlainTextDayIcon(day.fruit, '🇨🇭');
     const dayLocation = day.location && day.location !== '旅行地點' ? day.location : '';
     if (dayLocation) {
       dayLines.push(`${dayIcon} ${dayLocation}`);

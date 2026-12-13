@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { X, Copy, Clock, MapPin, Calendar, Coins, Check } from 'lucide-react';
 import { ScheduleItem, TripDate } from '../../types';
 import { ToggleSwitch } from './ToggleSwitch';
+import { DayIconDisplay } from '../DayIconDisplay';
 import { getScheduleItemCostSummary } from '../../src/utils/copyScheduleItem';
 
 interface CopyItemConfirmModalProps {
@@ -148,12 +149,12 @@ export const CopyItemConfirmModal: React.FC<CopyItemConfirmModalProps> = ({
                     </div>
                     {d.location && (
                       <div
-                        className={`text-[10px] font-bold truncate ${
+                        className={`text-[10px] font-bold truncate flex items-center justify-center gap-1 ${
                           isSelected ? 'text-white/85' : 'text-gray-400'
                         }`}
                       >
-                        {d.fruit ? `${d.fruit} ` : ''}
-                        {d.location}
+                        {d.fruit && <DayIconDisplay value={d.fruit} size={14} staticMotion className="shrink-0" />}
+                        <span className="truncate">{d.location}</span>
                       </div>
                     )}
                   </button>
