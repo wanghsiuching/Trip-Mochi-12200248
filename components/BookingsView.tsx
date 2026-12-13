@@ -18,6 +18,8 @@ import { formatTripErrorMessage, TRIP_READONLY_NOTICE } from '../src/utils/tripL
 import { getExchangeRate as getUnifiedExchangeRate, getAllowedCurrencyCodes, isTwdCurrency, formatMissingRateWarning } from '../utils/currency';
 import { resolveParticipantIds } from '../src/utils/participants';
 import { formatTicketAmount } from '../src/utils/splitCost';
+import { MochiAvatar } from './MochiAvatar';
+import { JournalSticker, WashiTape } from './JournalDecorations';
 import { addDays, diffDays, formatLocalDate, formatLocalDateTime, parseLocalDate } from '../utils/dateUtils';
 import { normalizeSafeHttpUrl } from '../utils/safeUrl';
 import { randomId } from '../utils/secureRandom';
@@ -632,13 +634,15 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                     )}
 
                     {flights.length === 0 && (
-                        <div className="text-center py-16 bg-white rounded-[2.5rem] border-2 border-dashed border-gray-300">
-                            <div className="w-16 h-16 rounded-full bg-cyan-50 text-cyan-500 flex items-center justify-center mx-auto mb-3">
-                                <Plane size={32} />
+                        <div className="relative text-center py-14 px-6 bg-white rounded-[2.5rem] mochi-stitch-border flex flex-col items-center justify-center">
+                            <WashiTape tone="sage" className="absolute -top-2 left-1/2 -translate-x-1/2 -rotate-1" />
+                            <div className="relative mb-2">
+                                <MochiAvatar size={72} variant="sleepy" interactive={false} ariaLabel="尚未新增機票的 Mochi" />
+                                <JournalSticker type="plane" size={18} className="absolute -right-2 top-0 rotate-12" />
                             </div>
-                            <p className="text-cocoa font-black text-lg">尚未新增機票</p>
+                            <p className="text-[color:var(--mochi-cocoa,#5A4D41)] font-black text-lg">尚未新增機票</p>
                             {!isReadOnly && (
-                              <p className="text-xs text-gray-400 mt-1">點擊上方按鈕新增第一筆機票資料</p>
+                              <p className="text-xs text-[color:var(--mochi-cocoa-light,#7A6D61)] mt-1">點擊上方按鈕新增第一筆機票資料</p>
                             )}
                         </div>
                     )}
@@ -661,12 +665,14 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                     </div>
 
                     {accommodations.length === 0 ? (
-                        <div className="text-center py-16 bg-white rounded-[2.5rem] border-2 border-dashed border-gray-300">
-                            <div className="w-16 h-16 rounded-full bg-purple-50 text-purple-400 flex items-center justify-center mx-auto mb-3">
-                                <Bed size={32} />
+                        <div className="relative text-center py-14 px-6 bg-white rounded-[2.5rem] mochi-stitch-border flex flex-col items-center justify-center">
+                            <WashiTape tone="amber" className="absolute -top-2 left-1/2 -translate-x-1/2 rotate-1" />
+                            <div className="relative mb-2">
+                                <MochiAvatar size={72} variant="sleepy" interactive={false} ariaLabel="尚未新增住宿的 Mochi" />
+                                <JournalSticker type="suitcase" size={18} className="absolute -right-2 bottom-1 rotate-12" />
                             </div>
-                            <p className="text-cocoa font-black text-lg">尚未新增住宿</p>
-                            <p className="text-gray-400 text-xs font-bold mt-1">點擊上方按鈕新增飯店、民宿或 Airbnb 資訊</p>
+                            <p className="text-[color:var(--mochi-cocoa,#5A4D41)] font-black text-lg">尚未新增住宿</p>
+                            <p className="text-[color:var(--mochi-cocoa-light,#7A6D61)] text-xs font-bold mt-1">點擊上方按鈕新增飯店、民宿或 Airbnb 資訊</p>
                         </div>
                     ) : (
                     <div className="space-y-5">
@@ -854,9 +860,13 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                    </div>
 
                    {carRentals.length === 0 && (
-                       <div className="text-center py-24 bg-gray-50 rounded-3xl border-2 border-dashed border-gray-300 flex flex-col items-center justify-center">
-                           <div className="w-24 h-24 bg-beige rounded-full flex items-center justify-center mb-6"><Car size={32} className="text-gray-400"/></div>
-                           <p className="text-cocoa font-black text-2xl">尚未安排租車</p>
+                       <div className="relative text-center py-16 px-6 bg-white rounded-3xl mochi-stitch-border flex flex-col items-center justify-center">
+                           <WashiTape tone="sage" className="absolute -top-2 left-1/2 -translate-x-1/2 -rotate-2" />
+                           <div className="relative mb-3">
+                               <MochiAvatar size={76} variant="sleepy" interactive={false} ariaLabel="尚未安排租車的 Mochi" />
+                               <JournalSticker type="star" size={18} className="absolute -right-2 top-0 rotate-12" />
+                           </div>
+                           <p className="text-[color:var(--mochi-cocoa,#5A4D41)] font-black text-xl">尚未安排租車</p>
                        </div>
                    )}
 

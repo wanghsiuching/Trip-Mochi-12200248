@@ -2,6 +2,8 @@
 import React from 'react';
 import { Member, Tab } from '../types';
 import { Avatar } from '../src/avatar/Avatar';
+import { MochiAvatar } from './MochiAvatar';
+import { JournalSticker, WashiTape } from './JournalDecorations';
 
 interface LayoutProps {
   currentTab: Tab;
@@ -23,19 +25,24 @@ export const Layout: React.FC<LayoutProps> = ({ currentTab, setCurrentTab, membe
   return (
     <div className="h-full w-full flex flex-col lg:flex-row lg:p-8 lg:gap-8 lg:max-w-7xl lg:mx-auto relative">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex flex-col w-64 bg-white rounded-[2rem] soft-shadow p-6 h-full flex-shrink-0 overflow-y-auto custom-scroll border-4 border-[#F2F0E6]">
-        <div className="mb-8 flex items-center gap-3 flex-shrink-0">
-          <div className="flex -space-x-3 overflow-hidden py-1 pl-1">
-            {members.slice(0, 4).map((member, idx) => (
-              <div key={member.id || idx} className="relative z-0 rounded-full overflow-hidden border-2 border-white shadow-sm bg-white" style={{ zIndex: members.length - idx }} title={member.name}>
-                <Avatar id={member.avatar} seed={member.name} size={40} />
-              </div>
-            ))}
+      <aside className="hidden lg:flex flex-col w-64 bg-[color:var(--mochi-white,#FFFFFF)] mochi-dot-grid rounded-[2rem] soft-shadow p-6 h-full flex-shrink-0 overflow-y-auto custom-scroll border-4 border-[color:var(--mochi-cream-dark,#E0E5D5)] relative">
+        <WashiTape tone="sage" className="absolute top-2 left-1/2 -translate-x-1/2 -rotate-1" />
+        <div className="mb-8 mt-2 flex items-center gap-3 flex-shrink-0">
+          <MochiAvatar size={42} variant="idle" ariaLabel="Trip Mochi 吉祥物" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1">
+              <h1 className="text-xl font-black text-[color:var(--mochi-sage-deep,#2D4A3A)] tracking-[0.06em] truncate">Trip Mochi</h1>
+              <JournalSticker type="star" size={14} className="shrink-0 rotate-12" />
+            </div>
+            <p className="text-xs text-[color:var(--mochi-cocoa-light,#7A6D61)] font-bold">旅遊手帳</p>
           </div>
-          <div>
-            <h1 className="text-xl font-black text-ac-teal tracking-wide">Travel Planner</h1>
-            <p className="text-xs text-ac-subtext font-bold">2026 Trip</p>
-          </div>
+        </div>
+        <div className="flex -space-x-2.5 overflow-hidden pb-4 mb-4 border-b-2 border-dashed border-[color:var(--mochi-cream-dark,#E0E5D5)] flex-shrink-0">
+          {members.slice(0, 4).map((member, idx) => (
+            <div key={member.id || idx} className="relative z-0 rounded-full overflow-hidden border-2 border-white shadow-sm bg-white" style={{ zIndex: members.length - idx }} title={member.name}>
+              <Avatar id={member.avatar} seed={member.name} size={34} />
+            </div>
+          ))}
         </div>
         <nav className="space-y-2 flex-1">
           {navItems.map((item) => (
@@ -56,12 +63,18 @@ export const Layout: React.FC<LayoutProps> = ({ currentTab, setCurrentTab, membe
       {/* Main Content */}
       <main className="flex-1 flex flex-col h-full min-h-0 relative w-full min-w-0">
         {/* Mobile Header (Fixed at top) */}
-        <header className="flex-shrink-0 lg:hidden px-4 py-3 bg-ac-bg border-b-2 border-dashed border-[#E0E5D5] z-30 flex justify-between items-center shadow-sm">
-            <div className="flex-1 min-w-0 pr-2">
-                <h1 className="text-xl font-black text-ac-teal tracking-wide leading-tight truncate">Travel Planner</h1>
-                <p className="text-xs font-bold text-ac-subtext leading-none mt-1 flex items-center gap-1">
-                    <i className="fa-solid fa-plane-up text-ac-green text-[10px]"></i> 2026 Trip
-                </p>
+        <header className="flex-shrink-0 lg:hidden px-4 py-2.5 bg-[color:var(--mochi-cream,#F7F4EB)] mochi-dot-grid border-b-2 border-dashed border-[color:var(--mochi-cream-dark,#E0E5D5)] z-30 flex justify-between items-center shadow-sm">
+            <div className="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                <MochiAvatar size={34} variant="idle" ariaLabel="Trip Mochi 吉祥物" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1">
+                    <h1 className="text-lg font-black text-[color:var(--mochi-sage-deep,#2D4A3A)] tracking-[0.06em] leading-tight truncate">Trip Mochi</h1>
+                    <JournalSticker type="plane" size={14} className="shrink-0 rotate-6" />
+                  </div>
+                  <p className="text-[11px] font-bold text-[color:var(--mochi-cocoa-light,#7A6D61)] leading-none mt-0.5">
+                    旅遊手帳
+                  </p>
+                </div>
             </div>
             <div className="flex -space-x-2 overflow-hidden pl-1 flex-shrink-0">
                 {members.slice(0, 4).map((member, idx) => (

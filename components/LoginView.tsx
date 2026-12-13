@@ -1,5 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
+import { MochiAvatar } from './MochiAvatar';
+import { JournalSticker, WashiTape } from './JournalDecorations';
 
 interface LoginViewProps {
   onLogin: () => void;
@@ -43,15 +45,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] bg-[#F7F4EB] flex flex-col items-center justify-center p-4">
-      <div className={`w-full max-w-xs bg-white rounded-[2.5rem] p-8 soft-shadow border-4 border-[#E0E5D5] text-center transition-transform ${shaking ? 'animate-shake' : ''}`}>
-        
-        <div className="w-20 h-20 bg-[#E0F2F1] rounded-full flex items-center justify-center mx-auto mb-6 border-4 border-[#B2DFDB] shadow-sm">
-          <i className="fa-solid fa-lock text-3xl text-ac-teal"></i>
+    <div className="fixed inset-0 z-[9999] bg-[color:var(--mochi-cream,#F7F4EB)] mochi-dot-grid flex flex-col items-center justify-center p-4">
+      <div className={`relative w-full max-w-xs bg-[color:var(--mochi-white,#FFFFFF)] rounded-[2.5rem] p-8 soft-shadow border-4 border-[color:var(--mochi-cream-dark,#E0E5D5)] text-center transition-transform ${shaking ? 'animate-shake' : ''}`}>
+        <WashiTape tone="sage" className="absolute -top-2 left-1/2 -translate-x-1/2 -rotate-2" />
+        <JournalSticker type="plane" size={20} className="absolute top-5 left-5 -rotate-12 opacity-85" />
+        <JournalSticker type="heart" size={18} className="absolute top-5 right-5 rotate-12 opacity-85" />
+
+        <div className="w-24 h-24 bg-[color:var(--mochi-sage-light,#F0F7F4)] rounded-full flex items-center justify-center mx-auto mb-4 border-4 border-[color:var(--mochi-cream-dark,#E0E5D5)] shadow-sm">
+          <MochiAvatar size={74} variant="idle" ariaLabel="Trip Mochi 吉祥物" />
         </div>
 
-        <h1 className="text-2xl font-black text-ac-brown mb-2 tracking-wide">Travel Planner</h1>
-        <p className="text-xs text-ac-subtext font-bold mb-8">請輸入通行密碼以繼續</p>
+        <h1 className="text-2xl font-black text-[color:var(--mochi-sage-deep,#2D4A3A)] mb-1 tracking-[0.07em]">Trip Mochi</h1>
+        <p className="text-xs text-[color:var(--mochi-cocoa-light,#7A6D61)] font-bold mb-8">請輸入通行密碼以繼續</p>
 
         {/* PIN Display */}
         <div className="flex justify-center gap-3 mb-8">

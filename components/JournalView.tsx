@@ -9,6 +9,8 @@ import { AutoWrapInput } from './AutoWrapInput';
 import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 import { formatLocalDateTime } from '../utils/dateUtils';
 import { randomId } from '../utils/secureRandom';
+import { MochiAvatar } from './MochiAvatar';
+import { JournalSticker, WashiTape } from './JournalDecorations';
 
 interface FormImageItem {
   id: string;
@@ -367,13 +369,15 @@ export const JournalView: React.FC<JournalViewProps> = ({ journals, members, onA
           </div>
         )}
         {!journals.length && (
-            <div className="flex flex-col items-center justify-center py-20 text-gray-400 bg-white rounded-[2.5rem] border-4 border-dashed border-beige-dark">
-                <div className="w-24 h-24 bg-sage-light rounded-full flex items-center justify-center mb-4">
-                    <Feather size={48} className="text-sage/50" />
+            <div className="relative flex flex-col items-center justify-center py-16 px-6 text-[color:var(--mochi-cocoa-light,#7A6D61)] bg-white rounded-[2.5rem] mochi-stitch-border">
+                <WashiTape tone="blush" className="absolute -top-2 left-1/2 -translate-x-1/2 -rotate-2" />
+                <div className="relative mb-3">
+                    <MochiAvatar size={80} variant="sleepy" interactive={false} ariaLabel="還沒有寫下回憶的 Mochi" />
+                    <JournalSticker type="heart" size={18} className="absolute -right-2 bottom-1 rotate-12" />
                 </div>
-                <p className="font-bold text-lg">還沒有寫下任何回憶...</p>
+                <p className="font-bold text-lg text-[color:var(--mochi-cocoa,#5A4D41)]">還沒有寫下任何回憶...</p>
                 {!isReadOnly && (
-                  <p className="text-xs text-gray-400 mt-1">點擊上方「寫日誌」記錄旅程與上傳照片</p>
+                  <p className="text-xs text-[color:var(--mochi-cocoa-light,#7A6D61)] mt-1">點擊上方「寫日誌」記錄旅程與上傳照片</p>
                 )}
             </div>
         )}

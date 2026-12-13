@@ -88,7 +88,8 @@ import {
 import { TripAccessModal } from './src/components/trip/TripAccessModal';
 import { joinTripWithInviteCode } from './src/services/inviteService';
 import { isSuperAdminUid } from './src/constants/admin';
-import { MochiLogo } from './src/components/MochiLogo';
+import { MochiAvatar } from './components/MochiAvatar';
+import { JournalSticker, TornPaperEdge, WashiTape } from './components/JournalDecorations';
 
 const LazyAdminConsoleModal = React.lazy(() => import('./src/components/admin/AdminConsoleModal'));
 
@@ -1355,13 +1356,14 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-beige flex flex-col items-center justify-center relative overflow-hidden">
-        <div className="relative z-10 animate-float-fly flex flex-col items-center">
-            <div className="bg-[#FAF5EA] p-6 rounded-[2.5rem] shadow-hard border-4 border-beige-dark mb-6">
-              <MochiLogo mood="happy" size={88} />
+      <div className="min-h-screen bg-[color:var(--mochi-cream,#F7F4EB)] mochi-dot-grid flex flex-col items-center justify-center relative overflow-hidden px-6">
+        <div className="relative z-10 flex flex-col items-center">
+            <div className="relative bg-[color:var(--mochi-cream-soft,#FAF5EA)] p-6 rounded-[2.5rem] shadow-hard border-4 border-[color:var(--mochi-cream-dark,#E0E5D5)] mb-6">
+              <WashiTape tone="sage" className="absolute -top-2 left-1/2 -translate-x-1/2 -rotate-2" />
+              <MochiAvatar variant="loading" interactive={false} size={92} ariaLabel="Trip Mochi 載入中" />
             </div>
-            <h1 className="text-4xl font-black text-cocoa tracking-tight mb-3">Trip Mochi</h1>
-            <div className="bg-sage text-white px-6 py-2 rounded-full text-xl font-bold animate-pulse">載入中...</div>
+            <h1 className="text-4xl font-black text-[color:var(--mochi-sage-deep,#2D4A3A)] tracking-[0.06em] mb-3">Trip Mochi</h1>
+            <div className="bg-[color:var(--mochi-sage,#88C9A1)] text-white px-6 py-2 rounded-full text-lg font-bold tracking-wider shadow-hard-sm">載入旅程中...</div>
         </div>
       </div>
     );
@@ -1369,11 +1371,21 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
 
   const renderLanding = () => (
     <div 
-      className="flex flex-col min-h-screen px-6 bg-beige relative overflow-hidden items-center text-center pb-12"
+      className="flex flex-col min-h-screen px-6 bg-[color:var(--mochi-cream,#F7F4EB)] mochi-dot-grid relative overflow-hidden items-center text-center pb-12"
       style={{ paddingTop: 'max(3rem, calc(env(safe-area-inset-top) + 1.5rem))' }}
     >
-      <div className="mb-8 w-full flex justify-between items-end border-b-2 border-beige-dark pb-4 gap-3">
-         <div className="text-left"><h1 className="text-2xl font-black text-cocoa tracking-tight">我的旅遊手帳</h1><p className="text-gray-400 font-bold text-xs mt-1">準備好出發了嗎？</p></div>
+      <div className="mb-8 w-full flex justify-between items-end border-b-2 border-dashed border-[color:var(--mochi-cream-dark,#E0E5D5)] pb-4 gap-3">
+         <div className="text-left flex items-center gap-3 min-w-0">
+           <MochiAvatar size={46} variant="idle" ariaLabel="Trip Mochi 吉祥物" />
+           <div className="min-w-0">
+             <div className="inline-flex items-center gap-1 mb-0.5">
+               <span className="text-xs font-black tracking-[0.08em] text-[color:var(--mochi-sage-dark,#4A6F52)]">Trip Mochi</span>
+               <JournalSticker type="plane" size={14} className="rotate-6" />
+             </div>
+             <h1 className="text-2xl font-black text-[color:var(--mochi-cocoa,#5A4D41)] tracking-tight leading-tight">我的旅遊手帳</h1>
+             <p className="text-[color:var(--mochi-cocoa-light,#7A6D61)] font-bold text-xs mt-0.5">準備好出發了嗎？</p>
+           </div>
+         </div>
          <div className="flex items-center gap-2">
            <button
              type="button"
@@ -1433,7 +1445,17 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
       <div className="w-full flex-1 overflow-y-auto pb-10 no-scrollbar relative z-10">
         <h2 className="text-sm font-bold text-gray-400 tracking-widest mb-4 uppercase text-left pl-2">我的收藏</h2>
         <div className="flex flex-col gap-3">
-        {savedTrips.length === 0 ? (<div className="py-10 border-2 border-dashed border-beige-dark rounded-3xl bg-white/50 flex flex-col items-center justify-center text-gray-300"><BookOpen size={40} className="mb-2" /><p className="font-bold">還沒有行程</p></div>) : 
+        {savedTrips.length === 0 ? (
+          <div className="relative py-10 px-6 mochi-stitch-border rounded-3xl bg-white/80 flex flex-col items-center justify-center text-[color:var(--mochi-cocoa-light,#7A6D61)]">
+            <WashiTape tone="amber" className="absolute -top-2 left-1/2 -translate-x-1/2 -rotate-2" />
+            <div className="relative mb-2">
+              <MochiAvatar size={74} variant="sleepy" interactive={false} ariaLabel="還沒有行程的 Mochi" />
+              <JournalSticker type="suitcase" size={20} className="absolute -right-3 bottom-1 rotate-12" />
+            </div>
+            <p className="font-black text-[color:var(--mochi-cocoa,#5A4D41)]">還沒有行程</p>
+            <p className="text-xs font-bold text-[color:var(--mochi-cocoa-light,#7A6D61)] mt-1">點擊上方建立第一本旅遊手帳吧！</p>
+          </div>
+        ) :
           savedTrips.map(trip => (
             <div key={trip.id} onClick={() => handleOpenSavedTrip(trip.id, trip.name)} className="group relative bg-white p-4 rounded-3xl shadow-hard-sm border-2 border-beige-dark active:scale-[0.98] transition-transform cursor-pointer flex justify-between items-center gap-3 hover:border-sage">
                <div className="flex items-center gap-4 flex-1 min-w-0">
@@ -1498,33 +1520,50 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
     <div className={`min-h-screen ${THEME.colors.bg}`}>
       <div className="max-w-md mx-auto min-h-screen relative shadow-2xl bg-beige">
         <header 
-          className="px-5 sm:px-6 pb-3 bg-beige pt-safe"
+          className="relative px-5 sm:px-6 pb-0 bg-[color:var(--mochi-cream,#F7F4EB)] mochi-dot-grid pt-safe overflow-visible"
           style={{ paddingTop: 'max(1.25rem, calc(env(safe-area-inset-top) + 0.75rem))' }}
         >
-          {/* Top navigation row: Back button on left, Settings button on right */}
-          <div className="flex items-center justify-between w-full mb-2.5">
+          {/* Subtle corner washi tape & sticker accent */}
+          <WashiTape tone="sage" className="hidden sm:block absolute top-2 left-1/2 -translate-x-1/2 opacity-75" />
+
+          {/* Top navigation row: Back button on left, Animated Mochi + Trip Mochi in center, Settings on right */}
+          <div className="flex items-center justify-between gap-2 w-full mb-2.5">
             <button 
               onClick={handleBackToHome} 
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/90 hover:bg-white rounded-xl border border-beige-dark text-xs font-black text-cocoa shadow-sm transition-all active:scale-95 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[38px] bg-white/90 hover:bg-white rounded-xl border border-beige-dark text-xs font-black text-cocoa shadow-sm transition-all active:scale-95 cursor-pointer shrink-0"
             >
               <ChevronLeft size={16} strokeWidth={3}/> 返回首頁
             </button>
-            {activeTab === 'schedule' && (
+
+            <div className="inline-flex items-center gap-1.5 min-w-0 px-2.5 py-1 rounded-2xl bg-white/90 border border-dashed border-[color:var(--mochi-cream-dark,#E0E5D5)] shadow-2xs relative">
+              <MochiAvatar size={30} variant="idle" ariaLabel="Trip Mochi 吉祥物" />
+              <span className="text-sm sm:text-[15px] font-black tracking-[0.07em] text-[color:var(--mochi-sage-deep,#2D4A3A)] whitespace-nowrap">
+                Trip Mochi
+              </span>
+              <JournalSticker type="star" size={14} className="hidden sm:block -mr-0.5 rotate-12" />
+            </div>
+
+            {activeTab === 'schedule' ? (
               <button 
                 type="button"
                 onClick={() => setIsSettingsModalOpen(true)} 
-                className="p-2 bg-white rounded-xl shadow-sm border border-beige-dark text-gray-500 hover:text-sage transition-all active:scale-95 cursor-pointer flex items-center justify-center"
+                className="min-w-[38px] min-h-[38px] p-2 bg-white rounded-xl shadow-sm border border-beige-dark text-gray-500 hover:text-sage transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0"
                 title="行程設定"
               >
                 <Settings size={18} strokeWidth={2.5} />
               </button>
+            ) : (
+              <span aria-hidden="true" className="w-[38px] shrink-0" />
             )}
           </div>
 
-          {/* Full-width Title */}
-          <h1 className="text-xl sm:text-2xl font-black text-cocoa tracking-tight break-words leading-snug">
-            {currentTripName}
-          </h1>
+          {/* Full-width Trip Subtitle / Name */}
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-xl sm:text-2xl font-black text-cocoa tracking-tight break-words leading-snug min-w-0">
+              {currentTripName}
+            </h1>
+            <JournalSticker type="plane" size={18} className="shrink-0 opacity-85 rotate-6" />
+          </div>
 
           {/* Limit & Validity Badges Row */}
           {!isTripLoading && currentTripMeta && (
@@ -1625,8 +1664,8 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
               <span>{coverPhoto ? '更換封面' : '封面照片'}</span>
             </button>
             {isTripLoading && (
-              <span className="text-[11px] font-bold text-sage bg-white/90 border border-sage/30 px-2.5 py-1 rounded-xl flex items-center gap-1.5 shadow-sm">
-                <Loader2 size={12} className="animate-spin text-sage" /> 同步手帳中...
+              <span className="text-[11px] font-bold text-[color:var(--mochi-sage-dark,#4A6F52)] bg-white/90 border border-sage/40 px-2.5 py-1 rounded-xl flex items-center gap-1.5 shadow-sm">
+                <MochiAvatar size={18} variant="loading" interactive={false} ariaLabel="同步中" /> 同步手帳中...
               </span>
             )}
           </div>
@@ -1663,6 +1702,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
               isReadOnly={isReadOnly}
             />
           )}
+          <TornPaperEdge className="-mx-5 sm:-mx-6 mt-3" />
         </header>
 
         <main className="min-h-[calc(100vh-160px)]">
@@ -1929,14 +1969,25 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                           </div>
                         </div>
                       ))}
-                      <div className="text-center py-4 text-xs font-bold text-gray-400 flex items-center justify-center gap-2">
-                        <Loader2 size={14} className="animate-spin text-sage" />
+                      <div className="text-center py-4 text-xs font-bold text-[color:var(--mochi-cocoa-light,#7A6D61)] flex items-center justify-center gap-2">
+                        <MochiAvatar size={36} variant="loading" interactive={false} ariaLabel="同步行程手帳資料中" />
                         <span>正在同步行程手帳資料...</span>
                       </div>
                     </div>
                   ) : (
                     <div className="relative border-l-2 border-[#E4DEC9] ml-2.5 sm:ml-3 space-y-4 py-1">
-                      {currentDayScheduleItems.length === 0 && (<div className="pl-6 text-gray-400 font-bold italic py-10">{isReadOnly ? '此日期尚無行程紀錄' : '此日期尚無行程，點擊右下角新增！'}</div>)}
+                      {currentDayScheduleItems.length === 0 && (
+                        <div className="ml-4 mr-1 my-4 relative mochi-stitch-border rounded-3xl bg-white/85 px-5 py-8 flex flex-col items-center justify-center text-center">
+                          <WashiTape tone="blush" className="absolute -top-2 left-1/2 -translate-x-1/2 rotate-1" />
+                          <div className="relative mb-2">
+                            <MochiAvatar size={64} variant="sleepy" interactive={false} ariaLabel="尚無行程的 Mochi" />
+                            <JournalSticker type="star" size={16} className="absolute -right-2 top-0 rotate-12" />
+                          </div>
+                          <p className="text-sm font-bold text-[color:var(--mochi-cocoa-light,#7A6D61)]">
+                            {isReadOnly ? '此日期尚無行程紀錄' : '此日期尚無行程，點擊右下角新增！'}
+                          </p>
+                        </div>
+                      )}
                       {currentDayScheduleItems.map((item, index) => {
                       let icon = MapPin;
                       let catLabel = '行程';

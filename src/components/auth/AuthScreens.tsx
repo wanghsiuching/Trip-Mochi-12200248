@@ -5,6 +5,8 @@ import { CONTACT_TEXT, SUPPORT_EMAIL } from '../../constants/contact';
 import { isSuperAdminUid } from '../../constants/admin';
 import { getInitials } from '../../services/userService';
 import { MochiLogo } from '../MochiLogo';
+import { MochiAvatar } from '../../../components/MochiAvatar';
+import { JournalSticker, WashiTape } from '../../../components/JournalDecorations';
 
 const FONT_STYLE = { fontFamily: "'Noto Sans TC', system-ui, sans-serif" };
 const FOCUS_RING =
@@ -140,11 +142,11 @@ const MochiSupportMailIcon: React.FC = () => (
 export const AuthLoadingScreen: React.FC = () => (
   <div
     style={FONT_STYLE}
-    className="min-h-screen bg-[#FAF5EA] flex flex-col items-center justify-center px-6 py-10 text-center"
+    className="min-h-screen bg-[color:var(--mochi-cream,#F7F4EB)] mochi-dot-grid flex flex-col items-center justify-center px-6 py-10 text-center"
   >
     <div className="w-full max-w-[390px] flex flex-col items-center">
-      <MochiLogo mood="happy" size={96} className="mb-4 animate-pulse" />
-      <h1 className="text-[30px] font-bold text-[#2D4A3A] leading-tight">Trip Mochi</h1>
+      <MochiAvatar variant="loading" interactive={false} size={96} className="mb-4" ariaLabel="Trip Mochi 載入中" />
+      <h1 className="text-[30px] font-bold text-[color:var(--mochi-sage-deep,#2D4A3A)] tracking-[0.06em] leading-tight">Trip Mochi</h1>
       <p className="text-[16px] text-[#5E554C] mt-2">正在確認帳號狀態...</p>
     </div>
   </div>
@@ -274,12 +276,15 @@ export const LoginRegisterScreen: React.FC = () => {
   return (
     <div
       style={FONT_STYLE}
-      className="min-h-screen bg-[#FAF5EA] flex flex-col items-center justify-center px-5 py-8 text-[#2B2420]"
+      className="min-h-screen bg-[color:var(--mochi-cream,#F7F4EB)] mochi-dot-grid flex flex-col items-center justify-center px-5 py-8 text-[#2B2420]"
     >
       <main className="w-full max-w-[390px] flex flex-col items-center">
         {/* Header Logo & Titles */}
-        <MochiLogo mood="happy" size={96} className="mb-3" />
-        <h1 className="text-[30px] font-bold text-[#2D4A3A] leading-tight text-center">
+        <div className="relative mb-3 flex items-center justify-center">
+          <MochiAvatar variant="idle" size={96} ariaLabel="Trip Mochi 吉祥物" />
+          <JournalSticker type="plane" size={20} className="absolute -top-1 -right-4 rotate-12 opacity-90" />
+        </div>
+        <h1 className="text-[30px] font-bold text-[color:var(--mochi-sage-deep,#2D4A3A)] tracking-[0.06em] leading-tight text-center">
           Trip Mochi
         </h1>
         <p className="text-[16px] text-[#5E554C] mt-1 mb-6 text-center">
@@ -287,7 +292,8 @@ export const LoginRegisterScreen: React.FC = () => {
         </p>
 
         {/* Main White Card */}
-        <div className="w-full bg-white border border-[#E2D8C4] rounded-[20px] p-5 shadow-sm">
+        <div className="relative w-full bg-[color:var(--mochi-white,#FFFFFF)] border border-[#E2D8C4] rounded-[20px] p-5 shadow-sm">
+          <WashiTape tone="sage" className="absolute -top-2 left-1/2 -translate-x-1/2 -rotate-2" />
           {/* Segmented Toggle: 登入｜註冊 */}
           <div className="bg-[#EFE7D6] p-1 rounded-[12px] grid grid-cols-2 gap-1 mb-4">
             <button
@@ -489,10 +495,10 @@ export const PendingApprovalScreen: React.FC = () => {
   return (
     <div
       style={FONT_STYLE}
-      className="min-h-screen bg-[#FAF5EA] flex flex-col items-center justify-center px-5 py-8 text-[#2B2420]"
+      className="min-h-screen bg-[color:var(--mochi-cream,#F7F4EB)] mochi-dot-grid flex flex-col items-center justify-center px-5 py-8 text-[#2B2420]"
     >
       <main className="w-full max-w-[390px] flex flex-col items-center text-center">
-        <MochiLogo mood="sleepy" size={120} className="mb-4" />
+        <MochiAvatar variant="sleepy" interactive={false} size={116} className="mb-4" ariaLabel="等待核准中的 Mochi" />
 
         <span className="inline-flex items-center h-[26px] px-3 rounded-full text-[13px] font-bold bg-[#FFF0C7] text-[#7A4E00] mb-3">
           待審核
