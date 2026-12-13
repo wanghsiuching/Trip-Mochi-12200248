@@ -71,9 +71,9 @@ export const BottomNav = ({ activeTab, setTab }: { activeTab: Tab, setTab: (t: T
     <nav
       aria-label="主要分頁導覽"
       className="fixed bottom-0 left-0 w-full bg-beige/95 backdrop-blur-md border-t-2 border-beige-dark z-40 transition-all"
-      style={{ paddingBottom: 'max(0.35rem, env(safe-area-inset-bottom, 0px))' }}
+      style={{ paddingBottom: 'max(0.4rem, env(safe-area-inset-bottom, 0px))' }}
     >
-      <div className="flex items-center justify-center px-2 pt-1.5 pb-1 gap-0.5 sm:gap-1.5 max-w-md mx-auto">
+      <div className="flex items-center justify-center px-2.5 sm:px-4 pt-2 pb-1.5 gap-1 sm:gap-2 max-w-md sm:max-w-lg mx-auto">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -86,19 +86,19 @@ export const BottomNav = ({ activeTab, setTab }: { activeTab: Tab, setTab: (t: T
               title={tab.label}
               className={`${
                 isActive ? '-translate-y-0.5' : 'active:scale-95'
-              } w-[44px] sm:w-[52px] shrink-0 min-h-[44px] flex flex-col items-center justify-center transition-all duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-sage-dark focus-visible:outline-offset-2 rounded-xl`}
+              } flex-1 max-w-[54px] sm:max-w-[60px] min-w-[44px] min-h-[48px] flex flex-col items-center justify-center transition-all duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-sage-dark focus-visible:outline-offset-2 rounded-2xl`}
             >
-              <div className={`p-1.5 sm:p-2 rounded-xl transition-all duration-200 border-2 mb-0.5 ${
+              <div className={`p-2 sm:p-2.5 rounded-2xl transition-all duration-200 border-2 mb-1 ${
                 isActive
                   ? 'bg-sage border-sage text-white shadow-hard-sm-sage'
                   : 'bg-white border-transparent text-gray-400 hover:text-cocoa'
               }`}>
-                <tab.icon size={17} strokeWidth={isActive ? 2.6 : 2.1} />
+                <tab.icon size={20} strokeWidth={isActive ? 2.6 : 2.1} />
               </div>
               <span
                 className={`${
                   isActive ? 'text-sage-dark' : 'text-gray-400'
-                } block text-[10px] font-bold tracking-tight whitespace-nowrap leading-none`}
+                } block text-xs sm:text-[13px] font-bold tracking-tight whitespace-nowrap leading-none`}
               >
                 {tab.label}
               </span>

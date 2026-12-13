@@ -1119,6 +1119,21 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
     handleSaveTripItem(itemData, editingItem, () => setEditingItem(null));
   };
 
+  const handleCreateStationFromMap = useCallback(
+    async (itemData: Omit<ScheduleItem, 'id'>) => {
+      if (isReadOnly) {
+        showLimitNotice(TRIP_READONLY_NOTICE);
+        throw new Error(TRIP_READONLY_NOTICE);
+      }
+      await handleSaveTripItem(itemData, null);
+      showLimitNotice(
+        itemData.type === 'transport' ? '已新增交通項目！' : '已新增自定義站點！',
+        'success'
+      );
+    },
+    [isReadOnly, handleSaveTripItem, showLimitNotice]
+  );
+
   const confirmDeleteItem = () => {
     if (isReadOnly) return;
     confirmDeleteTripItem(itemToDelete, () => setItemToDelete(null));
@@ -2820,6 +2835,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                 onSelectDate={setSelectedDate}
                 onOpenDaySchedule={() => setActiveTab('schedule')}
                 onUpdateItemLocation={handleUpdateItemLocation}
+                onCreateStation={handleCreateStationFromMap}
                 isReadOnly={isReadOnly}
               />
             </Suspense>
