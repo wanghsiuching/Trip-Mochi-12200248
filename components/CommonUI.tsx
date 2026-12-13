@@ -73,7 +73,7 @@ export const BottomNav = ({ activeTab, setTab }: { activeTab: Tab, setTab: (t: T
       className="fixed bottom-0 left-0 w-full bg-beige/95 backdrop-blur-md border-t-2 border-beige-dark z-40 transition-all"
       style={{ paddingBottom: 'max(0.35rem, env(safe-area-inset-bottom, 0px))' }}
     >
-      <div className="flex items-center justify-between sm:justify-center px-1.5 sm:px-3 pt-1.5 pb-1 gap-0.5 sm:gap-1.5 max-w-xl mx-auto">
+      <div className="flex items-center justify-center px-2 pt-1.5 pb-1 gap-0.5 sm:gap-1.5 max-w-md mx-auto">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -85,20 +85,20 @@ export const BottomNav = ({ activeTab, setTab }: { activeTab: Tab, setTab: (t: T
               aria-current={isActive ? 'page' : undefined}
               title={tab.label}
               className={`${
-                isActive ? 'flex-[1.3] -translate-y-1' : 'flex-1 active:scale-95'
-              } sm:flex-initial sm:w-16 min-w-0 min-h-[44px] flex flex-col items-center justify-center transition-all duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-sage-dark focus-visible:outline-offset-2 rounded-xl`}
+                isActive ? '-translate-y-0.5' : 'active:scale-95'
+              } w-[44px] sm:w-[52px] shrink-0 min-h-[44px] flex flex-col items-center justify-center transition-all duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-sage-dark focus-visible:outline-offset-2 rounded-xl`}
             >
-              <div className={`p-2 rounded-xl transition-all duration-200 border-2 ${
+              <div className={`p-1.5 sm:p-2 rounded-xl transition-all duration-200 border-2 mb-0.5 ${
                 isActive
-                  ? 'bg-sage border-sage text-white shadow-hard-sm-sage mb-0.5'
-                  : 'bg-white border-transparent text-gray-400 hover:text-cocoa sm:mb-0.5'
+                  ? 'bg-sage border-sage text-white shadow-hard-sm-sage'
+                  : 'bg-white border-transparent text-gray-400 hover:text-cocoa'
               }`}>
-                <tab.icon size={18} strokeWidth={isActive ? 2.8 : 2.2} />
+                <tab.icon size={17} strokeWidth={isActive ? 2.6 : 2.1} />
               </div>
               <span
                 className={`${
-                  isActive ? 'block text-sage-dark' : 'hidden sm:block text-gray-400'
-                } text-[10px] font-bold tracking-tight whitespace-nowrap leading-none`}
+                  isActive ? 'text-sage-dark' : 'text-gray-400'
+                } block text-[10px] font-bold tracking-tight whitespace-nowrap leading-none`}
               >
                 {tab.label}
               </span>
