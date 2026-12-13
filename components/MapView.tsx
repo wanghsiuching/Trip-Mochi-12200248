@@ -1,0 +1,1891 @@
+import React, { Component, ErrorInfo, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import {
+  AlertTriangle,
+  Bed,
+  CalendarCheck,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Clock,
+  Compass,
+  Crosshair,
+  Edit3,
+  ExternalLink,
+  Link2,
+  MapPin,
+  Navigation,
+  RotateCcw,
+  Utensils,
+  X,
+} from 'lucide-react';
+import { ScheduleItem, TripDay } from '../types';
+import {
+  buildGoogleMapsDirectionsUrl,
+  buildGoogleMapsPlaceUrl,
+  buildRouteNavigationSegments,
+  DayStationEntry,
+  estimateSegmentTravel,
+  extractDayStations,
+  findBetweenScheduleItems,
+  formatCoord6,
+  formatStraightDistanceLabel,
+  formatTravelDuration,
+  haversineDistanceKm,
+  parseGpsInput,
+  sanitizeGoogleMapUrl,
+  SegmentTravelEstimate,
+  validateLatLng,
+  ValidCoords,
+} from '../utils/geo';
+import { MochiAvatar } from './MochiAvatar';
+import { WashiTape } from './JournalDecorations';
+
+export interface MapDateEntry extends TripDay {
+  dayNum: number;
+  month: number;
+  day: number;
+  monthDay: string;
+  weekday: string;
+}
+
+export interface MapViewProps {
+  tripDays: TripDay[];
+  dates: MapDateEntry[];
+  scheduleItems: ScheduleItem[];
+  selectedDate: string;
+  onSelectDate: (date: string) => void;
+  onOpenDaySchedule: () => void;
+  onUpdateItemLocation: (itemId: string, coords: { lat: string; lng: string }) => Promise<void>;
+  isReadOnly?: boolean;
+}
+
+const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
+const DAY_COLORS = ['#47634F', '#D97757', '#3B82A6', '#B5659B', '#C28A2E', '#5B7C5E'] as const;
+const DEFAULT_CENTER: [number, number] = [25.033964, 121.564468];
+
+type LocatedDayStation = DayStationEntry & { coords: ValidCoords };
+
+interface StationSegmentMeta {
+  from: LocatedDayStation;
+  to: LocatedDayStation;
+  distanceKm: number;
+  estimate: SegmentTravelEstimate;
+}
+
+interface OverviewStation extends LocatedDayStation {
+  dayIndex: number;
+  dayNum: number;
+  monthDay: string;
+  dayColor: string;
+}
+
+interface MapErrorBoundaryProps {
+  children: ReactNode;
+  fallbackTitle?: string;
+}
+
+interface MapErrorBoundaryState {
+  hasError: boolean;
+}
+
+class MapErrorBoundary extends Component<MapErrorBoundaryProps, MapErrorBoundaryState> {
+  declare readonly props: Readonly<MapErrorBoundaryProps>;
+  state: MapErrorBoundaryState = { hasError: false };
+
+  constructor(props: MapErrorBoundaryProps) {
+    super(props);
+  }
+
+  static getDerivedStateFromError(): MapErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('MapView boundary caught error:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-3xl border-2 border-dashed border-[#E0E5D5] bg-[#FFFDF6] p-6 flex flex-col items-center justify-center text-center gap-2 min-h-[240px]">
+          <MochiAvatar variant="sad" interactive={false} size={56} ariaLabel="地圖無法顯示" />
+          <p className="text-sm font-black text-[#4A3024]">
+            {this.props.fallbackTitle || '地圖圖層暫時無法顯示'}
+          </p>
+          <p className="text-xs font-bold text-[#6A5648]">
+            清單、Google Maps 導航連結與座標編輯仍可正常使用。
+          </p>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function getPrefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function useIsCoarsePointer(): boolean {
+  const [isCoarse, setIsCoarse] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(pointer: coarse)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(pointer: coarse)');
+    const handler = (e: MediaQueryListEvent) => setIsCoarse(e.matches);
+    setIsCoarse(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', handler);
+      return () => mq.removeEventListener('change', handler);
+    }
+    mq.addListener(handler);
+    return () => mq.removeListener(handler);
+  }, []);
+
+  return isCoarse;
+}
+
+function createPinElement(options: {
+  numberText: string;
+  bgColor: string;
+  isSelected: boolean;
+  ariaLabel: string;
+  onSelect: () => void;
+}): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'mochi-map-pin-btn';
+  btn.setAttribute('aria-label', options.ariaLabel);
+  btn.title = options.ariaLabel;
+
+  btn.style.width = '36px';
+  btn.style.height = '36px';
+  btn.style.borderRadius = '9999px';
+  btn.style.display = 'flex';
+  btn.style.alignItems = 'center';
+  btn.style.justifyContent = 'center';
+  btn.style.border = options.isSelected ? '3px solid #FFFDF6' : '2.5px solid #FFFFFF';
+  btn.style.backgroundColor = options.bgColor;
+  btn.style.color = '#FFFFFF';
+  btn.style.fontWeight = '900';
+  btn.style.fontSize = options.numberText.length >= 2 ? '12px' : '13px';
+  btn.style.fontFamily = "'Zen Maru Gothic', sans-serif";
+  btn.style.lineHeight = '1';
+  btn.style.cursor = 'pointer';
+  btn.style.padding = '0';
+  btn.style.boxShadow = options.isSelected
+    ? '0 0 0 3px #4A3024, 0 6px 14px rgba(74, 48, 36, 0.35)'
+    : '0 3px 8px rgba(74, 48, 36, 0.28)';
+  btn.style.transform = options.isSelected ? 'scale(1.16)' : 'scale(1)';
+  btn.style.transition = getPrefersReducedMotion() ? 'none' : 'transform 140ms ease, box-shadow 140ms ease';
+
+  const span = document.createElement('span');
+  span.textContent = options.numberText;
+  btn.appendChild(span);
+
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    options.onSelect();
+  });
+
+  btn.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      options.onSelect();
+    }
+  });
+
+  return btn;
+}
+
+function createPickPreviewElement(): HTMLDivElement {
+  const wrap = document.createElement('div');
+  wrap.setAttribute('aria-hidden', 'true');
+  wrap.style.width = '36px';
+  wrap.style.height = '36px';
+  wrap.style.borderRadius = '9999px';
+  wrap.style.backgroundColor = '#D97757';
+  wrap.style.border = '3px solid #FFFFFF';
+  wrap.style.boxShadow = '0 0 0 3px #4A3024, 0 6px 14px rgba(74, 48, 36, 0.35)';
+  wrap.style.display = 'flex';
+  wrap.style.alignItems = 'center';
+  wrap.style.justifyContent = 'center';
+  wrap.style.color = '#FFFFFF';
+  wrap.style.fontWeight = '900';
+  wrap.style.fontSize = '14px';
+  wrap.textContent = '+';
+  return wrap;
+}
+
+function getCategoryBadgeMeta(type: ScheduleItem['type']): {
+  label: string;
+  bgClass: string;
+  Icon: typeof Camera;
+} {
+  if (type === 'food') {
+    return {
+      label: '美食',
+      bgClass: 'bg-orange-50 text-orange-700 border-orange-200',
+      Icon: Utensils,
+    };
+  }
+  if (type === 'stay') {
+    return {
+      label: '住宿',
+      bgClass: 'bg-purple-50 text-purple-700 border-purple-200',
+      Icon: Bed,
+    };
+  }
+  return {
+    label: '景點',
+    bgClass: 'bg-[#EEF6F0] text-[#3F6347] border-[#CBE0D1]',
+    Icon: Camera,
+  };
+}
+
+interface CoordinateEditorPanelProps {
+  item: ScheduleItem;
+  isPicking: boolean;
+  onStartPickOnMap: () => void;
+  onSaveCoords: (coords: { lat: string; lng: string }) => Promise<void>;
+  onClose?: () => void;
+}
+
+const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
+  item,
+  isPicking,
+  onStartPickOnMap,
+  onSaveCoords,
+  onClose,
+}) => {
+  const [pasteInput, setPasteInput] = useState('');
+  const [latInput, setLatInput] = useState(item.gps?.lat || '');
+  const [lngInput, setLngInput] = useState(item.gps?.lng || '');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [swappedSuggestion, setSwappedSuggestion] = useState<{ lat: string; lng: string } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    setLatInput(item.gps?.lat || '');
+    setLngInput(item.gps?.lng || '');
+    setErrorMsg(null);
+    setSwappedSuggestion(null);
+  }, [item.id, item.gps?.lat, item.gps?.lng]);
+
+  const commitCoords = async (lat: string, lng: string) => {
+    setIsSaving(true);
+    setErrorMsg(null);
+    try {
+      await onSaveCoords({ lat, lng });
+      setSwappedSuggestion(null);
+      setPasteInput('');
+      onClose?.();
+    } catch (err: any) {
+      setErrorMsg(err?.message || '儲存座標失敗，請稍後再試');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleApplyPaste = async () => {
+    const parsed = parseGpsInput(pasteInput);
+    if (parsed.ok) {
+      setLatInput(parsed.lat);
+      setLngInput(parsed.lng);
+      await commitCoords(parsed.lat, parsed.lng);
+      return;
+    }
+    setErrorMsg(parsed.reason);
+    setSwappedSuggestion(parsed.swappedSuggestion || null);
+  };
+
+  const handleSaveManual = async () => {
+    const rawLat = Number(latInput.trim());
+    const rawLng = Number(lngInput.trim());
+    if (!latInput.trim() || !lngInput.trim()) {
+      setErrorMsg('請同時輸入緯度與經度');
+      setSwappedSuggestion(null);
+      return;
+    }
+    const check = validateLatLng(rawLat, rawLng);
+    if (check.ok) {
+      await commitCoords(check.lat, check.lng);
+      return;
+    }
+    setErrorMsg(check.reason);
+    setSwappedSuggestion(check.swappedSuggestion || null);
+  };
+
+  return (
+    <div className="mt-2.5 pt-2.5 border-t border-dashed border-[#E4DCC8] space-y-2.5">
+      {/* Method 1: Paste Google Maps long URL or coordinates */}
+      <div>
+        <label className="block text-[11px] font-black text-[#6A5648] mb-1">
+          方法一：貼上 Google Maps 長網址或座標
+        </label>
+        <div className="flex items-stretch gap-1.5">
+          <input
+            type="text"
+            value={pasteInput}
+            onChange={(e) => {
+              setPasteInput(e.target.value);
+              setErrorMsg(null);
+              setSwappedSuggestion(null);
+            }}
+            placeholder="貼上長網址或 35.658581, 139.745433"
+            className="flex-1 min-w-0 min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
+          />
+          <button
+            type="button"
+            disabled={isSaving || !pasteInput.trim()}
+            onClick={handleApplyPaste}
+            className="min-h-[40px] px-3 rounded-xl bg-[#47634F] text-white text-xs font-black hover:bg-[#3A5241] disabled:opacity-45 cursor-pointer shrink-0 transition-colors"
+          >
+            套用
+          </button>
+        </div>
+      </div>
+
+      {/* Method 2: Manual lat/lng */}
+      <div>
+        <label className="block text-[11px] font-black text-[#6A5648] mb-1">
+          方法二：手動輸入緯度、經度
+        </label>
+        <div className="flex items-stretch gap-1.5 flex-wrap sm:flex-nowrap">
+          <input
+            type="text"
+            inputMode="decimal"
+            value={latInput}
+            onChange={(e) => {
+              setLatInput(e.target.value);
+              setErrorMsg(null);
+              setSwappedSuggestion(null);
+            }}
+            placeholder="緯度 Lat"
+            aria-label="緯度"
+            className="flex-1 min-w-[96px] min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold tabular-nums text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
+          />
+          <input
+            type="text"
+            inputMode="decimal"
+            value={lngInput}
+            onChange={(e) => {
+              setLngInput(e.target.value);
+              setErrorMsg(null);
+              setSwappedSuggestion(null);
+            }}
+            placeholder="經度 Lng"
+            aria-label="經度"
+            className="flex-1 min-w-[96px] min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold tabular-nums text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
+          />
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={handleSaveManual}
+            className="min-h-[40px] px-3 rounded-xl bg-[#FFFDF6] border-2 border-[#47634F] text-[#47634F] text-xs font-black hover:bg-[#E4EDE5] disabled:opacity-45 cursor-pointer shrink-0 transition-colors"
+          >
+            儲存
+          </button>
+        </div>
+      </div>
+
+      {/* Method 3: Pick on map */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <button
+          type="button"
+          onClick={onStartPickOnMap}
+          className={`min-h-[40px] px-3 py-1.5 rounded-xl border-2 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+            isPicking
+              ? 'bg-[#D97757] text-white border-[#D97757] shadow-xs'
+              : 'bg-[#E4EDE5] text-[#47634F] border-[#9DB8A3] hover:bg-[#D5E3D7]'
+          }`}
+        >
+          <Crosshair size={14} strokeWidth={2.5} />
+          <span>{isPicking ? '正在地圖選點中（請點選地圖）' : '方法三：在地圖上點選位置'}</span>
+        </button>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[36px] px-2.5 text-xs font-bold text-[#6A5648] hover:text-[#4A3024] cursor-pointer"
+          >
+            收合
+          </button>
+        )}
+      </div>
+
+      {errorMsg && (
+        <div
+          role="alert"
+          className="rounded-xl bg-[#FBF2F2] border border-[#E5B8B8] px-3 py-2 text-[11px] font-bold text-[#8A2A2A] flex items-center justify-between gap-2 flex-wrap"
+        >
+          <span>{errorMsg}</span>
+          {swappedSuggestion && (
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => {
+                setLatInput(swappedSuggestion.lat);
+                setLngInput(swappedSuggestion.lng);
+                void commitCoords(swappedSuggestion.lat, swappedSuggestion.lng);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-[#8A2A2A] text-white text-[11px] font-black hover:opacity-90 cursor-pointer shrink-0"
+            >
+              對調並儲存
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const MapView: React.FC<MapViewProps> = ({
+  dates,
+  scheduleItems,
+  selectedDate,
+  onSelectDate,
+  onOpenDaySchedule,
+  onUpdateItemLocation,
+  isReadOnly = false,
+}) => {
+  const isCoarsePointer = useIsCoarsePointer();
+
+  // Overview state
+  const [isOverviewExpanded, setIsOverviewExpanded] = useState(true);
+  const [overviewSelected, setOverviewSelected] = useState<{
+    date: string;
+    itemId: string;
+  } | null>(null);
+  const [overviewTileWarning, setOverviewTileWarning] = useState(false);
+
+  // Daily map & selection state
+  const [selectedStationId, setSelectedStationId] = useState<string | null>(null);
+  const [editingCoordsItemId, setEditingCoordsItemId] = useState<string | null>(null);
+  const [expandedUnlocatedId, setExpandedUnlocatedId] = useState<string | null>(null);
+  const [pickingItemId, setPickingItemId] = useState<string | null>(null);
+  const [pickedCoords, setPickedCoords] = useState<{ lat: string; lng: string } | null>(null);
+  const [isConfirmingPick, setIsConfirmingPick] = useState(false);
+  const [pickSaveError, setPickSaveError] = useState<string | null>(null);
+  const [dailyTileWarning, setDailyTileWarning] = useState(false);
+
+  // Refs for DOM & Leaflet instances
+  const overviewMapContainerRef = useRef<HTMLDivElement | null>(null);
+  const overviewMapRef = useRef<L.Map | null>(null);
+  const overviewLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const overviewTileErrorCountRef = useRef(0);
+
+  const dailyWorkspaceRef = useRef<HTMLDivElement | null>(null);
+  const dailyMapContainerRef = useRef<HTMLDivElement | null>(null);
+  const dailyMapRef = useRef<L.Map | null>(null);
+  const dailyLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const dailyPreviewLayerRef = useRef<L.LayerGroup | null>(null);
+  const dailyTileErrorCountRef = useRef(0);
+  const dayChipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // Build per-day station summaries strictly from already-loaded scheduleItems
+  const perDaySummaries = useMemo(() => {
+    return dates.map((d, idx) => {
+      const dayItems = scheduleItems.filter((item) => item.date === d.date);
+      const summary = extractDayStations(dayItems);
+      return {
+        dateEntry: d,
+        dayIndex: idx,
+        dayColor: DAY_COLORS[idx % DAY_COLORS.length],
+        summary,
+      };
+    });
+  }, [dates, scheduleItems]);
+
+  const overviewStations = useMemo<OverviewStation[]>(() => {
+    const all: OverviewStation[] = [];
+    for (const dayBlock of perDaySummaries) {
+      for (const st of dayBlock.summary.locatedStations) {
+        all.push({
+          ...st,
+          dayIndex: dayBlock.dayIndex,
+          dayNum: dayBlock.dateEntry.dayNum,
+          monthDay: dayBlock.dateEntry.monthDay,
+          dayColor: dayBlock.dayColor,
+        });
+      }
+    }
+    return all;
+  }, [perDaySummaries]);
+
+  const activeDayBlock = useMemo(() => {
+    return (
+      perDaySummaries.find((d) => d.dateEntry.date === selectedDate) ||
+      perDaySummaries[0] ||
+      null
+    );
+  }, [perDaySummaries, selectedDate]);
+
+  const activeDateStr = activeDayBlock?.dateEntry.date || selectedDate;
+  const activeDayColor = activeDayBlock?.dayColor || DAY_COLORS[0];
+  const dayStations = activeDayBlock?.summary.stations || [];
+  const locatedStations = activeDayBlock?.summary.locatedStations || [];
+  const unlocatedStations = activeDayBlock?.summary.unlocatedStations || [];
+  const allDaySorted = activeDayBlock?.summary.allDaySorted || [];
+
+  const segments = useMemo<StationSegmentMeta[]>(() => {
+    const list: StationSegmentMeta[] = [];
+    for (let i = 0; i < locatedStations.length - 1; i++) {
+      const from = locatedStations[i];
+      const to = locatedStations[i + 1];
+      const distanceKm = haversineDistanceKm(from.coords, to.coords);
+      const between = findBetweenScheduleItems(
+        allDaySorted,
+        String(from.item.id),
+        String(to.item.id)
+      );
+      const estimate = estimateSegmentTravel(distanceKm, between);
+      list.push({ from, to, distanceKm, estimate });
+    }
+    return list;
+  }, [locatedStations, allDaySorted]);
+
+  const totalDistanceKm = useMemo(
+    () => segments.reduce((sum, seg) => sum + seg.distanceKm, 0),
+    [segments]
+  );
+
+  // Dominant travel mode for full-day route navigation
+  const fullDayTravelMode = useMemo<'walking' | 'driving' | 'transit'>(() => {
+    if (segments.some((s) => s.estimate.googleMode === 'driving')) return 'driving';
+    if (segments.every((s) => s.estimate.googleMode === 'walking')) return 'walking';
+    return 'walking';
+  }, [segments]);
+
+  const fullDayNavSegments = useMemo(() => {
+    return buildRouteNavigationSegments(
+      locatedStations.map((s) => ({
+        lat: s.coords.lat,
+        lng: s.coords.lng,
+        dayNumber: s.dayNumber,
+        title: s.item.title,
+      })),
+      isCoarsePointer,
+      fullDayTravelMode
+    );
+  }, [locatedStations, isCoarsePointer, fullDayTravelMode]);
+
+  // Keep selectedStationId valid when day or items change
+  useEffect(() => {
+    setPickingItemId(null);
+    setPickedCoords(null);
+    setPickSaveError(null);
+    setEditingCoordsItemId(null);
+    setExpandedUnlocatedId(null);
+  }, [activeDateStr]);
+
+  useEffect(() => {
+    if (
+      selectedStationId &&
+      dayStations.some((s) => String(s.item.id) === String(selectedStationId))
+    ) {
+      return;
+    }
+    if (locatedStations.length > 0) {
+      setSelectedStationId(String(locatedStations[0].item.id));
+    } else if (dayStations.length > 0) {
+      setSelectedStationId(String(dayStations[0].item.id));
+    } else {
+      setSelectedStationId(null);
+    }
+  }, [dayStations, locatedStations, selectedStationId]);
+
+  const selectedStation = useMemo(() => {
+    if (!selectedStationId) return null;
+    return dayStations.find((s) => String(s.item.id) === String(selectedStationId)) || null;
+  }, [dayStations, selectedStationId]);
+
+  const selectedLocatedIndex = useMemo(() => {
+    if (!selectedStation) return -1;
+    return locatedStations.findIndex(
+      (s) => String(s.item.id) === String(selectedStation.item.id)
+    );
+  }, [locatedStations, selectedStation]);
+
+  const pickingItem = useMemo(() => {
+    if (!pickingItemId || isReadOnly) return null;
+    return (
+      dayStations.find((s) => String(s.item.id) === String(pickingItemId))?.item || null
+    );
+  }, [pickingItemId, isReadOnly, dayStations]);
+
+  const overviewStationDetail = useMemo(() => {
+    if (!overviewSelected) return null;
+    return (
+      overviewStations.find(
+        (s) =>
+          s.item.date === overviewSelected.date &&
+          String(s.item.id) === String(overviewSelected.itemId)
+      ) || null
+    );
+  }, [overviewSelected, overviewStations]);
+
+  // Fallback center for empty days (reuse trip centroid if available)
+  const fallbackMapCenter = useMemo<[number, number]>(() => {
+    if (overviewStations.length > 0) {
+      return [overviewStations[0].coords.lat, overviewStations[0].coords.lng];
+    }
+    return DEFAULT_CENTER;
+  }, [overviewStations]);
+
+  // Scroll selected station card in list into view when clicked from map
+  const scrollToStationCard = useCallback((itemId: string) => {
+    const el = document.getElementById(`map-station-card-${itemId}`);
+    if (!el) return;
+    el.scrollIntoView({
+      behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'nearest',
+    });
+  }, []);
+
+  const fitOverviewBounds = useCallback(
+    (map: L.Map) => {
+      const animate = !getPrefersReducedMotion();
+      if (overviewStations.length === 0) {
+        map.setView(DEFAULT_CENTER, 3, { animate });
+        return;
+      }
+      if (overviewStations.length === 1) {
+        map.setView(
+          [overviewStations[0].coords.lat, overviewStations[0].coords.lng],
+          14,
+          { animate }
+        );
+        return;
+      }
+      const bounds = L.latLngBounds(
+        overviewStations.map((s) => [s.coords.lat, s.coords.lng] as [number, number])
+      );
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15, animate });
+    },
+    [overviewStations]
+  );
+
+  const fitDailyBounds = useCallback(
+    (map: L.Map) => {
+      const animate = !getPrefersReducedMotion();
+      if (locatedStations.length === 0) {
+        map.setView(
+          fallbackMapCenter,
+          overviewStations.length > 0 ? 11 : 4,
+          { animate }
+        );
+        return;
+      }
+      if (locatedStations.length === 1) {
+        map.setView(
+          [locatedStations[0].coords.lat, locatedStations[0].coords.lng],
+          15,
+          { animate }
+        );
+        return;
+      }
+      const bounds = L.latLngBounds(
+        locatedStations.map((s) => [s.coords.lat, s.coords.lng] as [number, number])
+      );
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16, animate });
+    },
+    [locatedStations, fallbackMapCenter, overviewStations.length]
+  );
+
+  // Initialize Overview Leaflet map
+  useEffect(() => {
+    if (!isOverviewExpanded) return;
+    const container = overviewMapContainerRef.current;
+    if (!container) return;
+
+    let map: L.Map | null = null;
+    try {
+      map = L.map(container, {
+        attributionControl: false,
+        zoomControl: true,
+        scrollWheelZoom: true,
+      });
+
+      const tileLayer = L.tileLayer(OSM_TILE_URL, {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap contributors',
+      });
+
+      tileLayer.on('tileload', () => {
+        overviewTileErrorCountRef.current = 0;
+        setOverviewTileWarning(false);
+      });
+      tileLayer.on('tileerror', () => {
+        overviewTileErrorCountRef.current += 1;
+        if (overviewTileErrorCountRef.current > 8) {
+          setOverviewTileWarning(true);
+        }
+      });
+
+      tileLayer.addTo(map);
+      const layerGroup = L.layerGroup().addTo(map);
+
+      overviewMapRef.current = map;
+      overviewLayerGroupRef.current = layerGroup;
+      fitOverviewBounds(map);
+
+      let ro: ResizeObserver | null = null;
+      if (typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(() => {
+          map?.invalidateSize({ animate: false });
+        });
+        ro.observe(container);
+      }
+
+      return () => {
+        ro?.disconnect();
+        overviewLayerGroupRef.current = null;
+        overviewMapRef.current = null;
+        map?.remove();
+      };
+    } catch (err) {
+      console.error('Failed to initialize overview map:', err);
+      map?.remove();
+    }
+  }, [isOverviewExpanded]);
+
+  // Sync Overview markers & day-internal polylines (NEVER cross-day lines)
+  useEffect(() => {
+    const map = overviewMapRef.current;
+    const group = overviewLayerGroupRef.current;
+    if (!map || !group || !isOverviewExpanded) return;
+
+    group.clearLayers();
+
+    // Draw day-internal polylines only
+    for (const dayBlock of perDaySummaries) {
+      const locs = dayBlock.summary.locatedStations;
+      if (locs.length < 2) continue;
+      for (let i = 0; i < locs.length - 1; i++) {
+        const from = locs[i];
+        const to = locs[i + 1];
+        const between = findBetweenScheduleItems(
+          dayBlock.summary.allDaySorted,
+          String(from.item.id),
+          String(to.item.id)
+        );
+        const est = estimateSegmentTravel(
+          haversineDistanceKm(from.coords, to.coords),
+          between
+        );
+        L.polyline(
+          [
+            [from.coords.lat, from.coords.lng],
+            [to.coords.lat, to.coords.lng],
+          ],
+          {
+            color: dayBlock.dayColor,
+            weight: 3.5,
+            opacity: 0.85,
+            dashArray: est.lineStyle === 'dashed' ? '7 6' : undefined,
+          }
+        ).addTo(group);
+      }
+    }
+
+    // Draw markers with day-internal station numbers
+    for (const st of overviewStations) {
+      const isSelected =
+        overviewSelected?.date === st.item.date &&
+        String(overviewSelected.itemId) === String(st.item.id);
+      const pinEl = createPinElement({
+        numberText: String(st.dayNumber),
+        bgColor: st.dayColor,
+        isSelected,
+        ariaLabel: `Day ${st.dayNum} 第 ${st.dayNumber} 站：${st.item.title}`,
+        onSelect: () => {
+          setOverviewSelected({
+            date: st.item.date,
+            itemId: String(st.item.id),
+          });
+        },
+      });
+      const icon = L.divIcon({
+        html: pinEl,
+        className: 'bg-transparent border-0',
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
+      });
+      L.marker([st.coords.lat, st.coords.lng], {
+        icon,
+        zIndexOffset: isSelected ? 400 : 100,
+      }).addTo(group);
+    }
+  }, [isOverviewExpanded, perDaySummaries, overviewStations, overviewSelected]);
+
+  // Refit Overview map when stations set changes
+  const overviewCoordSignature = useMemo(
+    () =>
+      overviewStations
+        .map((s) => `${s.item.id}:${s.coords.latStr},${s.coords.lngStr}`)
+        .join('|'),
+    [overviewStations]
+  );
+
+  useEffect(() => {
+    const map = overviewMapRef.current;
+    if (!map || !isOverviewExpanded) return;
+    fitOverviewBounds(map);
+  }, [overviewCoordSignature, isOverviewExpanded, fitOverviewBounds]);
+
+  // Initialize Daily Leaflet map
+  useEffect(() => {
+    const container = dailyMapContainerRef.current;
+    if (!container) return;
+
+    let map: L.Map | null = null;
+    try {
+      map = L.map(container, {
+        attributionControl: false,
+        zoomControl: true,
+        scrollWheelZoom: true,
+      });
+
+      const tileLayer = L.tileLayer(OSM_TILE_URL, {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap contributors',
+      });
+
+      tileLayer.on('tileload', () => {
+        dailyTileErrorCountRef.current = 0;
+        setDailyTileWarning(false);
+      });
+      tileLayer.on('tileerror', () => {
+        dailyTileErrorCountRef.current += 1;
+        if (dailyTileErrorCountRef.current > 8) {
+          setDailyTileWarning(true);
+        }
+      });
+
+      tileLayer.addTo(map);
+      const layerGroup = L.layerGroup().addTo(map);
+      const previewGroup = L.layerGroup().addTo(map);
+
+      dailyMapRef.current = map;
+      dailyLayerGroupRef.current = layerGroup;
+      dailyPreviewLayerRef.current = previewGroup;
+      fitDailyBounds(map);
+
+      let ro: ResizeObserver | null = null;
+      if (typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(() => {
+          map?.invalidateSize({ animate: false });
+        });
+        ro.observe(container);
+      }
+
+      return () => {
+        ro?.disconnect();
+        dailyPreviewLayerRef.current = null;
+        dailyLayerGroupRef.current = null;
+        dailyMapRef.current = null;
+        map?.remove();
+      };
+    } catch (err) {
+      console.error('Failed to initialize daily map:', err);
+      map?.remove();
+    }
+  }, []);
+
+  // Refit Daily map when selected day or its located coordinates change
+  const dailyCoordSignature = useMemo(
+    () =>
+      `${activeDateStr}|${locatedStations
+        .map((s) => `${s.item.id}:${s.coords.latStr},${s.coords.lngStr}`)
+        .join('|')}`,
+    [activeDateStr, locatedStations]
+  );
+
+  useEffect(() => {
+    const map = dailyMapRef.current;
+    if (!map) return;
+    fitDailyBounds(map);
+  }, [dailyCoordSignature, fitDailyBounds]);
+
+  // Bind click handler when in pick-on-map mode
+  useEffect(() => {
+    const map = dailyMapRef.current;
+    if (!map) return;
+    const container = map.getContainer();
+    container.style.cursor = pickingItem ? 'crosshair' : '';
+
+    if (!pickingItem) return;
+
+    const handleMapClick = (e: L.LeafletMouseEvent) => {
+      setPickedCoords({
+        lat: formatCoord6(e.latlng.lat),
+        lng: formatCoord6(e.latlng.lng),
+      });
+      setPickSaveError(null);
+    };
+
+    map.on('click', handleMapClick);
+    return () => {
+      map.off('click', handleMapClick);
+      container.style.cursor = '';
+    };
+  }, [pickingItem]);
+
+  // Sync Daily pick preview marker
+  useEffect(() => {
+    const previewGroup = dailyPreviewLayerRef.current;
+    if (!previewGroup) return;
+    previewGroup.clearLayers();
+    if (!pickingItem || !pickedCoords) return;
+
+    const lat = Number(pickedCoords.lat);
+    const lng = Number(pickedCoords.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    const icon = L.divIcon({
+      html: createPickPreviewElement(),
+      className: 'bg-transparent border-0',
+      iconSize: [36, 36],
+      iconAnchor: [18, 18],
+    });
+    L.marker([lat, lng], { icon, zIndexOffset: 700 }).addTo(previewGroup);
+  }, [pickingItem, pickedCoords]);
+
+  // Sync Daily markers & polylines
+  useEffect(() => {
+    const map = dailyMapRef.current;
+    const group = dailyLayerGroupRef.current;
+    if (!map || !group) return;
+
+    group.clearLayers();
+
+    // Adjacent segments
+    for (const seg of segments) {
+      L.polyline(
+        [
+          [seg.from.coords.lat, seg.from.coords.lng],
+          [seg.to.coords.lat, seg.to.coords.lng],
+        ],
+        {
+          color: seg.estimate.lineStyle === 'dashed' ? '#3B82A6' : activeDayColor,
+          weight: 4,
+          opacity: 0.9,
+          dashArray: seg.estimate.lineStyle === 'dashed' ? '8 7' : undefined,
+        }
+      ).addTo(group);
+    }
+
+    // Station markers
+    for (const st of locatedStations) {
+      const isSelected = String(st.item.id) === String(selectedStationId);
+      const pinEl = createPinElement({
+        numberText: String(st.dayNumber),
+        bgColor: isSelected ? '#4A3024' : activeDayColor,
+        isSelected,
+        ariaLabel: `第 ${st.dayNumber} 站：${st.item.title}`,
+        onSelect: () => {
+          const id = String(st.item.id);
+          setSelectedStationId(id);
+          scrollToStationCard(id);
+        },
+      });
+      const icon = L.divIcon({
+        html: pinEl,
+        className: 'bg-transparent border-0',
+        iconSize: [38, 38],
+        iconAnchor: [19, 19],
+      });
+      L.marker([st.coords.lat, st.coords.lng], {
+        icon,
+        zIndexOffset: isSelected ? 500 : 120,
+      }).addTo(group);
+    }
+  }, [segments, locatedStations, selectedStationId, activeDayColor, scrollToStationCard]);
+
+  const handleSelectStationFromList = useCallback((entry: DayStationEntry) => {
+    const id = String(entry.item.id);
+    setSelectedStationId(id);
+    if (entry.coords && dailyMapRef.current) {
+      const map = dailyMapRef.current;
+      const animate = !getPrefersReducedMotion();
+      const targetZoom = Math.max(map.getZoom(), 15);
+      map.setView([entry.coords.lat, entry.coords.lng], targetZoom, { animate });
+    }
+  }, []);
+
+  const handleStartPickOnMap = useCallback(
+    (item: ScheduleItem) => {
+      if (isReadOnly) return;
+      setPickingItemId(String(item.id));
+      setPickedCoords(null);
+      setPickSaveError(null);
+      dailyWorkspaceRef.current?.scrollIntoView({
+        behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    },
+    [isReadOnly]
+  );
+
+  const handleConfirmPickedCoords = async () => {
+    if (!pickingItem || !pickedCoords || isReadOnly) return;
+    setIsConfirmingPick(true);
+    setPickSaveError(null);
+    try {
+      await onUpdateItemLocation(String(pickingItem.id), pickedCoords);
+      const savedId = String(pickingItem.id);
+      setPickingItemId(null);
+      setPickedCoords(null);
+      setEditingCoordsItemId(null);
+      setExpandedUnlocatedId(null);
+      setSelectedStationId(savedId);
+    } catch (err: any) {
+      setPickSaveError(err?.message || '儲存座標失敗，請重試');
+    } finally {
+      setIsConfirmingPick(false);
+    }
+  };
+
+  const handleJumpFromOverview = () => {
+    if (!overviewStationDetail) return;
+    onSelectDate(overviewStationDetail.item.date);
+    setSelectedStationId(String(overviewStationDetail.item.id));
+    dailyWorkspaceRef.current?.scrollIntoView({
+      behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  };
+
+  const handleDayKeyDown = (idx: number, e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (dates.length === 0) return;
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % dates.length;
+    if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + dates.length) % dates.length;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const target = dates[nextIdx];
+    if (!target) return;
+    onSelectDate(target.date);
+    dayChipRefs.current[target.date]?.focus();
+  };
+
+  const handleStepSelectedStation = (delta: -1 | 1) => {
+    if (locatedStations.length === 0) return;
+    const baseIdx = selectedLocatedIndex >= 0 ? selectedLocatedIndex : 0;
+    const nextIdx = (baseIdx + delta + locatedStations.length) % locatedStations.length;
+    const nextEntry = locatedStations[nextIdx];
+    if (!nextEntry) return;
+    handleSelectStationFromList(nextEntry);
+    scrollToStationCard(String(nextEntry.item.id));
+  };
+
+  const nextSegmentForSelected =
+    selectedLocatedIndex >= 0 && selectedLocatedIndex < locatedStations.length - 1
+      ? segments[selectedLocatedIndex]
+      : null;
+
+  return (
+    <div className="px-3 sm:px-5 pt-3 pb-28 space-y-5">
+      {/* 1. 全程總覽地圖 (Trip Overview Map) */}
+      <section
+        aria-label="全程總覽地圖"
+        className="relative bg-[#FFFDF6] rounded-3xl border-2 border-[#E0E5D5] shadow-hard-sm p-3.5 sm:p-4"
+      >
+        <WashiTape tone="sage" className="hidden sm:block absolute -top-2 left-6 -rotate-1 z-10" />
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-[#E4EDE5] border border-[#9DB8A3] text-[#47634F] flex items-center justify-center shrink-0">
+              <Compass size={17} strokeWidth={2.5} />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-black text-[#4A3024] leading-tight">
+                全程總覽地圖
+              </h2>
+              <p className="text-[11px] font-bold text-[#6A5648]">
+                共 {overviewStations.length} 個已定位景點（各天獨立路線，不跨天連線）
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsOverviewExpanded((prev) => !prev)}
+            className="min-h-[36px] px-3 py-1 rounded-xl border border-[#E0E5D5] bg-[#FAF5EA] hover:bg-[#F0F7F4] text-xs font-black text-[#4A3024] inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+          >
+            {isOverviewExpanded ? (
+              <>
+                <ChevronUp size={14} />
+                <span>收合總覽</span>
+              </>
+            ) : (
+              <>
+                <ChevronDown size={14} />
+                <span>展開總覽</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {isOverviewExpanded && (
+          <div className="mt-3 space-y-2.5">
+            {/* Day color legend */}
+            {perDaySummaries.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {perDaySummaries.map((d) => {
+                  const active = d.dateEntry.date === activeDateStr;
+                  return (
+                    <button
+                      key={d.dateEntry.date}
+                      type="button"
+                      onClick={() => onSelectDate(d.dateEntry.date)}
+                      className={`px-2.5 py-1 rounded-xl border text-[11px] font-black inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all shrink-0 ${
+                        active
+                          ? 'bg-[#47634F] text-white border-[#47634F] shadow-2xs'
+                          : 'bg-white text-[#4A3024] border-[#E0E5D5] hover:border-[#9DB8A3]'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="w-2.5 h-2.5 rounded-full border border-white shrink-0"
+                        style={{ backgroundColor: d.dayColor }}
+                      />
+                      <span>
+                        Day {d.dateEntry.dayNum} ({d.summary.locatedStations.length})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <MapErrorBoundary fallbackTitle="全程總覽地圖暫時無法顯示">
+              <div className="relative h-[220px] sm:h-[260px] rounded-2xl border-2 border-[#E0E5D5] overflow-hidden bg-[#F7F4EB] isolate z-0">
+                <div ref={overviewMapContainerRef} className="w-full h-full z-0" />
+
+                {/* Reset bounds button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (overviewMapRef.current) fitOverviewBounds(overviewMapRef.current);
+                  }}
+                  className="absolute top-2.5 right-2.5 z-[400] min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white/95 border border-[#E0E5D5] text-[#4A3024] text-[11px] font-black shadow-sm hover:bg-[#E4EDE5] inline-flex items-center gap-1 cursor-pointer"
+                  title="重設總覽地圖視野"
+                >
+                  <RotateCcw size={12} strokeWidth={2.5} />
+                  <span>重設視野</span>
+                </button>
+
+                {/* Tile error warning banner */}
+                {overviewTileWarning && (
+                  <div
+                    role="status"
+                    className="absolute top-2.5 left-2.5 right-28 z-[400] rounded-xl bg-[#FFF3D6]/95 border border-[#EAD098] px-2.5 py-1.5 text-[11px] font-bold text-[#7A4E00] flex items-center gap-1.5 shadow-sm"
+                  >
+                    <AlertTriangle size={13} className="shrink-0" />
+                    <span>底圖暫時無法載入，清單與座標仍可使用。</span>
+                  </div>
+                )}
+
+                {/* Empty trip state overlay */}
+                {overviewStations.length === 0 && (
+                  <div className="absolute inset-0 z-[350] bg-[#FAF5EA]/88 backdrop-blur-[1px] flex flex-col items-center justify-center text-center px-5">
+                    <MochiAvatar
+                      variant="search"
+                      interactive={false}
+                      size={52}
+                      ariaLabel="尚無已定位景點的 Mochi"
+                    />
+                    <p className="text-xs sm:text-sm font-black text-[#4A3024] mt-1">
+                      尚未標記任何景點座標
+                    </p>
+                    <p className="text-[11px] font-bold text-[#6A5648] mt-0.5 max-w-xs">
+                      往下切換日期並從「尚未定位」補上座標後，這裡就會呈現整趟旅程的路線分佈。
+                    </p>
+                  </div>
+                )}
+
+                {/* Permanent clickable OSM Attribution */}
+                <div className="absolute bottom-1.5 right-1.5 z-[400] bg-white/90 px-2 py-0.5 rounded-md border border-[#E0E5D5] text-[10px] font-bold text-[#4A3024] shadow-2xs">
+                  <a
+                    href={OSM_COPYRIGHT_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:underline"
+                  >
+                    © OpenStreetMap contributors
+                  </a>
+                </div>
+              </div>
+            </MapErrorBoundary>
+
+            {/* Overview Clicked Station Info Card */}
+            {overviewStationDetail && (
+              <div className="rounded-2xl border-2 border-[#9DB8A3] bg-[#F0F7F4] p-3 flex items-center justify-between gap-3 flex-wrap">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                    <span
+                      className="text-[10px] font-black text-white px-2 py-0.5 rounded-full"
+                      style={{ backgroundColor: overviewStationDetail.dayColor }}
+                    >
+                      Day {overviewStationDetail.dayNum} ({overviewStationDetail.monthDay}) · 第{' '}
+                      {overviewStationDetail.dayNumber} 站
+                    </span>
+                    {overviewStationDetail.item.time && (
+                      <span className="text-[11px] font-black text-[#47634F] tabular-nums">
+                        {overviewStationDetail.item.time}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm font-black text-[#4A3024] break-words">
+                    {overviewStationDetail.item.title}
+                  </p>
+                  {overviewStationDetail.item.location &&
+                    overviewStationDetail.item.location !== '未指定地點' && (
+                      <p className="text-[11px] font-bold text-[#6A5648] break-words">
+                        {overviewStationDetail.item.location}
+                      </p>
+                    )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleJumpFromOverview}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#47634F] text-white text-xs font-black hover:bg-[#3A5241] cursor-pointer transition-colors"
+                  >
+                    看當日地圖
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOverviewSelected(null)}
+                    aria-label="關閉總覽資訊"
+                    className="min-w-[36px] min-h-[36px] rounded-xl bg-white border border-[#E0E5D5] text-[#6A5648] flex items-center justify-center hover:bg-[#FAF5EA] cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 2. 日期切換器 (Day Switcher + 看這天行程) */}
+      <section aria-label="地圖日期切換" className="space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap px-0.5">
+          <div className="flex items-center gap-1.5">
+            <CalendarCheck size={15} className="text-[#47634F]" />
+            <span className="text-xs sm:text-sm font-black text-[#4A3024]">選擇查看日期</span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenDaySchedule}
+            className="min-h-[36px] px-3 py-1 rounded-xl border-2 border-[#E0E5D5] bg-white hover:border-[#9DB8A3] hover:bg-[#F0F7F4] text-xs font-black text-[#47634F] inline-flex items-center gap-1.5 shadow-2xs cursor-pointer transition-all active:scale-95"
+          >
+            <CalendarCheck size={13} strokeWidth={2.5} />
+            <span>看這天行程</span>
+          </button>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="行程日期列表"
+          className="flex space-x-2 overflow-x-auto no-scrollbar pb-1 snap-x touch-pan-x"
+        >
+          {perDaySummaries.map((d, idx) => {
+            const isSelected = d.dateEntry.date === activeDateStr;
+            const totalSt = d.summary.stations.length;
+            const locSt = d.summary.locatedStations.length;
+            return (
+              <button
+                key={d.dateEntry.date}
+                ref={(el) => {
+                  dayChipRefs.current[d.dateEntry.date] = el;
+                }}
+                role="tab"
+                aria-selected={isSelected}
+                type="button"
+                onClick={() => onSelectDate(d.dateEntry.date)}
+                onKeyDown={(e) => handleDayKeyDown(idx, e)}
+                className={`flex-shrink-0 flex flex-col items-center justify-center min-w-[4.5rem] px-2.5 py-2 rounded-2xl border-2 snap-center cursor-pointer transition-all select-none focus-visible:outline-2 focus-visible:outline-[#47634F] focus-visible:outline-offset-2 ${
+                  isSelected
+                    ? 'bg-[#47634F] border-[#47634F] text-white shadow-hard-sm scale-[1.02]'
+                    : 'bg-white border-[#E0E5D5] text-[#6A5648] hover:border-[#9DB8A3]'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-tight">
+                  <span
+                    aria-hidden="true"
+                    className="w-2 h-2 rounded-full border border-white/80"
+                    style={{ backgroundColor: d.dayColor }}
+                  />
+                  Day {d.dateEntry.dayNum}
+                </span>
+                <span className="text-[14px] font-black leading-tight my-0.5 tabular-nums">
+                  {d.dateEntry.monthDay}
+                </span>
+                <span className="text-[10px] font-bold opacity-85">
+                  {d.dateEntry.weekday} · {locSt}/{totalSt}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 3. 當日地圖 + 右側清單與工具 (Mobile stacked / Desktop 2-column fixed map) */}
+      <div
+        ref={dailyWorkspaceRef}
+        id="daily-map-workspace"
+        className="lg:grid lg:grid-cols-12 lg:gap-5 lg:items-start space-y-4 lg:space-y-0 scroll-mt-4"
+      >
+        {/* Left: 當日地圖 */}
+        <div className="lg:col-span-7 lg:sticky lg:top-4 space-y-2">
+          <MapErrorBoundary fallbackTitle="當日地圖暫時無法顯示">
+            <div className="relative h-[320px] sm:h-[380px] lg:h-[calc(100vh-11.5rem)] lg:min-h-[460px] lg:max-h-[680px] rounded-3xl border-2 border-[#E0E5D5] bg-[#F7F4EB] shadow-hard-sm overflow-hidden isolate z-0">
+              <div ref={dailyMapContainerRef} className="w-full h-full z-0" />
+
+              {/* Top-right reset view */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (dailyMapRef.current) fitDailyBounds(dailyMapRef.current);
+                }}
+                className="absolute top-3 right-3 z-[400] min-h-[38px] px-3 py-1.5 rounded-xl bg-white/95 border border-[#E0E5D5] text-[#4A3024] text-xs font-black shadow-sm hover:bg-[#E4EDE5] inline-flex items-center gap-1.5 cursor-pointer"
+                title="重設當日地圖視野"
+              >
+                <RotateCcw size={13} strokeWidth={2.5} />
+                <span>重設視野</span>
+              </button>
+
+              {/* Tile error warning banner */}
+              {dailyTileWarning && (
+                <div
+                  role="status"
+                  className="absolute top-3 left-3 right-32 z-[400] rounded-xl bg-[#FFF3D6]/95 border border-[#EAD098] px-3 py-2 text-xs font-bold text-[#7A4E00] flex items-center gap-1.5 shadow-sm"
+                >
+                  <AlertTriangle size={14} className="shrink-0" />
+                  <span>底圖暫時無法載入，清單與座標仍可使用。</span>
+                </div>
+              )}
+
+              {/* Pick-on-map bar */}
+              {pickingItem && !isReadOnly && (
+                <div className="absolute top-14 left-3 right-3 z-[410] rounded-2xl bg-[#FFFDF6]/95 backdrop-blur-sm border-2 border-[#D97757] p-3 shadow-md space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-[#4A3024] break-words">
+                        點選地圖設定「{pickingItem.title}」位置
+                      </p>
+                      <p className="text-[11px] font-bold text-[#6A5648] tabular-nums mt-0.5">
+                        {pickedCoords
+                          ? `已選預覽位置：${pickedCoords.lat}, ${pickedCoords.lng}`
+                          : '請直接點擊地圖上的目標地點，將出現預覽圖釘'}
+                      </p>
+                    </div>
+                  </div>
+                  {pickSaveError && (
+                    <p className="text-[11px] font-bold text-[#8A2A2A]">{pickSaveError}</p>
+                  )}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {pickedCoords && (
+                      <button
+                        type="button"
+                        disabled={isConfirmingPick}
+                        onClick={handleConfirmPickedCoords}
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#47634F] text-white text-xs font-black hover:bg-[#3A5241] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Check size={14} strokeWidth={3} />
+                        <span>{isConfirmingPick ? '儲存中...' : '設定為這裡'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isConfirmingPick}
+                      onClick={() => {
+                        setPickingItemId(null);
+                        setPickedCoords(null);
+                        setPickSaveError(null);
+                      }}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-[#E0E5D5] text-[#4A3024] text-xs font-black hover:bg-[#FAF5EA] cursor-pointer"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Daily Empty State Overlay (dismisses when pick-on-map is active!) */}
+              {locatedStations.length === 0 && !pickingItem && (
+                <div className="absolute inset-0 z-[350] bg-[#FAF5EA]/88 backdrop-blur-[1px] flex flex-col items-center justify-center text-center px-6">
+                  <MochiAvatar
+                    variant="sleepy"
+                    interactive={false}
+                    size={64}
+                    ariaLabel="當日尚無座標的 Mochi"
+                  />
+                  <p className="text-sm font-black text-[#4A3024] mt-1">
+                    Day {activeDayBlock?.dateEntry.dayNum || 1} 還沒有已定位的景點
+                  </p>
+                  <p className="text-xs font-bold text-[#6A5648] mt-1 max-w-xs leading-relaxed">
+                    {isReadOnly
+                      ? '此日期目前沒有座標資料。'
+                      : '在下方或右側「尚未定位」區貼上 Google Maps 網址，或按「在地圖上點選位置」即可建立路線。'}
+                  </p>
+                </div>
+              )}
+
+              {/* Permanent clickable OSM Attribution */}
+              <div className="absolute bottom-2 right-2 z-[400] bg-white/92 px-2 py-0.5 rounded-md border border-[#E0E5D5] text-[10px] font-bold text-[#4A3024] shadow-2xs">
+                <a
+                  href={OSM_COPYRIGHT_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:underline"
+                >
+                  © OpenStreetMap contributors
+                </a>
+              </div>
+            </div>
+          </MapErrorBoundary>
+        </div>
+
+        {/* Right: 當日摘要、導航、選站詳情、清單、尚未定位 */}
+        <div className="lg:col-span-5 space-y-4">
+          {/* 4. 當日摘要列 */}
+          <section
+            aria-label="當日地圖摘要"
+            className="rounded-3xl border-2 border-[#E0E5D5] bg-[#FFFDF6] shadow-hard-sm p-3.5 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    className="text-[11px] font-black text-white px-2.5 py-0.5 rounded-full"
+                    style={{ backgroundColor: activeDayColor }}
+                  >
+                    Day {activeDayBlock?.dateEntry.dayNum || 1} · {activeDayBlock?.dateEntry.monthDay}
+                  </span>
+                  <span className="text-xs font-black text-[#4A3024] break-words">
+                    {activeDayBlock?.dateEntry.location || '旅遊地點'}
+                  </span>
+                </div>
+              </div>
+              <span className="text-xs font-black text-[#47634F] bg-[#E4EDE5] px-2.5 py-1 rounded-xl border border-[#9DB8A3]/60 tabular-nums shrink-0">
+                已定位 {locatedStations.length} / 共 {dayStations.length} 站
+              </span>
+            </div>
+
+            {locatedStations.length >= 2 && (
+              <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#6A5648] pt-2 border-t border-dashed border-[#E4DCC8] flex-wrap">
+                <span>各站直線總距離</span>
+                <span className="font-black text-[#4A3024] tabular-nums">
+                  {formatStraightDistanceLabel(totalDistanceKm)}
+                </span>
+              </div>
+            )}
+          </section>
+
+          {/* 7. 整天路線導航 (2+ located stations) */}
+          {fullDayNavSegments.length > 0 && (
+            <section
+              aria-label="整天路線導航"
+              className="rounded-3xl border-2 border-[#9DB8A3] bg-[#F0F7F4] p-3.5 shadow-hard-sm space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-[#2D4A3A] flex items-center gap-1.5">
+                  <Navigation size={14} strokeWidth={2.5} />
+                  <span>Google Maps 整天路線導航</span>
+                </span>
+                {fullDayNavSegments.length > 1 && (
+                  <span className="text-[10px] font-bold text-[#47634F]">
+                    共 {fullDayNavSegments.length} 段（站點自動銜接）
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {fullDayNavSegments.map((seg) => (
+                  <a
+                    key={seg.segmentIndex}
+                    href={seg.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#47634F] text-white text-xs font-black hover:bg-[#3A5241] inline-flex items-center gap-1.5 shadow-xs transition-all active:scale-95"
+                  >
+                    <Navigation size={13} strokeWidth={2.5} />
+                    <span>{seg.label}</span>
+                    <ExternalLink size={12} />
+                  </a>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* 6. 選站詳情卡 (React JSX only — zero innerHTML) */}
+          {selectedStation && (
+            <section
+              aria-label="選站詳情"
+              className="rounded-3xl border-2 border-[#47634F]/50 bg-[#FFFDF6] shadow-hard-sm p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    className="text-[11px] font-black text-white px-2.5 py-0.5 rounded-full tabular-nums"
+                    style={{ backgroundColor: activeDayColor }}
+                  >
+                    第 {selectedStation.dayNumber} 站／共 {dayStations.length} 站
+                  </span>
+                  {(() => {
+                    const meta = getCategoryBadgeMeta(selectedStation.item.type);
+                    const CatIcon = meta.Icon;
+                    return (
+                      <span
+                        className={`text-[11px] font-black px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${meta.bgClass}`}
+                      >
+                        <CatIcon size={11} />
+                        <span>{meta.label}</span>
+                      </span>
+                    );
+                  })()}
+                  {selectedStation.item.time && (
+                    <span className="text-xs font-black text-[#47634F] tabular-nums inline-flex items-center gap-1">
+                      <Clock size={12} />
+                      <span>{selectedStation.item.time}</span>
+                    </span>
+                  )}
+                </div>
+
+                {locatedStations.length > 1 && selectedStation.coords && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleStepSelectedStation(-1)}
+                      aria-label="上一站"
+                      title="上一站"
+                      className="min-w-[36px] min-h-[36px] rounded-xl border border-[#E0E5D5] bg-white hover:bg-[#FAF5EA] text-[#4A3024] flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronLeft size={16} strokeWidth={2.5} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStepSelectedStation(1)}
+                      aria-label="下一站"
+                      title="下一站"
+                      className="min-w-[36px] min-h-[36px] rounded-xl border border-[#E0E5D5] bg-white hover:bg-[#FAF5EA] text-[#4A3024] flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronRight size={16} strokeWidth={2.5} />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <h3 className="text-base font-black text-[#4A3024] break-words leading-snug">
+                  {selectedStation.item.title}
+                </h3>
+                {selectedStation.item.location &&
+                  selectedStation.item.location !== '未指定地點' && (
+                    <p className="text-xs font-bold text-[#6A5648] flex items-start gap-1.5 break-words">
+                      <MapPin size={13} className="text-[#47634F] mt-0.5 shrink-0" />
+                      <span>{selectedStation.item.location}</span>
+                    </p>
+                  )}
+                {selectedStation.coords && (
+                  <p className="text-[11px] font-bold text-[#6A5648] tabular-nums">
+                    座標：{selectedStation.coords.latStr}, {selectedStation.coords.lngStr}
+                  </p>
+                )}
+              </div>
+
+              {selectedStation.item.notes && selectedStation.item.notes.trim() && (
+                <div className="rounded-2xl bg-[#FAF5EA] border border-[#E4DCC8] px-3 py-2 text-xs font-bold text-[#4A3024] whitespace-pre-wrap break-words">
+                  {selectedStation.item.notes}
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                {selectedStation.coords && (
+                  <a
+                    href={buildGoogleMapsPlaceUrl(
+                      selectedStation.coords.latStr,
+                      selectedStation.coords.lngStr
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border-2 border-[#E0E5D5] hover:border-[#9DB8A3] text-xs font-black text-[#4A3024] inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <ExternalLink size={13} />
+                    <span>在 Google Maps 開啟</span>
+                  </a>
+                )}
+
+                {selectedStation.coords && nextSegmentForSelected && (
+                  <a
+                    href={buildGoogleMapsDirectionsUrl(
+                      selectedStation.coords,
+                      nextSegmentForSelected.to.coords,
+                      nextSegmentForSelected.estimate.googleMode
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#47634F] text-white hover:bg-[#3A5241] text-xs font-black inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Navigation size={13} />
+                    <span>導航到下一站</span>
+                  </a>
+                )}
+
+                {(() => {
+                  const safeLink = sanitizeGoogleMapUrl(selectedStation.item.googleMapUrl);
+                  if (!safeLink) return null;
+                  return (
+                    <a
+                      href={safeLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#EEF6FC] border border-[#A7D0EC] text-[#1E5278] text-xs font-black inline-flex items-center gap-1.5 hover:bg-[#DFEFFB]"
+                    >
+                      <Link2 size={13} />
+                      <span>原地圖連結</span>
+                    </a>
+                  );
+                })()}
+
+                {!isReadOnly && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingCoordsItemId((prev) =>
+                        prev === String(selectedStation.item.id)
+                          ? null
+                          : String(selectedStation.item.id)
+                      )
+                    }
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FAF5EA] border border-[#E0E5D5] hover:border-[#9DB8A3] text-xs font-black text-[#6A5648] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Edit3 size={13} />
+                    <span>{selectedStation.coords ? '調整座標' : '補上座標'}</span>
+                  </button>
+                )}
+              </div>
+
+              {!isReadOnly && editingCoordsItemId === String(selectedStation.item.id) && (
+                <CoordinateEditorPanel
+                  item={selectedStation.item}
+                  isPicking={pickingItemId === String(selectedStation.item.id)}
+                  onStartPickOnMap={() => handleStartPickOnMap(selectedStation.item)}
+                  onSaveCoords={(coords) =>
+                    onUpdateItemLocation(String(selectedStation.item.id), coords)
+                  }
+                  onClose={() => setEditingCoordsItemId(null)}
+                />
+              )}
+            </section>
+          )}
+
+          {/* 5. 當日已定位景點清單 + 站間段標籤 */}
+          <section aria-label="當日景點清單" className="space-y-2.5">
+            <h3 className="text-xs font-black text-[#6A5648] px-1">
+              當日已定位路線（{locatedStations.length} 站）
+            </h3>
+
+            {locatedStations.length === 0 ? (
+              <div className="rounded-3xl border-2 border-dashed border-[#E0E5D5] bg-white/80 p-5 text-center text-xs font-bold text-[#6A5648]">
+                目前此日期沒有已定位的站點。
+              </div>
+            ) : (
+              <div className="space-y-1">
+                {locatedStations.map((entry, idx) => {
+                  const id = String(entry.item.id);
+                  const isSelected = String(selectedStationId) === id;
+                  const segAfter = idx < segments.length ? segments[idx] : null;
+                  const meta = getCategoryBadgeMeta(entry.item.type);
+                  return (
+                    <React.Fragment key={id}>
+                      <button
+                        id={`map-station-card-${id}`}
+                        type="button"
+                        onClick={() => handleSelectStationFromList(entry)}
+                        className={`w-full text-left rounded-2xl border-2 p-3 transition-all cursor-pointer scroll-mt-6 ${
+                          isSelected
+                            ? 'bg-[#FFFDF6] border-[#4A3024] shadow-hard-sm'
+                            : 'bg-white border-[#E0E5D5] hover:border-[#9DB8A3]'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <span
+                            className="w-7 h-7 rounded-full text-white text-xs font-black flex items-center justify-center shrink-0 mt-0.5 tabular-nums"
+                            style={{
+                              backgroundColor: isSelected ? '#4A3024' : activeDayColor,
+                            }}
+                          >
+                            {entry.dayNumber}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                              {entry.item.time && (
+                                <span className="text-[11px] font-black text-[#47634F] tabular-nums">
+                                  {entry.item.time}
+                                </span>
+                              )}
+                              <span
+                                className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${meta.bgClass}`}
+                              >
+                                {meta.label}
+                              </span>
+                            </div>
+                            <p className="text-sm font-black text-[#4A3024] break-words">
+                              {entry.item.title}
+                            </p>
+                            {entry.item.location && entry.item.location !== '未指定地點' && (
+                              <p className="text-[11px] font-bold text-[#6A5648] break-words mt-0.5">
+                                {entry.item.location}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+
+                      {/* Between-station transit & distance strip */}
+                      {segAfter && (
+                        <div className="pl-6 pr-2 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-[#6A5648]">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              aria-hidden="true"
+                              className={`h-5 w-0 border-l-2 ${
+                                segAfter.estimate.lineStyle === 'dashed'
+                                  ? 'border-dashed border-[#3B82A6]'
+                                  : 'border-solid border-[#47634F]'
+                              }`}
+                            />
+                            <span className="truncate">
+                              {segAfter.estimate.emoji} {segAfter.estimate.label} ·{' '}
+                              {formatStraightDistanceLabel(segAfter.distanceKm)} ·{' '}
+                              {formatTravelDuration(
+                                segAfter.estimate.minutes,
+                                segAfter.estimate.isEstimated
+                              )}
+                            </span>
+                          </div>
+                          <a
+                            href={buildGoogleMapsDirectionsUrl(
+                              segAfter.from.coords,
+                              segAfter.to.coords,
+                              segAfter.estimate.googleMode
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[11px] font-black text-[#47634F] hover:underline shrink-0"
+                          >
+                            導航
+                          </a>
+                        </div>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* 尚未定位區 (Unlocated Stations) */}
+          {unlocatedStations.length > 0 && (
+            <section
+              aria-label="尚未定位景點"
+              className="rounded-3xl border-2 border-dashed border-[#E0E5D5] bg-[#FAF5EA]/85 p-3.5 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-black text-[#4A3024] flex items-center gap-1.5">
+                  <MapPin size={14} className="text-[#D97757]" />
+                  <span>尚未定位（{unlocatedStations.length}）</span>
+                </h3>
+                {isReadOnly && (
+                  <span className="text-[10px] font-bold text-[#8A2A2A]">
+                    唯讀模式不可編輯座標
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                {unlocatedStations.map((entry) => {
+                  const id = String(entry.item.id);
+                  const isExpanded = expandedUnlocatedId === id;
+                  const meta = getCategoryBadgeMeta(entry.item.type);
+                  return (
+                    <div
+                      key={id}
+                      className="rounded-2xl border border-[#E0E5D5] bg-[#FFFDF6] p-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#EFE9DA] text-[#6A5648]">
+                              第 {entry.dayNumber} 站
+                            </span>
+                            {entry.item.time && (
+                              <span className="text-[11px] font-black text-[#47634F] tabular-nums">
+                                {entry.item.time}
+                              </span>
+                            )}
+                            <span
+                              className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${meta.bgClass}`}
+                            >
+                              {meta.label}
+                            </span>
+                          </div>
+                          <p className="text-sm font-black text-[#4A3024] break-words">
+                            {entry.item.title}
+                          </p>
+                          {entry.item.location && entry.item.location !== '未指定地點' && (
+                            <p className="text-[11px] font-bold text-[#6A5648] break-words mt-0.5">
+                              {entry.item.location}
+                            </p>
+                          )}
+                        </div>
+
+                        {!isReadOnly && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedUnlocatedId((prev) => (prev === id ? null : id))
+                            }
+                            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-[#E4EDE5] text-[#47634F] text-xs font-black hover:bg-[#D5E3D7] cursor-pointer shrink-0"
+                          >
+                            {isExpanded ? '收合' : '補座標'}
+                          </button>
+                        )}
+                      </div>
+
+                      {!isReadOnly && isExpanded && (
+                        <CoordinateEditorPanel
+                          item={entry.item}
+                          isPicking={pickingItemId === id}
+                          onStartPickOnMap={() => handleStartPickOnMap(entry.item)}
+                          onSaveCoords={(coords) => onUpdateItemLocation(id, coords)}
+                          onClose={() => setExpandedUnlocatedId(null)}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default MapView;

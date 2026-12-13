@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { Calendar, Ticket, Wallet, BookOpen, CheckSquare, Users, Plane } from 'lucide-react';
+import { Calendar, Map as MapIcon, Ticket, Wallet, BookOpen, CheckSquare, Users, Plane } from 'lucide-react';
 import { Tab, THEME } from '../types';
 
 export const Card = ({ children, className = '', onClick }: { children?: React.ReactNode, className?: string, onClick?: () => void }) => (
@@ -57,8 +57,9 @@ export const BoardingPass = () => (
 );
 
 export const BottomNav = ({ activeTab, setTab }: { activeTab: Tab, setTab: (t: Tab) => void }) => {
-  const tabs = [
+  const tabs: Array<{ id: Tab; icon: React.ComponentType<{ size?: number; strokeWidth?: number }>; label: string }> = [
     { id: 'schedule', icon: Calendar, label: '行程' },
+    { id: 'map', icon: MapIcon, label: '地圖' },
     { id: 'bookings', icon: Ticket, label: '預訂' },
     { id: 'expense', icon: Wallet, label: '記帳' },
     { id: 'journal', icon: BookOpen, label: '日誌' },
@@ -67,33 +68,44 @@ export const BottomNav = ({ activeTab, setTab }: { activeTab: Tab, setTab: (t: T
   ];
 
   return (
-    <div 
+    <nav
+      aria-label="主要分頁導覽"
       className="fixed bottom-0 left-0 w-full bg-beige/95 backdrop-blur-md border-t-2 border-beige-dark z-40 transition-all"
       style={{ paddingBottom: 'max(0.35rem, env(safe-area-inset-bottom, 0px))' }}
     >
-      <div className="flex items-center justify-around sm:justify-center px-2 pt-1.5 pb-1 gap-1 max-w-md mx-auto">
+      <div className="flex items-center justify-between sm:justify-center px-1.5 sm:px-3 pt-1.5 pb-1 gap-0.5 sm:gap-1.5 max-w-xl mx-auto">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
-            <button 
-              key={tab.id} 
-              onClick={() => setTab(tab.id as Tab)}
-              className={`flex-1 sm:flex-initial sm:w-14 flex flex-col items-center justify-center transition-all duration-200 ${isActive ? '-translate-y-1' : 'active:scale-95'}`}
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setTab(tab.id)}
+              aria-label={tab.label}
+              aria-current={isActive ? 'page' : undefined}
+              title={tab.label}
+              className={`${
+                isActive ? 'flex-[1.3] -translate-y-1' : 'flex-1 active:scale-95'
+              } sm:flex-initial sm:w-16 min-w-0 min-h-[44px] flex flex-col items-center justify-center transition-all duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-sage-dark focus-visible:outline-offset-2 rounded-xl`}
             >
-              <div className={`p-2 rounded-xl transition-all duration-200 mb-0.5 border-2 ${
-                isActive 
-                  ? 'bg-sage border-sage text-white shadow-hard-sm-sage' 
-                  : 'bg-white border-transparent text-gray-400 hover:text-cocoa'
+              <div className={`p-2 rounded-xl transition-all duration-200 border-2 ${
+                isActive
+                  ? 'bg-sage border-sage text-white shadow-hard-sm-sage mb-0.5'
+                  : 'bg-white border-transparent text-gray-400 hover:text-cocoa sm:mb-0.5'
               }`}>
-                <tab.icon size={19} strokeWidth={isActive ? 2.8 : 2.2} />
+                <tab.icon size={18} strokeWidth={isActive ? 2.8 : 2.2} />
               </div>
-              <span className={`text-[10px] font-bold tracking-tight ${isActive ? 'text-sage' : 'text-gray-400'}`}>
+              <span
+                className={`${
+                  isActive ? 'block text-sage-dark' : 'hidden sm:block text-gray-400'
+                } text-[10px] font-bold tracking-tight whitespace-nowrap leading-none`}
+              >
                 {tab.label}
               </span>
             </button>
           );
         })}
       </div>
-    </div>
+    </nav>
   );
 };

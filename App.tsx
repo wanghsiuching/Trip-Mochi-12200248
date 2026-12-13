@@ -1,10 +1,10 @@
 
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } from 'react';
 import { 
   MapPin, ArrowRight, Plane, Plus, X, Copy, BookOpen, ChevronLeft, Trash2,
   ChevronUp, ChevronDown, Navigation, StickyNote, Settings, AlertCircle, 
   CalendarCheck, Coins, Edit3, Users, Luggage, Briefcase, Bed, Car, Coffee, Utensils, ShoppingBag, Fuel, Ticket, Clock,
-  Train, Camera, Compass, Share2, Loader2, Bookmark, Layers, Lightbulb, Eye, ShieldCheck, KeyRound, Lock, RefreshCw
+  Train, Camera, Compass, Share2, Loader2, Bookmark, Layers, Lightbulb, Eye, ShieldCheck, KeyRound, Lock, RefreshCw, Map as MapIcon
 } from 'lucide-react';
 
 import { 
@@ -94,6 +94,7 @@ import { getPlainTextDayIcon } from './src/utils/dayIcon';
 import { JournalSticker, TornPaperEdge, TripMochiWordmark, WashiTape } from './components/JournalDecorations';
 
 const LazyAdminConsoleModal = React.lazy(() => import('./src/components/admin/AdminConsoleModal'));
+const LazyMapView = React.lazy(() => import('./components/MapView'));
 
 type PWAUpdateController = ReturnType<typeof usePWAUpdate>;
 
@@ -177,7 +178,8 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
     handleAddDay,
     confirmDeleteDay: confirmDeleteTripDay,
     handleUpdateDayDetails: handleUpdateTripDayDetails,
-    handleSwapLogic: handleSwapTripDaysLogic
+    handleSwapLogic: handleSwapTripDaysLogic,
+    handleUpdateItemLocation
   } = useTripData(currentTripId, currentTripMeta?.limits, showLimitNotice, pocketItems, setPocketItems);
 
   const memberRenameSyncRef = useRef<MemberRenameSyncContext | null>(null);
@@ -1523,7 +1525,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
 
   return (
     <div className={`min-h-screen ${THEME.colors.bg}`}>
-      <div className="max-w-md mx-auto min-h-screen relative shadow-2xl bg-beige">
+      <div className={`${activeTab === 'map' ? 'max-w-md lg:max-w-6xl' : 'max-w-md'} mx-auto min-h-screen relative shadow-2xl bg-beige transition-[max-width] duration-200`}>
         <header 
           className="relative px-5 sm:px-6 pb-7 mochi-torn-header mochi-dot-grid pt-safe"
           style={{ paddingTop: 'max(1.25rem, calc(env(safe-area-inset-top) + 0.75rem))' }}
@@ -1852,6 +1854,14 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                         <span>{isReadOnly ? TRIP_READONLY_NOTICE : (swappingFromIndex !== null ? '點擊其他日期來完成對調' : '長按日期方塊後釋放，再點擊目標可對調')}</span>
                     </div>
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('map')}
+                            className="bg-[#EEF6F0] hover:bg-[#DCEFE2] text-[#2D4A3A] px-2.5 py-1.5 rounded-xl border border-[#BBDAC5] shadow-sm text-xs font-black inline-flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap cursor-pointer"
+                            title={`在地圖分頁檢視 Day ${currentDayNumber}`}
+                        >
+                            <MapIcon size={13} className="text-[#47634F]" /> 看這天的地圖
+                        </button>
                         <button 
                             onClick={() => { setPocketInitialTab('all'); setIsPocketModalOpen(true); }} 
                             className="bg-stone-100 hover:bg-stone-200 text-cocoa px-2.5 py-1.5 rounded-xl border border-stone-300/80 shadow-sm text-xs font-black inline-flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap"
@@ -2792,6 +2802,27 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                  <span className="font-bold tracking-widest text-base">新增</span>
                </button>
             </div>
+          )}
+          {activeTab === 'map' && (
+            <Suspense
+              fallback={
+                <div className="py-16 flex flex-col items-center justify-center gap-2 text-center px-6">
+                  <MochiAvatar size={64} variant="loading" interactive={false} ariaLabel="載入地圖中" />
+                  <p className="text-xs font-black text-[#47634F]">正在開啟旅程地圖...</p>
+                </div>
+              }
+            >
+              <LazyMapView
+                tripDays={tripDays}
+                dates={dates}
+                scheduleItems={scheduleItems}
+                selectedDate={selectedDate}
+                onSelectDate={setSelectedDate}
+                onOpenDaySchedule={() => setActiveTab('schedule')}
+                onUpdateItemLocation={handleUpdateItemLocation}
+                isReadOnly={isReadOnly}
+              />
+            </Suspense>
           )}
           {activeTab === 'bookings' && (<BookingsView tripId={currentTripId} isReadOnly={isReadOnly} onOpenLightbox={(images, index) => setLightboxState({ images, index })} flights={bookingFlights} accommodations={bookingAccommodations} carRentals={bookingCarRentals} tickets={bookingTickets} currencies={currencies} members={members} onAddFlight={handleAddFlight} onUpdateFlight={handleUpdateFlight} onDeleteFlight={handleDeleteFlight} onAddAccommodation={handleAddAccommodation} onUpdateAccommodation={handleUpdateAccommodation} onDeleteAccommodation={handleDeleteAccommodation} onAddCar={handleAddCar} onUpdateCar={handleUpdateCar} onDeleteCar={handleDeleteCar} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} onDeleteTicket={handleDeleteTicket} />)}
           {activeTab === 'expense' && (<ExpensesView tripId={currentTripId} isReadOnly={isReadOnly} onOpenLightbox={(images, index) => setLightboxState({ images, index })} expenses={expenses} members={members} currencies={currencies} onAdd={handleAddExpense} onUpdate={handleUpdateExpense} onDelete={handleDeleteExpense} onShowToast={(m, t) => { if (t === 'error') showLimitNotice(m); }} highlightId={highlightExpenseId} />)}

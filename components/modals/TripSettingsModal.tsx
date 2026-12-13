@@ -327,8 +327,25 @@ export const TripSettingsModal = ({
                              ))}
                          </div>
                          <div className="flex gap-2 items-center">
-                             <input value={newCurrencyCode} disabled={isReadOnly} onChange={e => setNewCurrencyCode(e.target.value)} placeholder="幣別 (如 CHF)" className="w-24 h-11 bg-white px-3 rounded-xl text-sm font-bold outline-none border border-beige-dark focus:border-sage text-cocoa text-center uppercase disabled:opacity-60"/>
-                             <input type="number" value={newCurrencyRate} disabled={isReadOnly} onChange={e => setNewCurrencyRate(e.target.value)} placeholder="匯率 (如 37.5)" className="w-32 h-11 bg-white px-3 rounded-xl text-sm font-bold outline-none border border-beige-dark focus:border-sage text-cocoa text-center disabled:opacity-60"/>
+                             <input
+                               value={newCurrencyCode}
+                               disabled={isReadOnly}
+                               onChange={e => setNewCurrencyCode(e.target.value)}
+                               placeholder="幣別 (如 CHF)"
+                               aria-label="幣別代碼"
+                               className="flex-1 min-w-0 min-h-[44px] bg-white px-2.5 sm:px-3 py-2.5 rounded-xl text-xs sm:text-sm leading-5 font-bold outline-none border border-beige-dark focus:border-sage text-cocoa text-center uppercase placeholder:normal-case disabled:opacity-60"
+                             />
+                             <input
+                               type="number"
+                               step="any"
+                               inputMode="decimal"
+                               value={newCurrencyRate}
+                               disabled={isReadOnly}
+                               onChange={e => setNewCurrencyRate(e.target.value)}
+                               placeholder="匯率 (如 37.5)"
+                               aria-label="匯率"
+                               className="flex-1 min-w-0 min-h-[44px] bg-white px-2.5 sm:px-3 py-2.5 rounded-xl text-xs sm:text-sm leading-5 font-bold outline-none border border-beige-dark focus:border-sage text-cocoa text-center disabled:opacity-60 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                             />
                              <button type="button" onClick={handleAddCurrency} disabled={isReadOnly || !newCurrencyCode || !newCurrencyRate} className="h-11 w-11 flex-shrink-0 flex items-center justify-center bg-sage text-white rounded-xl shadow-hard-sm-sage disabled:opacity-50 hover:bg-sage-dark transition-colors"><Plus size={20}/></button>
                          </div>
                     </div>

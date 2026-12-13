@@ -260,15 +260,23 @@ export const useTripData = (
   };
 
   /**
-   * 專門更新 Schedule Item 的精確地圖座標 (手動定位 -> 永久儲存)
+   * 專門更新 Schedule Item 的 gps 座標（補座標／地圖點選共用，僅寫入 gps 並保留其他欄位）
    */
   const handleUpdateItemLocation = async (
     itemId: string,
-    coords: { lat: number; lng: number },
-    confirmed: boolean = true
+    coords: { lat: string | number; lng: string | number }
   ): Promise<void> => {
     if (!ensureEditable()) {
       throw new Error(TRIP_READONLY_NOTICE);
+    }
+
+    const latNum = Number(coords.lat);
+    const lngNum = Number(coords.lng);
+    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum) || (latNum === 0 && lngNum === 0)) {
+      throw new Error('座標格式無效，無法儲存');
+    }
+    if (latNum < -90 || latNum > 90 || lngNum < -180 || lngNum > 180) {
+      throw new Error('經緯度超出有效範圍');
     }
 
     const target = scheduleItems.find(i => String(i.id) === String(itemId));
@@ -276,12 +284,8 @@ export const useTripData = (
 
     const updatedItem: ScheduleItem = {
       ...target,
-      latitude: coords.lat,
-      longitude: coords.lng,
-      gps: { lat: String(coords.lat), lng: String(coords.lng) },
-      locationSource: 'manual_map',
-      locationConfirmed: confirmed,
-    } as ScheduleItem;
+      gps: { lat: latNum.toFixed(6), lng: lngNum.toFixed(6) },
+    };
 
     // 樂觀更新前端狀態，即時反映地圖繪製
     setScheduleItems(prev => prev.map(item => String(item.id) === String(itemId) ? updatedItem : item));
@@ -289,7 +293,7 @@ export const useTripData = (
     try {
       await saveScheduleItem(currentTripId, updatedItem);
     } catch (err) {
-      console.error("Failed to persist manual location to Firestore:", err);
+      console.error("Failed to persist location to Firestore:", err);
       throw err;
     }
   };

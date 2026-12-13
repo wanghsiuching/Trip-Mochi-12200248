@@ -1,5 +1,5 @@
 
-export type Tab = 'schedule' | 'bookings' | 'expense' | 'journal' | 'planning' | 'members';
+export type Tab = 'schedule' | 'map' | 'bookings' | 'expense' | 'journal' | 'planning' | 'members';
 export type ViewState = 'landing' | 'app';
 export type ItemType = 'spot' | 'food' | 'transport' | 'stay' | 'flight';
 

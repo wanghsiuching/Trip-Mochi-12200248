@@ -18,6 +18,7 @@ import { Avatar } from '../../src/avatar/Avatar';
 import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
 import { randomId } from '../../utils/secureRandom';
 import { ServiceFeeField, SplitParticipantsHeader, IncludeInBudgetField, PerPersonMoneySummaryCard, SummaryExtraRow } from './ScheduleMoneySection';
+import { buildGoogleMapsPlaceUrl, parseGpsInput } from '../../utils/geo';
 
 const CuteButton = ({ checked, onChange, icon: Icon, label, activeColor = 'bg-orange-100 text-orange-500 border-orange-200' }: any) => (
     <button
@@ -478,7 +479,11 @@ export const AddScheduleModal = ({
 
   // Helper for opening maps
   const openExternalMap = (query: string) => {
-      window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`, '_blank', 'noopener,noreferrer');
+      const parsed = parseGpsInput(query);
+      const url = parsed.ok
+        ? buildGoogleMapsPlaceUrl(parsed.lat, parsed.lng)
+        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   // Image Upload Handlers
@@ -572,8 +577,14 @@ export const AddScheduleModal = ({
       photoPlacement: images.length > 0 ? photoPlacement : undefined,
       photoOffsetY: images.length > 0 ? photoOffsetY : undefined,
     };
-    const gpsParts = gpsInput.split(/[,，\s]+/).filter(Boolean);
-    if (gpsParts.length >= 2) itemData.gps = { lat: gpsParts[0], lng: gpsParts[1] };
+    if (gpsInput.trim()) {
+      const parsedGps = parseGpsInput(gpsInput);
+      if (!parsedGps.ok) {
+        setSaveError(parsedGps.reason);
+        return;
+      }
+      itemData.gps = { lat: parsedGps.lat, lng: parsedGps.lng };
+    }
 
     const parseOptionalNumber = (raw: unknown): number | null => {
       const res = parseStrictNumber(raw);
@@ -996,12 +1007,36 @@ export const AddScheduleModal = ({
                 <label htmlFor="schedule-location-input" className="text-xs font-bold text-gray-400 block mb-1">地點 / 地址</label>
                 <div className="flex gap-2 items-center"><AutoWrapInput id="schedule-location-input" value={location} onChange={(e) => setLocation(e.target.value)} className="flex-1 py-1 text-lg font-bold text-cocoa outline-none placeholder:text-gray-300 bg-transparent" placeholder="輸入地址..." />{location && <button type="button" onClick={() => openExternalMap(location)} className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-blue-500 flex-shrink-0"><Navigation size={20} /></button>}</div>
              </div>
-             {(selectedType === 'stay' || selectedType === 'spot' || selectedType === 'food' || selectedType === 'transport' || selectedType === 'flight') && (
-                 <div className="bg-white p-3 rounded-2xl border-2 border-beige-dark shadow-sm">
-                    <label htmlFor="schedule-gps-input" className="text-[10px] font-bold text-gray-400 block mb-1">GPS (Lat, Lng)</label>
-                    <div className="flex gap-2 items-center"><AutoWrapInput id="schedule-gps-input" value={gpsInput} onChange={(e) => setGpsInput(e.target.value)} className="flex-1 py-1 text-sm font-bold text-cocoa outline-none placeholder:text-gray-300 bg-transparent" placeholder="例如: 35.689, 139.691" />{gpsInput && <button type="button" onClick={() => openExternalMap(gpsInput)} className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-blue-500 flex-shrink-0"><ExternalLink size={20} /></button>}</div>
-                 </div>
-             )}
+             {(selectedType === 'stay' || selectedType === 'spot' || selectedType === 'food' || selectedType === 'transport' || selectedType === 'flight') && (() => {
+                 const gpsCheck = gpsInput.trim() ? parseGpsInput(gpsInput) : null;
+                 return (
+                   <div className="bg-white p-3 rounded-2xl border-2 border-beige-dark shadow-sm">
+                     <label htmlFor="schedule-gps-input" className="text-[10px] font-bold text-gray-400 block mb-1">GPS 座標或 Google Maps 長網址 (Lat, Lng)</label>
+                     <div className="flex gap-2 items-center">
+                       <AutoWrapInput id="schedule-gps-input" value={gpsInput} onChange={(e) => setGpsInput(e.target.value)} className="flex-1 py-1 text-sm font-bold text-cocoa outline-none placeholder:text-gray-300 bg-transparent" placeholder="例如: 35.689, 139.691 或貼上 Google Maps 長網址" />
+                       {gpsInput && (
+                         <button type="button" onClick={() => openExternalMap(gpsInput)} className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-blue-500 flex-shrink-0" aria-label="在 Google Maps 開啟此座標">
+                           <ExternalLink size={20} />
+                         </button>
+                       )}
+                     </div>
+                     {gpsCheck && !gpsCheck.ok && (
+                       <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
+                         <span>{gpsCheck.reason}</span>
+                         {gpsCheck.swappedSuggestion && (
+                           <button
+                             type="button"
+                             onClick={() => setGpsInput(`${gpsCheck.swappedSuggestion!.lat}, ${gpsCheck.swappedSuggestion!.lng}`)}
+                             className="px-2 py-1 rounded-lg bg-amber-600 text-white text-[10px] font-black whitespace-nowrap shrink-0 cursor-pointer hover:bg-amber-700"
+                           >
+                             對調座標
+                           </button>
+                         )}
+                       </div>
+                     )}
+                   </div>
+                 );
+             })()}
 
              {/* === FLIGHT SECTION === */}
               {selectedType === 'flight' && (
