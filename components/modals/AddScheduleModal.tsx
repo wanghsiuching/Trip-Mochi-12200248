@@ -18,7 +18,7 @@ import { Avatar } from '../../src/avatar/Avatar';
 import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
 import { randomId } from '../../utils/secureRandom';
 import { ServiceFeeField, SplitParticipantsHeader, IncludeInBudgetField, PerPersonMoneySummaryCard, SummaryExtraRow } from './ScheduleMoneySection';
-import { buildGoogleMapsPlaceUrl, parseGpsInput } from '../../utils/geo';
+import { buildGoogleMapsPlaceUrl, extractShortMapsUrl, parseGpsInput } from '../../utils/geo';
 
 const CuteButton = ({ checked, onChange, icon: Icon, label, activeColor = 'bg-orange-100 text-orange-500 border-orange-200' }: any) => (
     <button
@@ -1009,11 +1009,12 @@ export const AddScheduleModal = ({
              </div>
              {(selectedType === 'stay' || selectedType === 'spot' || selectedType === 'food' || selectedType === 'transport' || selectedType === 'flight') && (() => {
                  const gpsCheck = gpsInput.trim() ? parseGpsInput(gpsInput) : null;
+                 const shortUrl = gpsCheck && !gpsCheck.ok ? extractShortMapsUrl(gpsInput) : null;
                  return (
                    <div className="bg-white p-3 rounded-2xl border-2 border-beige-dark shadow-sm">
-                     <label htmlFor="schedule-gps-input" className="text-[10px] font-bold text-gray-400 block mb-1">GPS 座標或 Google Maps 長網址 (Lat, Lng)</label>
+                     <label htmlFor="schedule-gps-input" className="text-[10px] font-bold text-gray-400 block mb-1">GPS 座標或 Google Maps 網址／分享內容 (Lat, Lng)</label>
                      <div className="flex gap-2 items-center">
-                       <AutoWrapInput id="schedule-gps-input" value={gpsInput} onChange={(e) => setGpsInput(e.target.value)} className="flex-1 py-1 text-sm font-bold text-cocoa outline-none placeholder:text-gray-300 bg-transparent" placeholder="例如: 35.689, 139.691 或貼上 Google Maps 長網址" />
+                       <AutoWrapInput id="schedule-gps-input" value={gpsInput} onChange={(e) => setGpsInput(e.target.value)} className="flex-1 py-1 text-sm font-bold text-cocoa outline-none placeholder:text-gray-300 bg-transparent" placeholder="例如: 35.689, 139.691 或貼上 Google Maps 網址／分享內容" />
                        {gpsInput && (
                          <button type="button" onClick={() => openExternalMap(gpsInput)} className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-blue-500 flex-shrink-0" aria-label="在 Google Maps 開啟此座標">
                            <ExternalLink size={20} />
@@ -1021,8 +1022,19 @@ export const AddScheduleModal = ({
                        )}
                      </div>
                      {gpsCheck && !gpsCheck.ok && (
-                       <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
-                         <span>{gpsCheck.reason}</span>
+                       <div className="mt-1.5 flex items-center justify-between gap-2 flex-wrap text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
+                         <span className="min-w-0 flex-1 leading-relaxed">{gpsCheck.reason}</span>
+                         {shortUrl && (
+                           <a
+                             href={shortUrl}
+                             target="_blank"
+                             rel="noopener noreferrer"
+                             className="px-2 py-1 rounded-lg bg-[#47634F] text-white text-[10px] font-black inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:bg-[#3A5241]"
+                           >
+                             <ExternalLink size={11} strokeWidth={2.5} />
+                             <span>開啟連結</span>
+                           </a>
+                         )}
                          {gpsCheck.swappedSuggestion && (
                            <button
                              type="button"

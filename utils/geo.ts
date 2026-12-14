@@ -20,12 +20,42 @@ export type ParseGpsResult =
   | { ok: true; lat: string; lng: string; reason?: undefined; swappedSuggestion?: undefined }
   | { ok: false; lat?: undefined; lng?: undefined; reason: string; swappedSuggestion?: { lat: string; lng: string } };
 
-const SHORT_MAPS_URL_RE = /(?:^|https?:\/\/|\/\/)(?:maps\.app\.goo\.gl|goo\.gl\/maps)(?:\/|\?|$)/i;
-const SHORT_MAPS_HOST_RE = /\b(?:maps\.app\.goo\.gl|goo\.gl\/maps)\b/i;
-
 export const SHORT_URL_ERROR_MESSAGE =
-  '短網址無法解析，請先在瀏覽器開啟，複製網址列裡的長網址再貼上。';
+  '短網址無法直接讀取座標，請點「開啟連結」用瀏覽器打開後，再複製網址列裡的長網址貼上。';
 export const SWAPPED_COORDS_PROMPT = '看起來經緯度填反了，要對調嗎？';
+
+export function extractShortMapsUrl(text: string): string | null {
+  if (!text || typeof text !== 'string') return null;
+
+  // 1. Inspect explicit http(s) URL tokens first so untrusted hosts with matching path fragments are rejected
+  const httpTokens = text.match(/https?:\/\/[^\s"'<>]+/gi);
+  if (httpTokens) {
+    for (const token of httpTokens) {
+      const sanitized = sanitizeGoogleMapUrl(token);
+      if (!sanitized) continue;
+      try {
+        const parsed = new URL(sanitized);
+        const host = parsed.hostname.toLowerCase();
+        if (
+          host === 'maps.app.goo.gl' ||
+          (host === 'goo.gl' && parsed.pathname.toLowerCase().startsWith('/maps/'))
+        ) {
+          return sanitized;
+        }
+      } catch {
+        // ignore invalid URL
+      }
+    }
+    return null;
+  }
+
+  // 2. Support schemeless short links pasted without https:// (e.g. "maps.app.goo.gl/abc123")
+  const bareMatch = /(?:^|[\s\u4e00-\u9fff(（])((?:maps\.app\.goo\.gl|goo\.gl\/maps)\/[^\s"'<>]+)/i.exec(
+    text
+  );
+  if (!bareMatch) return null;
+  return sanitizeGoogleMapUrl(`https://${bareMatch[1]}`);
+}
 
 export function validateLatLng(rawLat: number, rawLng: number): ParseGpsResult {
   if (!Number.isFinite(rawLat) || !Number.isFinite(rawLng)) {
@@ -66,6 +96,27 @@ export function validateLatLng(rawLat: number, rawLng: number): ParseGpsResult {
   };
 }
 
+function safeDecodeText(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw
+      .replace(/%40/gi, '@')
+      .replace(/%2C/gi, ',')
+      .replace(/%21/gi, '!')
+      .replace(/%2B/gi, '+')
+      .replace(/%20/gi, ' ')
+      .replace(/%C2%B0/gi, '°')
+      .replace(/%22/gi, '"')
+      .replace(/%27/gi, "'");
+  }
+}
+
+function extractUrlCandidate(text: string): string | null {
+  const match = /(?:https?|comgooglemaps|maps|geo):[^\s<>"']+/i.exec(text);
+  return match ? match[0] : null;
+}
+
 function tryParseCoordPairFromText(segment: string): { lat: number; lng: number } | null {
   const trimmed = segment.trim();
   if (!trimmed) return null;
@@ -77,38 +128,97 @@ function tryParseCoordPairFromText(segment: string): { lat: number; lng: number 
   return { lat, lng };
 }
 
-function extractQueryCoordPair(rawUrl: string): { lat: number; lng: number } | null {
+function tryParseEmbeddedDecimalPair(text: string): { lat: number; lng: number } | null {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  for (const line of lines) {
+    const exactLine = tryParseCoordPairFromText(line);
+    if (exactLine) return exactLine;
+  }
+
+  // Fallback for "地點名稱 (25.079651, 121.234217)" or "台北101 25.033964, 121.564468"
+  const embeddedMatch = /([+-]?\d{1,3}\.\d+)\s*(?:,|，)\s*([+-]?\d{1,3}\.\d+)/.exec(text);
+  if (embeddedMatch) {
+    const lat = Number(embeddedMatch[1]);
+    const lng = Number(embeddedMatch[2]);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      return { lat, lng };
+    }
+  }
+  return null;
+}
+
+function tryParseDmsCoords(text: string): { lat: number; lng: number } | null {
+  const tokenRe =
+    /(?:([NSEW])\s*)?(\d{1,3})\s*[°度]\s*(\d{1,2}(?:\.\d+)?)\s*['′分]\s*(?:(\d{1,2}(?:\.\d+)?)\s*(?:["″秒])?\s*)?(?:([NSEW]))?/gi;
+  const tokens: Array<{ hemi: string; value: number }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(text)) !== null) {
+    const hemi = (m[1] || m[5] || '').toUpperCase();
+    if (!hemi) continue;
+    const deg = Number(m[2]);
+    const min = Number(m[3]);
+    const sec = m[4] ? Number(m[4]) : 0;
+    if (!Number.isFinite(deg) || !Number.isFinite(min) || !Number.isFinite(sec)) continue;
+    if (min >= 60 || sec >= 60) continue;
+    const absVal = deg + min / 60 + sec / 3600;
+    const signed = hemi === 'S' || hemi === 'W' ? -absVal : absVal;
+    tokens.push({ hemi, value: signed });
+  }
+  if (tokens.length < 2) return null;
+  const ns = tokens.find((t) => t.hemi === 'N' || t.hemi === 'S');
+  const ew = tokens.find((t) => t.hemi === 'E' || t.hemi === 'W');
+  if (!ns || !ew) return null;
+  return { lat: ns.value, lng: ew.value };
+}
+
+function extractQueryCoordPair(rawInput: string): { lat: number; lng: number } | null {
   const candidates: string[] = [];
+  const urlToken = extractUrlCandidate(rawInput) || rawInput;
 
   try {
-    const parsed = new URL(rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`);
-    const keys = ['q', 'query', 'll', 'destination', 'origin', 'sll', 'center'];
+    const parsed = new URL(
+      /^[a-z][a-z0-9+.-]*:\/\//i.test(urlToken) ? urlToken : `https://${urlToken}`
+    );
+    const keys = [
+      'q',
+      'query',
+      'll',
+      'sll',
+      'center',
+      'destination',
+      'origin',
+      'cbll',
+      'viewpoint',
+      'daddr',
+      'saddr',
+      'coordinate',
+    ];
     for (const key of keys) {
       const v = parsed.searchParams.get(key);
       if (v) candidates.push(v);
     }
   } catch {
-    // Fallback regex for partial URLs or query fragments
+    // Fallback regex for partial URLs or custom URL schemes
   }
 
-  const regex = /(?:[?&])(?:q|query|ll|destination|origin)=([^&#]+)/gi;
+  const regex =
+    /(?:[?&])(?:q|query|ll|sll|center|destination|origin|cbll|viewpoint|daddr|saddr|coordinate)=([^&#\s]+)/gi;
   let m: RegExpExecArray | null;
-  while ((m = regex.exec(rawUrl)) !== null) {
-    try {
-      candidates.push(decodeURIComponent(m[1].replace(/\+/g, ' ')));
-    } catch {
-      candidates.push(m[1]);
-    }
+  while ((m = regex.exec(urlToken)) !== null) {
+    candidates.push(safeDecodeText(m[1].replace(/\+/g, ' ')));
   }
 
   for (const val of candidates) {
     const clean = val.trim().replace(/^loc:/i, '');
     const pairMatch = /([+-]?\d+(?:\.\d+)?)\s*(?:,|，|\s)\s*([+-]?\d+(?:\.\d+)?)/.exec(clean);
     if (pairMatch) {
-      // Only treat query param as coordinates if the matched pair is essentially the coordinate value
+      // Only treat query param as coordinates if the matched pair is essentially the coordinate value (or lat,lng(Label))
       const prefix = clean.slice(0, pairMatch.index).trim();
       const suffix = clean.slice(pairMatch.index + pairMatch[0].length).trim();
-      if (!prefix && (!suffix || /^[\s()]+$/.test(suffix))) {
+      if (!prefix && (!suffix || /^(?:[\s()]+|\([^)]+\))$/.test(suffix))) {
         const lat = Number(pairMatch[1]);
         const lng = Number(pairMatch[2]);
         if (Number.isFinite(lat) && Number.isFinite(lng)) {
@@ -122,9 +232,9 @@ function extractQueryCoordPair(rawUrl: string): { lat: number; lng: number } | n
 }
 
 /**
- * Parses Google Maps long URLs or plain lat/lng coordinate strings.
- * Priority: !3d!4d > @lat,lng > ?q=/query=/ll= > plain "lat, lng"
- * Short URLs (maps.app.goo.gl, goo.gl/maps) are rejected without network requests.
+ * Parses Google Maps URLs, app copy/share text, DMS coordinates, or plain lat/lng strings.
+ * Priority: !3d!4d > @lat,lng > query params > path/geo > DMS > plain/multi-line "lat, lng"
+ * Short URLs (maps.app.goo.gl, goo.gl/maps) without inline coords are rejected without network requests.
  */
 export function parseGpsInput(text: string): ParseGpsResult {
   const trimmed = typeof text === 'string' ? text.trim() : '';
@@ -132,42 +242,88 @@ export function parseGpsInput(text: string): ParseGpsResult {
     return { ok: false, reason: '請輸入經緯度或 Google Maps 連結' };
   }
 
-  if (SHORT_MAPS_URL_RE.test(trimmed) || SHORT_MAPS_HOST_RE.test(trimmed)) {
-    return { ok: false, reason: SHORT_URL_ERROR_MESSAGE };
-  }
+  const urlCandidate = extractUrlCandidate(trimmed);
+  const decodedTrimmed = safeDecodeText(trimmed);
+  const searchPool =
+    decodedTrimmed !== trimmed ? [trimmed, decodedTrimmed] : [trimmed];
 
   // Priority 1: !3d<lat>!4d<lng> (true pin position in Google Maps URLs)
-  const pinMatches = Array.from(
-    trimmed.matchAll(/!3d([+-]?\d+(?:\.\d+)?)!4d([+-]?\d+(?:\.\d+)?)/g)
-  );
-  if (pinMatches.length > 0) {
-    const chosen = pinMatches[pinMatches.length - 1];
-    return validateLatLng(Number(chosen[1]), Number(chosen[2]));
-  }
-
-  // Priority 2: @<lat>,<lng> (viewport center)
-  const atMatch = /@([+-]?\d+(?:\.\d+)?),([+-]?\d+(?:\.\d+)?)/.exec(trimmed);
-  if (atMatch) {
-    return validateLatLng(Number(atMatch[1]), Number(atMatch[2]));
-  }
-
-  // Priority 3: ?q= / query= / ll=
-  if (/[?&](?:q|query|ll|destination|origin)=/i.test(trimmed)) {
-    const queryPair = extractQueryCoordPair(trimmed);
-    if (queryPair) {
-      return validateLatLng(queryPair.lat, queryPair.lng);
+  for (const candidate of searchPool) {
+    const pinMatches = Array.from(
+      candidate.matchAll(/!3d([+-]?\d+(?:\.\d+)?)!4d([+-]?\d+(?:\.\d+)?)/g)
+    );
+    if (pinMatches.length > 0) {
+      const chosen = pinMatches[pinMatches.length - 1];
+      return validateLatLng(Number(chosen[1]), Number(chosen[2]));
     }
   }
 
-  // Priority 4: plain "lat, lng" (halfwidth comma, fullwidth comma, or whitespace)
-  const plainPair = tryParseCoordPairFromText(trimmed);
+  // Priority 2: @<lat>,<lng> (viewport center)
+  for (const candidate of searchPool) {
+    const atMatch = /@([+-]?\d+(?:\.\d+)?),\s*([+-]?\d+(?:\.\d+)?)/.exec(candidate);
+    if (atMatch) {
+      return validateLatLng(Number(atMatch[1]), Number(atMatch[2]));
+    }
+  }
+
+  // Priority 3: ?q= / query= / ll= / sll= / center= / daddr= / etc.
+  for (const candidate of searchPool) {
+    if (
+      /[?&](?:q|query|ll|sll|center|destination|origin|cbll|viewpoint|daddr|saddr|coordinate)=/i.test(
+        candidate
+      )
+    ) {
+      const queryPair = extractQueryCoordPair(candidate);
+      if (queryPair) {
+        return validateLatLng(queryPair.lat, queryPair.lng);
+      }
+    }
+  }
+
+  // Priority 4: URL path coords (/maps/search/lat,+lng, /maps/place/lat,+lng, /maps/dir//lat,lng) or geo:lat,lng
+  for (const candidate of searchPool) {
+    const pathMatch =
+      /(?:\/maps\/(?:search|place|dir)(?:\/[^/?#\s]*)*?\/|\bgeo:)([+-]?\d+(?:\.\d+)?),\s*\+?([+-]?\d+(?:\.\d+)?)/i.exec(
+        candidate
+      );
+    if (pathMatch) {
+      return validateLatLng(Number(pathMatch[1]), Number(pathMatch[2]));
+    }
+  }
+
+  // Priority 5: DMS coordinates copied from Google Maps app (e.g. 25°04'46.7"N 121°14'03.2"E)
+  for (const candidate of searchPool) {
+    const dmsPair = tryParseDmsCoords(candidate);
+    if (dmsPair) {
+      return validateLatLng(dmsPair.lat, dmsPair.lng);
+    }
+  }
+
+  // Priority 6: plain or multi-line "lat, lng" (skip when URL token exists unless explicit line matches)
+  const plainPair = urlCandidate
+    ? (() => {
+        const nonUrlLines = trimmed
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => l && !/(?:https?|comgooglemaps|maps|geo):/i.test(l));
+        for (const line of nonUrlLines) {
+          const parsed = tryParseCoordPairFromText(line);
+          if (parsed) return parsed;
+        }
+        return null;
+      })()
+    : tryParseEmbeddedDecimalPair(trimmed);
   if (plainPair) {
     return validateLatLng(plainPair.lat, plainPair.lng);
   }
 
+  if (extractShortMapsUrl(trimmed)) {
+    return { ok: false, reason: SHORT_URL_ERROR_MESSAGE };
+  }
+
   return {
     ok: false,
-    reason: '無法辨識座標，請輸入「緯度, 經度」或貼上包含座標的 Google Maps 長網址。',
+    reason: '無法辨識座標，請輸入「緯度, 經度」或貼上包含座標的 Google Maps 網址。',
   };
 }
 
@@ -622,7 +778,11 @@ export function sanitizeGoogleMapUrl(rawUrl?: string | null): string | null {
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return null;
-    if (!ALLOWED_GOOGLE_MAP_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+    const host = parsed.hostname.toLowerCase();
+    const isAllowed =
+      ALLOWED_GOOGLE_MAP_HOSTS.has(host) ||
+      (host === 'goo.gl' && parsed.pathname.toLowerCase().startsWith('/maps/'));
+    if (!isAllowed) return null;
     return parsed.toString();
   } catch {
     return null;

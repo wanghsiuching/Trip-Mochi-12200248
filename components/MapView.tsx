@@ -34,6 +34,7 @@ import {
   DayStationEntry,
   estimateSegmentTravel,
   extractDayStations,
+  extractShortMapsUrl,
   findBetweenScheduleItems,
   formatCoord6,
   formatStraightDistanceLabel,
@@ -337,6 +338,19 @@ const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
     setSwappedSuggestion(null);
   }, [item.id, item.gps?.lat, item.gps?.lng]);
 
+  const inlineShortAlert = useMemo(() => {
+    if (!pasteInput.trim()) return null;
+    const shortUrl = extractShortMapsUrl(pasteInput);
+    if (!shortUrl) return null;
+    const parsed = parseGpsInput(pasteInput);
+    if (parsed.ok) return null;
+    return { reason: parsed.reason, shortUrl };
+  }, [pasteInput]);
+
+  const displayedErrorMsg = errorMsg || inlineShortAlert?.reason || null;
+  const displayedShortUrl =
+    inlineShortAlert?.shortUrl || (errorMsg ? extractShortMapsUrl(pasteInput) : null);
+
   const commitCoords = async (lat: string, lng: string) => {
     setIsSaving(true);
     setErrorMsg(null);
@@ -383,10 +397,10 @@ const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
 
   return (
     <div className="mt-2.5 pt-2.5 border-t border-dashed border-[#E4DCC8] space-y-2.5">
-      {/* Method 1: Paste Google Maps long URL or coordinates */}
+      {/* Method 1: Paste Google Maps URL, app share text, or coordinates */}
       <div>
         <label className="block text-[11px] font-black text-[#6A5648] mb-1">
-          方法一：貼上 Google Maps 長網址或座標
+          方法一：貼上 Google Maps 網址、分享內容或座標
         </label>
         <div className="flex items-stretch gap-1.5">
           <input
@@ -397,7 +411,7 @@ const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
               setErrorMsg(null);
               setSwappedSuggestion(null);
             }}
-            placeholder="貼上長網址或 35.658581, 139.745433"
+            placeholder="貼上分享網址、長網址或 35.658581, 139.745433"
             className="flex-1 min-w-0 min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
           />
           <button
@@ -479,12 +493,23 @@ const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
         )}
       </div>
 
-      {errorMsg && (
+      {displayedErrorMsg && (
         <div
           role="alert"
           className="rounded-xl bg-[#FBF2F2] border border-[#E5B8B8] px-3 py-2 text-[11px] font-bold text-[#8A2A2A] flex items-center justify-between gap-2 flex-wrap"
         >
-          <span>{errorMsg}</span>
+          <span className="min-w-0 flex-1 leading-relaxed">{displayedErrorMsg}</span>
+          {displayedShortUrl && (
+            <a
+              href={displayedShortUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2.5 py-1 rounded-lg bg-[#47634F] text-white text-[11px] font-black inline-flex items-center gap-1 hover:bg-[#3A5241] shrink-0"
+            >
+              <ExternalLink size={12} strokeWidth={2.5} />
+              <span>開啟連結</span>
+            </a>
+          )}
           {swappedSuggestion && (
             <button
               type="button"
@@ -573,6 +598,19 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
   }, [initialType]);
 
   const isTransport = stationType === 'transport';
+
+  const inlineShortAlert = useMemo(() => {
+    if (!pasteInput.trim()) return null;
+    const shortUrl = extractShortMapsUrl(pasteInput);
+    if (!shortUrl) return null;
+    const parsed = parseGpsInput(pasteInput);
+    if (parsed.ok) return null;
+    return { reason: parsed.reason, shortUrl };
+  }, [pasteInput]);
+
+  const displayedErrorMsg = errorMsg || inlineShortAlert?.reason || null;
+  const displayedShortUrl =
+    inlineShortAlert?.shortUrl || (errorMsg ? extractShortMapsUrl(pasteInput) : null);
 
   const handleApplyPaste = () => {
     const parsed = parseGpsInput(pasteInput);
@@ -1051,7 +1089,7 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
               setErrorMsg(null);
               setSwappedSuggestion(null);
             }}
-            placeholder="貼上 Google Maps 長網址或 35.658581, 139.745433"
+            placeholder="貼上分享網址、長網址或 35.658581, 139.745433"
             className="flex-1 min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
           />
           <button
@@ -1094,12 +1132,23 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
         </div>
       </div>
 
-      {errorMsg && (
+      {displayedErrorMsg && (
         <div
           role="alert"
           className="rounded-xl bg-[#FBF2F2] border border-[#E5B8B8] px-3 py-2 text-[11px] font-bold text-[#8A2A2A] flex items-center justify-between gap-2 flex-wrap"
         >
-          <span>{errorMsg}</span>
+          <span className="min-w-0 flex-1 leading-relaxed">{displayedErrorMsg}</span>
+          {displayedShortUrl && (
+            <a
+              href={displayedShortUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2.5 py-1 rounded-lg bg-[#47634F] text-white text-[11px] font-black inline-flex items-center gap-1 hover:bg-[#3A5241] shrink-0"
+            >
+              <ExternalLink size={12} strokeWidth={2.5} />
+              <span>開啟連結</span>
+            </a>
+          )}
           {swappedSuggestion && (
             <button
               type="button"

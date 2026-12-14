@@ -5,6 +5,7 @@ import {
   buildRouteNavigationSegments,
   estimateSegmentTravel,
   extractDayStations,
+  extractShortMapsUrl,
   findBetweenScheduleItems,
   haversineDistanceKm,
   parseGpsInput,
@@ -96,6 +97,90 @@ describe('parseGpsInput', () => {
 
   it('rejects (0, 0)', () => {
     expect(parseGpsInput('0, 0').ok).toBe(false);
+  });
+
+  it('parses multi-line Google Maps app share text with place name and URL or decimal coords', () => {
+    const shareWithUrl =
+      '桃園國際機場\nhttps://www.google.com/maps/place/Taiwan+Taoyuan+International+Airport/@25.079651,121.234217,15z';
+    expect(parseGpsInput(shareWithUrl)).toEqual({
+      ok: true,
+      lat: '25.079651',
+      lng: '121.234217',
+    });
+
+    const shareWithCoords = '桃園國際機場\n25.079651, 121.234217';
+    expect(parseGpsInput(shareWithCoords)).toEqual({
+      ok: true,
+      lat: '25.079651',
+      lng: '121.234217',
+    });
+
+    const inlinePlaceWithCoords = '桃園國際機場 (25.079651, 121.234217)';
+    expect(parseGpsInput(inlinePlaceWithCoords)).toEqual({
+      ok: true,
+      lat: '25.079651',
+      lng: '121.234217',
+    });
+  });
+
+  it('parses Google Maps mobile app URL variants, labeled ?q=loc:, custom schemes, and geo URI', () => {
+    expect(
+      parseGpsInput('https://maps.google.com/?q=loc:25.079651,121.234217')
+    ).toEqual({ ok: true, lat: '25.079651', lng: '121.234217' });
+
+    expect(
+      parseGpsInput('https://maps.google.com/?q=25.079651,121.234217(%E6%A1%83%E5%9C%92%E6%A9%9F%E5%A0%B4)')
+    ).toEqual({ ok: true, lat: '25.079651', lng: '121.234217' });
+
+    expect(
+      parseGpsInput('https://maps.google.com/?ll=35.658581,139.745433&z=16')
+    ).toEqual({ ok: true, lat: '35.658581', lng: '139.745433' });
+
+    expect(
+      parseGpsInput('comgooglemaps://?center=47.051674,8.307418&zoom=15')
+    ).toEqual({ ok: true, lat: '47.051674', lng: '8.307418' });
+
+    expect(
+      parseGpsInput('geo:25.033964,121.564468?q=25.033964,121.564468')
+    ).toEqual({ ok: true, lat: '25.033964', lng: '121.564468' });
+
+    expect(
+      parseGpsInput('https://www.google.com/maps/search/25.079651,+121.234217?entry=tts')
+    ).toEqual({ ok: true, lat: '25.079651', lng: '121.234217' });
+
+    expect(
+      parseGpsInput('https://www.google.com/maps/place/%4025.079651%2C121.234217')
+    ).toEqual({ ok: true, lat: '25.079651', lng: '121.234217' });
+  });
+
+  it('parses DMS coordinates copied from Google Maps app (ASCII and Unicode primes)', () => {
+    expect(parseGpsInput(`25°04'46.7"N 121°14'03.2"E`)).toEqual({
+      ok: true,
+      lat: '25.079639',
+      lng: '121.234222',
+    });
+
+    expect(parseGpsInput('25°04′46.7″N 121°14′03.2″E')).toEqual({
+      ok: true,
+      lat: '25.079639',
+      lng: '121.234222',
+    });
+  });
+
+  it('extracts Google Maps app short links safely and ignores non-Maps hosts', () => {
+    expect(
+      extractShortMapsUrl('桃園國際機場\nhttps://maps.app.goo.gl/abc123XYZ?g_st=ic')
+    ).toBe('https://maps.app.goo.gl/abc123XYZ?g_st=ic');
+
+    expect(
+      extractShortMapsUrl('桃園機場https://maps.app.goo.gl/abc123XYZ')
+    ).toBe('https://maps.app.goo.gl/abc123XYZ');
+
+    expect(extractShortMapsUrl('https://goo.gl/maps/xyz789')).toBe(
+      'https://goo.gl/maps/xyz789'
+    );
+
+    expect(extractShortMapsUrl('https://evil.example.com/maps.app.goo.gl/fake')).toBeNull();
   });
 });
 
