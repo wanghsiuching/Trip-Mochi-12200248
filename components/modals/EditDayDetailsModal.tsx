@@ -19,20 +19,6 @@ import {
     getMochiVariantLabel
 } from '../../src/utils/dayIcon';
 
-const FRUIT_ICONS = [
-    '🍎', '🍐', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🫐', '🍈',
-    '🍒', '🍑', '🥭', '🍍', '🥥', '🥝', '🍅', '🥑', '🍆', '🥔',
-    '🥕', '🌽', '🌶️', '🫑', '🥒', '🥬', '🥦', '🍄', '🥜', '🌰',
-    '🍞', '🥐', '🥖', '🥨', '🥯', '🥞', '🧇', '🧀', '🍔', '🍟',
-    '🍕', '🌭', '🥪', '🌮', '🌯', '🥚', '🍳', '🥘', '🍲', '🥗',
-    '🍿', '🍱', '🍘', '🍙', '🍚', '🍛', '🍜', '🍝', '🍠', '🍢',
-    '🍣', '🍤', '🍥', '🥮', '🍡', '🥟', '🥠', '🍦', '🍧', '🍨',
-    '🍩', '🍪', '🎂', '🍰', '🧁', '🥧', '🍫', '🍬', '🍭', '🍮',
-    '🍯', '🍼', '🥛', '☕', '🍵', '🍶', '🍺', '🍻', '🥂', '🍷'
-];
-
-const getRandomFruit = () => FRUIT_ICONS[randomInt(FRUIT_ICONS.length)];
-
 export const EditDayDetailsModal = ({
     isOpen,
     onClose,
@@ -308,16 +294,6 @@ export const EditDayDetailsModal = ({
                             >
                                 <Shuffle size={13} strokeWidth={2.5} />
                                 <span>隨機選 Mochi</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setSelectedIcon(getRandomFruit());
-                                    setIsAvatarPickerOpen(false);
-                                }}
-                                className="min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-gray-50 border border-beige-dark text-[color:var(--tm-brown-m,#6A5648)] font-bold text-xs transition-colors cursor-pointer"
-                            >
-                                改用隨機水果
                             </button>
                         </div>
                     </div>
