@@ -227,6 +227,34 @@ describe('estimateSegmentTravel', () => {
     expect(res.lineStyle).toBe('dashed');
     expect(res.minutes).toBeNull();
   });
+
+  it('uses detourFactor = 1 when pathIsReal is true unless explicitMinutes exist', () => {
+    const realWalk = estimateSegmentTravel(1, [], { pathIsReal: true });
+    expect(realWalk.minutes).toBe(12); // 1 km / 5 km/h * 60 = 12 min (no 1.3 detourFactor)
+    expect(realWalk.isEstimated).toBe(true);
+
+    const transitCard = makeItem({
+      id: 't2',
+      type: 'transport',
+      transitDetails: {
+        legs: [
+          {
+            id: 'leg-2',
+            fromStation: 'A',
+            toStation: 'B',
+            departureTime: '10:00',
+            arrivalTime: '10:25',
+            transportType: 'bus',
+            duration: '25m',
+          },
+        ],
+        fare: { currency: 'TWD' },
+      },
+    });
+    const realWithExplicit = estimateSegmentTravel(10, [transitCard], { pathIsReal: true });
+    expect(realWithExplicit.minutes).toBe(25);
+    expect(realWithExplicit.isEstimated).toBe(false);
+  });
 });
 
 describe('buildRouteNavigationSegments', () => {

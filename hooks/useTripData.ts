@@ -19,6 +19,8 @@ import {
   updateTripDayDateAndDetails
 } from '../services/tripService';
 import { randomId } from '../utils/secureRandom';
+import { sanitizeRoutePoints } from '../utils/routePath';
+import { buildEditedItem } from '../utils/mergeEditedItem';
 
 export type PlanResult<T> =
   | ({ ok: true } & T)
@@ -225,11 +227,7 @@ export const useTripData = (
     }
 
     if (editingItem) {
-      const fullItem: ScheduleItem = {
-        ...itemData,
-        id: editingItem.id,
-        order: editingItem.order !== undefined ? editingItem.order : 0
-      };
+      const fullItem: ScheduleItem = buildEditedItem(itemData, editingItem);
       setScheduleItems(prev => sortScheduleItems(prev.map(item => item.id === editingItem.id ? fullItem : item)));
       if (onSaved) onSaved();
       try {
@@ -294,6 +292,58 @@ export const useTripData = (
       await saveScheduleItem(currentTripId, updatedItem);
     } catch (err) {
       console.error("Failed to persist location to Firestore:", err);
+      throw err;
+    }
+  };
+
+  /**
+   * 專門更新或清除 Schedule Item 的自訂手繪路線 routeToNext（傳入 null 或空節點時移除該欄位）
+   */
+  const handleUpdateItemRoute = async (
+    itemId: string,
+    route: { toId: string; pts: Array<{ lat: number; lng: number }> } | null
+  ): Promise<void> => {
+    if (!ensureEditable()) {
+      throw new Error(TRIP_READONLY_NOTICE);
+    }
+
+    const target = scheduleItems.find(i => String(i.id) === String(itemId));
+    if (!target) {
+      throw new Error('找不到該行程項目，請重新整理後再試');
+    }
+
+    let updatedItem: ScheduleItem;
+    if (route === null) {
+      const { routeToNext: _removed, ...rest } = target;
+      updatedItem = rest;
+    } else {
+      const toId = typeof route.toId === 'string' ? route.toId.trim() : '';
+      const cleanPts = sanitizeRoutePoints(route.pts);
+      if (!toId || !cleanPts) {
+        throw new Error('手繪路線格式無效，無法儲存');
+      }
+      if (cleanPts.length === 0) {
+        const { routeToNext: _removed, ...rest } = target;
+        updatedItem = rest;
+      } else {
+        updatedItem = {
+          ...target,
+          routeToNext: {
+            toId,
+            pts: cleanPts,
+          },
+        };
+      }
+    }
+
+    // 樂觀更新前端狀態，失敗時還原並拋出錯誤讓介面留在手繪模式
+    setScheduleItems(prev => prev.map(item => String(item.id) === String(itemId) ? updatedItem : item));
+
+    try {
+      await saveScheduleItem(currentTripId, updatedItem);
+    } catch (err) {
+      console.error("Failed to persist route to Firestore:", err);
+      setScheduleItems(prev => prev.map(item => String(item.id) === String(itemId) ? target : item));
       throw err;
     }
   };
@@ -525,6 +575,7 @@ export const useTripData = (
     confirmDeleteDay,
     handleUpdateDayDetails,
     handleSwapLogic,
-    handleUpdateItemLocation
+    handleUpdateItemLocation,
+    handleUpdateItemRoute
   };
 };

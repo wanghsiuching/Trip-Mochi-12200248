@@ -259,4 +259,36 @@ describe('copyScheduleItem', () => {
     };
     expect(doesScheduleItemHaveCost(freeSpot)).toBe(false);
   });
+
+  it('strips routeToNext and id when copying a schedule item so copied items do not inherit manual map routes', () => {
+    const itemWithRoute: ScheduleItem = {
+      id: 'spot-origin',
+      order: 2,
+      date: '2026-10-15',
+      time: '14:00',
+      title: '人頭屋',
+      type: 'spot',
+      location: 'Colmar',
+      gps: { lat: '48.077123', lng: '7.357456' },
+      routeToNext: {
+        toId: 'spot-next',
+        pts: [
+          { lat: 48.0775, lng: 7.358 },
+          { lat: 48.078, lng: 7.359 },
+        ],
+      },
+    };
+
+    const copiedNoCost = buildCopiedScheduleItem(itemWithRoute, '2026-10-16', false);
+    expect('routeToNext' in copiedNoCost).toBe(false);
+    expect(copiedNoCost.routeToNext).toBeUndefined();
+    expect('id' in copiedNoCost).toBe(false);
+    expect('order' in copiedNoCost).toBe(false);
+    expect(copiedNoCost.gps).toEqual({ lat: '48.077123', lng: '7.357456' });
+
+    const copiedWithCost = buildCopiedScheduleItem(itemWithRoute, '2026-10-16', true);
+    expect('routeToNext' in copiedWithCost).toBe(false);
+    expect(copiedWithCost.routeToNext).toBeUndefined();
+    expect('id' in copiedWithCost).toBe(false);
+  });
 });

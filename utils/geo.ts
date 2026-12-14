@@ -645,7 +645,8 @@ export interface SegmentTravelEstimate extends SegmentTransitInfo {
 
 export function estimateSegmentTravel(
   distanceKm: number,
-  betweenItems: ScheduleItem[]
+  betweenItems: ScheduleItem[],
+  options?: { pathIsReal?: boolean }
 ): SegmentTravelEstimate {
   const transit = resolveSegmentTransit(betweenItems);
 
@@ -659,7 +660,8 @@ export function estimateSegmentTravel(
   }
 
   if (transit.supportsEstimate && transit.speedKmh) {
-    const rawHours = (distanceKm * transit.detourFactor) / transit.speedKmh;
+    const effectiveDetourFactor = options?.pathIsReal ? 1 : transit.detourFactor;
+    const rawHours = (distanceKm * effectiveDetourFactor) / transit.speedKmh;
     const rounded = distanceKm <= 0 ? 0 : Math.max(1, Math.round(rawHours * 60));
     return {
       ...transit,

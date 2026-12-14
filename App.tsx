@@ -179,7 +179,8 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
     confirmDeleteDay: confirmDeleteTripDay,
     handleUpdateDayDetails: handleUpdateTripDayDetails,
     handleSwapLogic: handleSwapTripDaysLogic,
-    handleUpdateItemLocation
+    handleUpdateItemLocation,
+    handleUpdateItemRoute
   } = useTripData(currentTripId, currentTripMeta?.limits, showLimitNotice, pocketItems, setPocketItems);
 
   const memberRenameSyncRef = useRef<MemberRenameSyncContext | null>(null);
@@ -337,7 +338,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
   const longPressTriggeredAtRef = useRef<number>(0);
   const touchStartPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  const dates = tripDays.map((day, i) => {
+  const dates = useMemo(() => tripDays.map((day, i) => {
     let month = 1;
     let dateNum = 1;
     let weekday = '週一';
@@ -359,7 +360,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
     }
     const monthDay = `${month}/${dateNum}`;
     return { ...day, dayNum: i + 1, month, day: dateNum, monthDay, weekday };
-  });
+  }), [tripDays]);
 
   const currentDayObj = tripDays.find(d => d.date === selectedDate);
   const currentLocation = currentDayObj?.location || '旅行地點';
@@ -2835,6 +2836,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                 onSelectDate={setSelectedDate}
                 onOpenDaySchedule={() => setActiveTab('schedule')}
                 onUpdateItemLocation={handleUpdateItemLocation}
+                onUpdateItemRoute={handleUpdateItemRoute}
                 onCreateStation={handleCreateStationFromMap}
                 isReadOnly={isReadOnly}
               />

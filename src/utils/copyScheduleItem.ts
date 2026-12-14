@@ -281,7 +281,7 @@ export function doesScheduleItemHaveCost(item: ScheduleItem | null): boolean {
 }
 
 /**
- * 依據原行程項目建立複製到目標日期的新項目資料（不含 id 與 order，由新增儲存時重新配發）
+ * 依據原行程項目建立複製到目標日期的新項目資料（不含 id、order 與 routeToNext，由新增儲存時重新配發）
  * - includeCost = true（或原項目無需歸零之應付費用，例如 pass_free 通行證免費方案）：
  *   完整保留所有金額、試算設定、手續費與預算設定
  * - includeCost = false（且原項目含應付費用）：
@@ -292,7 +292,12 @@ export function buildCopiedScheduleItem(
   targetDate: string,
   includeCost: boolean
 ): Omit<ScheduleItem, 'id'> {
-  const { id: _ignoredId, order: _ignoredOrder, ...rest } = cloneDeep(item);
+  const {
+    id: _ignoredId,
+    order: _ignoredOrder,
+    routeToNext: _ignoredRouteToNext,
+    ...rest
+  } = cloneDeep(item);
 
   const copied: Omit<ScheduleItem, 'id'> = {
     ...rest,
