@@ -2249,6 +2249,65 @@ export const MapView: React.FC<MapViewProps> = ({
       >
         {/* Left: 當日地圖 */}
         <div className="lg:col-span-7 lg:sticky lg:top-4 space-y-2">
+          {/* Pick-on-map bar (placed above map so it never blocks the map view) */}
+          {isPickModeActive && (
+            <div
+              role="region"
+              aria-label="地圖選點模式"
+              className="rounded-2xl bg-[#FFFDF6] border-2 border-[#D97757] p-3 shadow-hard-sm space-y-2"
+            >
+              <div className="flex items-start justify-between gap-2 flex-wrap">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-black text-[#4A3024] break-words">
+                    {isPickingForNewStation
+                      ? '點選地圖設定「新自定義站」位置'
+                      : `點選地圖設定「${pickingItem?.title || ''}」位置`}
+                  </p>
+                  <p className="text-[11px] font-bold text-[#6A5648] tabular-nums mt-0.5">
+                    {pickedCoords
+                      ? `已選預覽位置：${pickedCoords.lat}, ${pickedCoords.lng}`
+                      : '請直接點擊下方地圖上的目標地點，將出現預覽圖釘'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                  {pickedCoords && (
+                    <button
+                      type="button"
+                      disabled={isConfirmingPick}
+                      onClick={handleConfirmPickedCoords}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#47634F] text-white text-xs font-black hover:bg-[#3A5241] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Check size={14} strokeWidth={3} />
+                      <span>
+                        {isPickingForNewStation
+                          ? '套用此座標'
+                          : isConfirmingPick
+                          ? '儲存中...'
+                          : '設定為這裡'}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isConfirmingPick}
+                    onClick={() => {
+                      setPickingItemId(null);
+                      setIsPickingForNewStation(false);
+                      setPickedCoords(null);
+                      setPickSaveError(null);
+                    }}
+                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white border border-[#E0E5D5] text-[#4A3024] text-xs font-black hover:bg-[#FAF5EA] cursor-pointer"
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+              {pickSaveError && (
+                <p className="text-[11px] font-bold text-[#8A2A2A]">{pickSaveError}</p>
+              )}
+            </div>
+          )}
+
           <MapErrorBoundary fallbackTitle="當日地圖暫時無法顯示">
             <div className="relative h-[320px] sm:h-[380px] lg:h-[calc(100vh-11.5rem)] lg:min-h-[460px] lg:max-h-[680px] rounded-3xl border-2 border-[#E0E5D5] bg-[#F7F4EB] shadow-hard-sm overflow-hidden isolate z-0">
               <div ref={dailyMapContainerRef} className="w-full h-full z-0" />
@@ -2274,61 +2333,6 @@ export const MapView: React.FC<MapViewProps> = ({
                 >
                   <AlertTriangle size={14} className="shrink-0" />
                   <span>底圖暫時無法載入，清單與座標仍可使用。</span>
-                </div>
-              )}
-
-              {/* Pick-on-map bar */}
-              {isPickModeActive && (
-                <div className="absolute top-14 left-3 right-3 z-[410] rounded-2xl bg-[#FFFDF6]/95 backdrop-blur-sm border-2 border-[#D97757] p-3 shadow-md space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-xs font-black text-[#4A3024] break-words">
-                        {isPickingForNewStation
-                          ? '點選地圖設定「新自定義站」位置'
-                          : `點選地圖設定「${pickingItem?.title || ''}」位置`}
-                      </p>
-                      <p className="text-[11px] font-bold text-[#6A5648] tabular-nums mt-0.5">
-                        {pickedCoords
-                          ? `已選預覽位置：${pickedCoords.lat}, ${pickedCoords.lng}`
-                          : '請直接點擊地圖上的目標地點，將出現預覽圖釘'}
-                      </p>
-                    </div>
-                  </div>
-                  {pickSaveError && (
-                    <p className="text-[11px] font-bold text-[#8A2A2A]">{pickSaveError}</p>
-                  )}
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {pickedCoords && (
-                      <button
-                        type="button"
-                        disabled={isConfirmingPick}
-                        onClick={handleConfirmPickedCoords}
-                        className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#47634F] text-white text-xs font-black hover:bg-[#3A5241] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                      >
-                        <Check size={14} strokeWidth={3} />
-                        <span>
-                          {isPickingForNewStation
-                            ? '套用此座標'
-                            : isConfirmingPick
-                            ? '儲存中...'
-                            : '設定為這裡'}
-                        </span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={isConfirmingPick}
-                      onClick={() => {
-                        setPickingItemId(null);
-                        setIsPickingForNewStation(false);
-                        setPickedCoords(null);
-                        setPickSaveError(null);
-                      }}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-[#E0E5D5] text-[#4A3024] text-xs font-black hover:bg-[#FAF5EA] cursor-pointer"
-                    >
-                      取消
-                    </button>
-                  </div>
                 </div>
               )}
 
