@@ -38,7 +38,9 @@ import {
   formatCoord6,
   formatStraightDistanceLabel,
   formatTravelDuration,
+  getValidItemCoords,
   haversineDistanceKm,
+  isStationItem,
   parseGpsInput,
   resolveSegmentTransit,
   sanitizeGoogleMapUrl,
@@ -231,6 +233,53 @@ function createPickPreviewElement(): HTMLDivElement {
   wrap.style.fontSize = '14px';
   wrap.textContent = '+';
   return wrap;
+}
+
+function createTransitPinElement(options: {
+  emoji: string;
+  ariaLabel: string;
+  onSelect: () => void;
+}): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'mochi-map-transit-pin-btn';
+  btn.setAttribute('aria-label', options.ariaLabel);
+  btn.title = options.ariaLabel;
+
+  btn.style.width = '34px';
+  btn.style.height = '34px';
+  btn.style.borderRadius = '12px';
+  btn.style.display = 'flex';
+  btn.style.alignItems = 'center';
+  btn.style.justifyContent = 'center';
+  btn.style.border = '2.5px solid #FFFFFF';
+  btn.style.backgroundColor = '#3B82A6';
+  btn.style.color = '#FFFFFF';
+  btn.style.fontSize = '15px';
+  btn.style.lineHeight = '1';
+  btn.style.cursor = 'pointer';
+  btn.style.padding = '0';
+  btn.style.boxShadow = '0 3px 8px rgba(30, 82, 120, 0.3)';
+  btn.style.transition = getPrefersReducedMotion() ? 'none' : 'transform 140ms ease';
+
+  const span = document.createElement('span');
+  span.textContent = options.emoji;
+  btn.appendChild(span);
+
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    options.onSelect();
+  });
+
+  btn.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      options.onSelect();
+    }
+  });
+
+  return btn;
 }
 
 function getCategoryBadgeMeta(type: ScheduleItem['type']): {
@@ -485,7 +534,6 @@ interface NewCustomStationPanelProps {
   onChangeLng: (val: string) => void;
   isPicking: boolean;
   onStartPickOnMap: () => void;
-  onCancelPickOnMap?: () => void;
   onCreateStation: (itemData: Omit<ScheduleItem, 'id'>) => Promise<void>;
   onClose: () => void;
 }
@@ -501,7 +549,6 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
   onChangeLng,
   isPicking,
   onStartPickOnMap,
-  onCancelPickOnMap,
   onCreateStation,
   onClose,
 }) => {
@@ -541,10 +588,50 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
     setSwappedSuggestion(parsed.swappedSuggestion || null);
   };
 
+  const resolveOptionalGps = ():
+    | { ok: true; gps?: { lat: string; lng: string } }
+    | { ok: false } => {
+    const hasLat = latInput.trim() !== '';
+    const hasLng = lngInput.trim() !== '';
+
+    if (hasLat || hasLng) {
+      if (!hasLat || !hasLng) {
+        setErrorMsg('若要設定座標，請同時填寫緯度與經度');
+        setSwappedSuggestion(null);
+        return { ok: false };
+      }
+      const check = validateLatLng(Number(latInput.trim()), Number(lngInput.trim()));
+      if (!check.ok) {
+        setErrorMsg(check.reason);
+        setSwappedSuggestion(check.swappedSuggestion || null);
+        return { ok: false };
+      }
+      return { ok: true, gps: { lat: check.lat, lng: check.lng } };
+    }
+
+    if (pasteInput.trim()) {
+      const parsed = parseGpsInput(pasteInput);
+      if (!parsed.ok) {
+        setErrorMsg(parsed.reason);
+        setSwappedSuggestion(parsed.swappedSuggestion || null);
+        return { ok: false };
+      }
+      onChangeLat(parsed.lat);
+      onChangeLng(parsed.lng);
+      return { ok: true, gps: { lat: parsed.lat, lng: parsed.lng } };
+    }
+
+    return { ok: true };
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (isTransport) {
+      const gpsResult = resolveOptionalGps();
+      if (!gpsResult.ok) return;
+      const finalGps = gpsResult.gps;
+
       const trimmedTitle = title.trim();
       const trimmedFrom = fromStation.trim();
       const trimmedTo = toStation.trim();
@@ -576,6 +663,7 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
             notes: [trimmedDuration ? `預估車程：${trimmedDuration}` : '', notes.trim()]
               .filter(Boolean)
               .join('\n'),
+            ...(finalGps ? { gps: finalGps } : {}),
             carRental: {
               hasRental: true,
               company: trimmedFrom || resolvedTitle,
@@ -590,6 +678,7 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
             type: 'transport',
             location: trimmedFrom || trimmedTo || '未指定地點',
             notes: notes.trim(),
+            ...(finalGps ? { gps: finalGps } : {}),
             transitDetails: {
               legs: [
                 {
@@ -622,34 +711,9 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
       return;
     }
 
-    let finalGps: { lat: string; lng: string } | undefined;
-    const hasLat = latInput.trim() !== '';
-    const hasLng = lngInput.trim() !== '';
-
-    if (hasLat || hasLng) {
-      if (!hasLat || !hasLng) {
-        setErrorMsg('若要設定座標，請同時填寫緯度與經度');
-        setSwappedSuggestion(null);
-        return;
-      }
-      const check = validateLatLng(Number(latInput.trim()), Number(lngInput.trim()));
-      if (!check.ok) {
-        setErrorMsg(check.reason);
-        setSwappedSuggestion(check.swappedSuggestion || null);
-        return;
-      }
-      finalGps = { lat: check.lat, lng: check.lng };
-    } else if (pasteInput.trim()) {
-      const parsed = parseGpsInput(pasteInput);
-      if (!parsed.ok) {
-        setErrorMsg(parsed.reason);
-        setSwappedSuggestion(parsed.swappedSuggestion || null);
-        return;
-      }
-      finalGps = { lat: parsed.lat, lng: parsed.lng };
-      onChangeLat(parsed.lat);
-      onChangeLng(parsed.lng);
-    }
+    const gpsResult = resolveOptionalGps();
+    if (!gpsResult.ok) return;
+    const finalGps = gpsResult.gps;
 
     setIsSubmitting(true);
     setErrorMsg(null);
@@ -730,9 +794,6 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
                 setStationType(id);
                 setErrorMsg(null);
                 setSwappedSuggestion(null);
-                if (id === 'transport' && isPicking) {
-                  onCancelPickOnMap?.();
-                }
               }}
               className={`min-h-[38px] px-2 py-1.5 rounded-xl border-2 text-xs font-black inline-flex items-center justify-center gap-1 cursor-pointer transition-all ${
                 active
@@ -958,80 +1019,80 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
               />
             </div>
           </div>
-
-          {/* Coordinates (optional — URL, manual, or pick on map) */}
-          <div className="pt-2 border-t border-dashed border-[#E4DCC8] space-y-2">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[11px] font-black text-[#6A5648]">
-                站點座標（選填，設好可直接顯示於地圖）
-              </span>
-              <button
-                type="button"
-                onClick={onStartPickOnMap}
-                className={`min-h-[36px] px-3 py-1 rounded-xl border-2 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                  isPicking
-                    ? 'bg-[#D97757] text-white border-[#D97757] shadow-xs'
-                    : 'bg-[#E4EDE5] text-[#47634F] border-[#9DB8A3] hover:bg-[#D5E3D7]'
-                }`}
-              >
-                <Crosshair size={13} strokeWidth={2.5} />
-                <span>{isPicking ? '正在地圖選點中...' : '在地圖上點選位置'}</span>
-              </button>
-            </div>
-
-            <div className="flex items-stretch gap-1.5">
-              <input
-                type="text"
-                value={pasteInput}
-                onChange={(e) => {
-                  setPasteInput(e.target.value);
-                  setErrorMsg(null);
-                  setSwappedSuggestion(null);
-                }}
-                placeholder="貼上 Google Maps 長網址或 35.658581, 139.745433"
-                className="flex-1 min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
-              />
-              <button
-                type="button"
-                disabled={!pasteInput.trim()}
-                onClick={handleApplyPaste}
-                className="min-h-[38px] px-3 rounded-xl bg-[#FAF5EA] border border-[#E0E5D5] hover:border-[#47634F] text-[#47634F] text-xs font-black disabled:opacity-45 cursor-pointer shrink-0"
-              >
-                填入
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              <input
-                type="text"
-                inputMode="decimal"
-                value={latInput}
-                onChange={(e) => {
-                  onChangeLat(e.target.value);
-                  setErrorMsg(null);
-                  setSwappedSuggestion(null);
-                }}
-                placeholder="緯度 Lat（選填）"
-                aria-label="新站點緯度"
-                className="min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold tabular-nums text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
-              />
-              <input
-                type="text"
-                inputMode="decimal"
-                value={lngInput}
-                onChange={(e) => {
-                  onChangeLng(e.target.value);
-                  setErrorMsg(null);
-                  setSwappedSuggestion(null);
-                }}
-                placeholder="經度 Lng（選填）"
-                aria-label="新站點經度"
-                className="min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold tabular-nums text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
-              />
-            </div>
-          </div>
         </>
       )}
+
+      {/* Coordinates (optional — URL, manual, or pick on map; shared across all tabs) */}
+      <div className="pt-2 border-t border-dashed border-[#E4DCC8] space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[11px] font-black text-[#6A5648]">
+            站點座標（選填，設好可直接顯示於地圖）
+          </span>
+          <button
+            type="button"
+            onClick={onStartPickOnMap}
+            className={`min-h-[36px] px-3 py-1 rounded-xl border-2 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+              isPicking
+                ? 'bg-[#D97757] text-white border-[#D97757] shadow-xs'
+                : 'bg-[#E4EDE5] text-[#47634F] border-[#9DB8A3] hover:bg-[#D5E3D7]'
+            }`}
+          >
+            <Crosshair size={13} strokeWidth={2.5} />
+            <span>{isPicking ? '正在地圖選點中...' : '在地圖上點選位置'}</span>
+          </button>
+        </div>
+
+        <div className="flex items-stretch gap-1.5">
+          <input
+            type="text"
+            value={pasteInput}
+            onChange={(e) => {
+              setPasteInput(e.target.value);
+              setErrorMsg(null);
+              setSwappedSuggestion(null);
+            }}
+            placeholder="貼上 Google Maps 長網址或 35.658581, 139.745433"
+            className="flex-1 min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
+          />
+          <button
+            type="button"
+            disabled={!pasteInput.trim()}
+            onClick={handleApplyPaste}
+            className="min-h-[38px] px-3 rounded-xl bg-[#FAF5EA] border border-[#E0E5D5] hover:border-[#47634F] text-[#47634F] text-xs font-black disabled:opacity-45 cursor-pointer shrink-0"
+          >
+            填入
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <input
+            type="text"
+            inputMode="decimal"
+            value={latInput}
+            onChange={(e) => {
+              onChangeLat(e.target.value);
+              setErrorMsg(null);
+              setSwappedSuggestion(null);
+            }}
+            placeholder="緯度 Lat（選填）"
+            aria-label="新站點緯度"
+            className="min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold tabular-nums text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
+          />
+          <input
+            type="text"
+            inputMode="decimal"
+            value={lngInput}
+            onChange={(e) => {
+              onChangeLng(e.target.value);
+              setErrorMsg(null);
+              setSwappedSuggestion(null);
+            }}
+            placeholder="經度 Lng（選填）"
+            aria-label="新站點經度"
+            className="min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold tabular-nums text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
+          />
+        </div>
+      </div>
 
       {errorMsg && (
         <div
@@ -1184,6 +1245,25 @@ export const MapView: React.FC<MapViewProps> = ({
     () => allDaySorted.filter((item) => item.type === 'transport' || item.type === 'flight'),
     [allDaySorted]
   );
+  const locatedTransitItems = useMemo(
+    () =>
+      dayTransitItems
+        .map((item) => ({
+          item,
+          coords: getValidItemCoords(item),
+          transitInfo: resolveSegmentTransit([item]),
+        }))
+        .filter(
+          (
+            entry
+          ): entry is {
+            item: ScheduleItem;
+            coords: ValidCoords;
+            transitInfo: ReturnType<typeof resolveSegmentTransit>;
+          } => entry.coords !== null
+        ),
+    [dayTransitItems]
+  );
 
   const segments = useMemo<StationSegmentMeta[]>(() => {
     const list: StationSegmentMeta[] = [];
@@ -1281,10 +1361,8 @@ export const MapView: React.FC<MapViewProps> = ({
 
   const pickingItem = useMemo(() => {
     if (!pickingItemId || isReadOnly) return null;
-    return (
-      dayStations.find((s) => String(s.item.id) === String(pickingItemId))?.item || null
-    );
-  }, [pickingItemId, isReadOnly, dayStations]);
+    return allDaySorted.find((item) => String(item.id) === String(pickingItemId)) || null;
+  }, [pickingItemId, isReadOnly, allDaySorted]);
 
   const isPickModeActive = !isReadOnly && (Boolean(pickingItem) || isPickingForNewStation);
 
@@ -1343,7 +1421,12 @@ export const MapView: React.FC<MapViewProps> = ({
   const fitDailyBounds = useCallback(
     (map: L.Map) => {
       const animate = !getPrefersReducedMotion();
-      if (locatedStations.length === 0) {
+      const targetCoords: ValidCoords[] =
+        locatedStations.length > 0
+          ? locatedStations.map((s) => s.coords)
+          : locatedTransitItems.map((t) => t.coords);
+
+      if (targetCoords.length === 0) {
         map.setView(
           fallbackMapCenter,
           overviewStations.length > 0 ? 11 : 4,
@@ -1351,20 +1434,16 @@ export const MapView: React.FC<MapViewProps> = ({
         );
         return;
       }
-      if (locatedStations.length === 1) {
-        map.setView(
-          [locatedStations[0].coords.lat, locatedStations[0].coords.lng],
-          15,
-          { animate }
-        );
+      if (targetCoords.length === 1) {
+        map.setView([targetCoords[0].lat, targetCoords[0].lng], 15, { animate });
         return;
       }
       const bounds = L.latLngBounds(
-        locatedStations.map((s) => [s.coords.lat, s.coords.lng] as [number, number])
+        targetCoords.map((c) => [c.lat, c.lng] as [number, number])
       );
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 16, animate });
     },
-    [locatedStations, fallbackMapCenter, overviewStations.length]
+    [locatedStations, locatedTransitItems, fallbackMapCenter, overviewStations.length]
   );
 
   // Initialize Overview Leaflet map
@@ -1572,8 +1651,10 @@ export const MapView: React.FC<MapViewProps> = ({
     () =>
       `${activeDateStr}|${locatedStations
         .map((s) => `${s.item.id}:${s.coords.latStr},${s.coords.lngStr}`)
+        .join('|')}|${locatedTransitItems
+        .map((t) => `${t.item.id}:${t.coords.latStr},${t.coords.lngStr}`)
         .join('|')}`,
-    [activeDateStr, locatedStations]
+    [activeDateStr, locatedStations, locatedTransitItems]
   );
 
   useEffect(() => {
@@ -1675,7 +1756,40 @@ export const MapView: React.FC<MapViewProps> = ({
         zIndexOffset: isSelected ? 500 : 120,
       }).addTo(group);
     }
-  }, [segments, locatedStations, selectedStationId, activeDayColor, scrollToStationCard]);
+
+    // Optional located transit pins (non-numbered)
+    for (const tr of locatedTransitItems) {
+      const id = String(tr.item.id);
+      const pinEl = createTransitPinElement({
+        emoji: tr.item.type === 'flight' ? '✈️' : tr.transitInfo.emoji,
+        ariaLabel: `${tr.transitInfo.label}：${tr.item.title}`,
+        onSelect: () => {
+          const cardEl = document.getElementById(`map-transit-card-${id}`);
+          cardEl?.scrollIntoView({
+            behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
+            block: 'nearest',
+          });
+        },
+      });
+      const icon = L.divIcon({
+        html: pinEl,
+        className: 'bg-transparent border-0',
+        iconSize: [34, 34],
+        iconAnchor: [17, 17],
+      });
+      L.marker([tr.coords.lat, tr.coords.lng], {
+        icon,
+        zIndexOffset: 90,
+      }).addTo(group);
+    }
+  }, [
+    segments,
+    locatedStations,
+    locatedTransitItems,
+    selectedStationId,
+    activeDayColor,
+    scrollToStationCard,
+  ]);
 
   const handleSelectStationFromList = useCallback((entry: DayStationEntry) => {
     const id = String(entry.item.id);
@@ -1759,11 +1873,14 @@ export const MapView: React.FC<MapViewProps> = ({
     try {
       await onUpdateItemLocation(String(pickingItem.id), pickedCoords);
       const savedId = String(pickingItem.id);
+      const wasStation = isStationItem(pickingItem);
       setPickingItemId(null);
       setPickedCoords(null);
       setEditingCoordsItemId(null);
       setExpandedUnlocatedId(null);
-      setSelectedStationId(savedId);
+      if (wasStation) {
+        setSelectedStationId(savedId);
+      }
     } catch (err: any) {
       setPickSaveError(err?.message || '儲存座標失敗，請重試');
     } finally {
@@ -2167,7 +2284,7 @@ export const MapView: React.FC<MapViewProps> = ({
               )}
 
               {/* Daily Empty State Overlay (dismisses when pick-on-map is active!) */}
-              {locatedStations.length === 0 && !isPickModeActive && (
+              {locatedStations.length === 0 && locatedTransitItems.length === 0 && !isPickModeActive && (
                 <div className="absolute inset-0 z-[350] bg-[#FAF5EA]/88 backdrop-blur-[1px] flex flex-col items-center justify-center text-center px-6">
                   <MochiAvatar
                     variant="sleepy"
@@ -2226,10 +2343,6 @@ export const MapView: React.FC<MapViewProps> = ({
                 onChangeLng={setNewStationLng}
                 isPicking={isPickingForNewStation}
                 onStartPickOnMap={handleStartPickForNewStation}
-                onCancelPickOnMap={() => {
-                  setIsPickingForNewStation(false);
-                  setPickedCoords(null);
-                }}
                 onCreateStation={async (itemData) => {
                   if (itemData.type !== 'transport') {
                     pendingSelectCreatedRef.current = {
@@ -2600,7 +2713,10 @@ export const MapView: React.FC<MapViewProps> = ({
 
               <div className="space-y-2">
                 {dayTransitItems.map((item) => {
+                  const id = String(item.id);
                   const transitInfo = resolveSegmentTransit([item]);
+                  const coords = getValidItemCoords(item);
+                  const isEditingTransitCoords = editingCoordsItemId === id;
                   const firstLeg = item.transitDetails?.legs?.[0];
                   const routeLabel =
                     item.type === 'flight'
@@ -2617,8 +2733,9 @@ export const MapView: React.FC<MapViewProps> = ({
                           : '';
                   return (
                     <div
-                      key={String(item.id)}
-                      className="rounded-2xl border border-[#C6E0F4] bg-white px-3 py-2.5 space-y-1"
+                      key={id}
+                      id={`map-transit-card-${id}`}
+                      className="rounded-2xl border border-[#C6E0F4] bg-white px-3 py-2.5 space-y-1.5 scroll-mt-6"
                     >
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -2648,10 +2765,71 @@ export const MapView: React.FC<MapViewProps> = ({
                           {routeLabel}
                         </p>
                       )}
+                      {coords && (
+                        <p className="text-[11px] font-bold text-[#6A5648] tabular-nums">
+                          座標：{coords.latStr}, {coords.lngStr}
+                        </p>
+                      )}
                       {item.notes && item.notes.trim() && (
                         <p className="text-[11px] font-bold text-[#6A5648] break-words">
                           {item.notes}
                         </p>
+                      )}
+
+                      {(coords || !isReadOnly) && (
+                        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                          {coords && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const map = dailyMapRef.current;
+                                  if (!map) return;
+                                  map.setView(
+                                    [coords.lat, coords.lng],
+                                    Math.max(map.getZoom(), 15),
+                                    { animate: !getPrefersReducedMotion() }
+                                  );
+                                }}
+                                className="min-h-[32px] px-2.5 py-1 rounded-xl bg-[#EEF6FC] border border-[#A7D0EC] text-[11px] font-black text-[#1E5278] hover:bg-[#DFEFFB] inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <MapPin size={11} />
+                                <span>在地圖查看</span>
+                              </button>
+                              <a
+                                href={buildGoogleMapsPlaceUrl(coords.latStr, coords.lngStr)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[32px] px-2.5 py-1 rounded-xl bg-white border border-[#E0E5D5] hover:border-[#9DB8A3] text-[11px] font-black text-[#4A3024] inline-flex items-center gap-1"
+                              >
+                                <ExternalLink size={11} />
+                                <span>Google Maps</span>
+                              </a>
+                            </>
+                          )}
+                          {!isReadOnly && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingCoordsItemId((prev) => (prev === id ? null : id))
+                              }
+                              className="min-h-[32px] px-2.5 py-1 rounded-xl bg-[#FAF5EA] border border-[#E0E5D5] hover:border-[#9DB8A3] text-[11px] font-black text-[#6A5648] inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Edit3 size={11} />
+                              <span>{coords ? '調整座標' : '補上座標'}</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {!isReadOnly && isEditingTransitCoords && (
+                        <CoordinateEditorPanel
+                          item={item}
+                          isPicking={pickingItemId === id}
+                          onStartPickOnMap={() => handleStartPickOnMap(item)}
+                          onSaveCoords={(nextCoords) => onUpdateItemLocation(id, nextCoords)}
+                          onClose={() => setEditingCoordsItemId(null)}
+                        />
                       )}
                     </div>
                   );
