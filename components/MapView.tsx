@@ -1,4 +1,4 @@
-import React, { Component, ErrorInfo, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Component, ErrorInfo, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -1403,6 +1403,9 @@ export const MapView: React.FC<MapViewProps> = ({
   const midpointMarkersRef = useRef<L.Marker[]>([]);
   const isDraggingNodeRef = useRef(false);
   const rebuildDrawLayerRef = useRef<() => void>(() => {});
+  const lastStationTapRef = useRef<{ id: string; ts: number } | null>(null);
+  const lastStationJumpAtRef = useRef(0);
+  const listScrollAnchorRef = useRef<{ id: string; prevTop: number } | null>(null);
 
   // Build per-day station summaries strictly from already-loaded scheduleItems
   const perDaySummaries = useMemo(() => {
@@ -2411,16 +2414,80 @@ export const MapView: React.FC<MapViewProps> = ({
     scrollToStationCard,
   ]);
 
+  useLayoutEffect(() => {
+    const anchor = listScrollAnchorRef.current;
+    if (!anchor) return;
+    listScrollAnchorRef.current = null;
+    const el = document.getElementById(`map-station-card-${anchor.id}`);
+    if (!el) return;
+    const newTop = el.getBoundingClientRect().top;
+    const delta = newTop - anchor.prevTop;
+    if (Math.abs(delta) > 1) {
+      window.scrollBy(0, delta);
+    }
+  }, [selectedStationId]);
+
   const handleSelectStationFromList = useCallback((entry: DayStationEntry) => {
     const id = String(entry.item.id);
     setSelectedStationId(id);
     if (entry.coords && dailyMapRef.current) {
       const map = dailyMapRef.current;
       const animate = !getPrefersReducedMotion();
+      dailyUserMovedRef.current = true;
       const targetZoom = Math.max(map.getZoom(), 15);
       map.setView([entry.coords.lat, entry.coords.lng], targetZoom, { animate });
     }
   }, []);
+
+  const jumpToDailyMap = useCallback((coords: ValidCoords, stationId?: string) => {
+    if (stationId) {
+      setSelectedStationId(stationId);
+    }
+    const animate = !getPrefersReducedMotion();
+    const map = dailyMapRef.current;
+    if (map) {
+      dailyUserMovedRef.current = true;
+      map.setView([coords.lat, coords.lng], Math.max(map.getZoom(), 15), { animate });
+    }
+    dailyWorkspaceRef.current?.scrollIntoView({
+      behavior: animate ? 'smooth' : 'auto',
+      block: 'start',
+    });
+  }, []);
+
+  const handleStationCardClick = useCallback(
+    (entry: DayStationEntry & { coords: ValidCoords }, e: React.MouseEvent<HTMLButtonElement>) => {
+      const id = String(entry.item.id);
+      const now = Date.now();
+      const prevTap = lastStationTapRef.current;
+      if (prevTap && prevTap.id === id && now - prevTap.ts <= 420) {
+        lastStationTapRef.current = null;
+        listScrollAnchorRef.current = null;
+        lastStationJumpAtRef.current = now;
+        jumpToDailyMap(entry.coords, id);
+        return;
+      }
+      lastStationTapRef.current = { id, ts: now };
+      listScrollAnchorRef.current = {
+        id,
+        prevTop: e.currentTarget.getBoundingClientRect().top,
+      };
+      handleSelectStationFromList(entry);
+    },
+    [handleSelectStationFromList, jumpToDailyMap]
+  );
+
+  const handleStationCardDoubleClick = useCallback(
+    (entry: DayStationEntry & { coords: ValidCoords }) => {
+      const now = Date.now();
+      if (now - lastStationJumpAtRef.current < 500) return;
+      lastStationTapRef.current = null;
+      listScrollAnchorRef.current = null;
+      lastStationJumpAtRef.current = now;
+      jumpToDailyMap(entry.coords, String(entry.item.id));
+    },
+    [jumpToDailyMap]
+  );
 
   const handleStartPickOnMap = useCallback(
     (item: ScheduleItem) => {
@@ -3455,8 +3522,10 @@ export const MapView: React.FC<MapViewProps> = ({
                       <button
                         id={`map-station-card-${id}`}
                         type="button"
-                        onClick={() => handleSelectStationFromList(entry)}
-                        className={`w-full text-left rounded-2xl border-2 p-3 transition-all cursor-pointer scroll-mt-6 ${
+                        onClick={(e) => handleStationCardClick(entry, e)}
+                        onDoubleClick={() => handleStationCardDoubleClick(entry)}
+                        title="點選兩下可跳轉至地圖查看"
+                        className={`w-full text-left rounded-2xl border-2 p-3 transition-all cursor-pointer scroll-mt-6 touch-manipulation ${
                           isSelected
                             ? 'bg-[#FFFDF6] border-[#4A3024] shadow-hard-sm'
                             : 'bg-white border-[#E0E5D5] hover:border-[#9DB8A3]'
@@ -3665,16 +3734,8 @@ export const MapView: React.FC<MapViewProps> = ({
                             <>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const map = dailyMapRef.current;
-                                  if (!map) return;
-                                  map.setView(
-                                    [coords.lat, coords.lng],
-                                    Math.max(map.getZoom(), 15),
-                                    { animate: !getPrefersReducedMotion() }
-                                  );
-                                }}
-                                className="min-h-[32px] px-2.5 py-1 rounded-xl bg-[#EEF6FC] border border-[#A7D0EC] text-[11px] font-black text-[#1E5278] hover:bg-[#DFEFFB] inline-flex items-center gap-1 cursor-pointer"
+                                onClick={() => jumpToDailyMap(coords)}
+                                className="min-h-[32px] px-2.5 py-1 rounded-xl bg-[#EEF6FC] border border-[#A7D0EC] text-[11px] font-black text-[#1E5278] hover:bg-[#DFEFFB] inline-flex items-center gap-1 cursor-pointer touch-manipulation"
                               >
                                 <MapPin size={11} />
                                 <span>在地圖查看</span>
