@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { AuthProvider } from './src/contexts/AuthContext';
 import './src/styles/mochiBrand.css';
+import './src/styles/monkeyRun.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

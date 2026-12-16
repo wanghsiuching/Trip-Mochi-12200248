@@ -1,0 +1,117 @@
+【Trip Mochi｜小猴跑道：「來回跑，到邊會轉身」（單一功能）】
+
+這是一個很小的獨立任務。請只做本份範圍內的事，不要順手重構、改名或調整其他功能。
+
+========================================
+零、共同守則
+========================================
+1. 全程免費：不新增 npm 套件、不使用 API、不載入外部圖片或字體。動畫用純 CSS，圖形用 inline SVG。
+2. 不更動 Firestore、資料結構與既有功能；不修改 Mochi（components/MochiAvatar.tsx、src/avatar 一律不動）。
+3. 開始前先跑 npm test 與 npx tsc --noEmit 記下基準錯誤數，完成後不可增加。
+4. 附錄的 SVG 與 CSS 是設計好的成品，請原樣放入，不要重畫或簡化。
+
+========================================
+一、要做什麼
+========================================
+做一個可重複使用的元件 `MonkeyRunLane`：一隻 Q 版小猴（拉著橘色小猴玩偶）在一條跑道上從左跑到右，到右邊盡頭轉身，再跑回左邊，到左邊盡頭再轉身，無限循環。
+- 腳步交替、身體上下彈、玩偶在身後甩動、腳邊揚起小灰塵（這些都已經寫在附錄的 SVG 與 CSS 裡）。
+- 轉身要有「轉過去」的感覺：用 scaleX 從 1 變成 -1（動畫關鍵影格已寫好，不要改成瞬間翻轉）。
+- 跑道是一條淺綠色虛線的地面，小猴站在上面。
+
+========================================
+二、要新增的檔案
+========================================
+1. src/utils/monkeyRun.ts：附錄 A，原樣放入（export const MONKEY_RUN_SVG 與 MONKEY_VIEWBOX）。
+2. src/styles/monkeyRun.css：附錄 B，原樣放入，並在 index.tsx 緊接 mochiBrand.css 之後 import。
+3. components/MonkeyRunLane.tsx：元件，規格如下。
+4. src/utils/monkeyRun.test.ts：單元測試（見第五節）。
+
+========================================
+三、MonkeyRunLane 規格
+========================================
+```
+interface MonkeyRunLaneProps {
+  className?: string;
+  height?: number;      // 跑道高度，預設 112
+  ariaLabel?: string;   // 預設 '小猴在跑道上來回跑'
+}
+```
+- 結構：
+  ```
+  <div class="pk-lane" role="img" aria-label=... style={{height}}>
+    <div class="pk-road"></div>
+    <div class="pk-runner" style={{ ['--run' as any]: range + 'px', animationDuration: duration + 's' }}>
+      <svg class="pk" viewBox={MONKEY_VIEWBOX} aria-hidden="true" dangerouslySetInnerHTML={{__html: MONKEY_RUN_SVG}} />
+    </div>
+  </div>
+  ```
+  （SVG 內容是固定字串，不含使用者輸入，可用 dangerouslySetInnerHTML。）
+- 跑者寬度 110px。range = 容器寬度 − 110（最小 0）。容器寬度用 ref 加 ResizeObserver 量；沒有 ResizeObserver 時退回 window.innerWidth；視窗改變時要更新。
+- 速度要固定，不要因為螢幕寬就變快：duration（秒）= Math.max(5, Math.round(range / 55))。
+- 動畫名稱 pkRoam 已在 CSS 裡定義，會用 --run 當作單程距離；元件不要自己再寫 keyframes。
+- 容器 overflow:hidden，所以小猴不會超出跑道。
+- 減少動態（prefers-reduced-motion）時：CSS 會停止所有動畫，小猴停在左端靜止站著（這是預期行為，不用另外處理）。
+
+========================================
+四、放置位置（只放一處）
+========================================
+- App.tsx 全畫面載入畫面（約第 1382 行，「載入旅程中...」那個膠囊的下方）：加一條 `<MonkeyRunLane className="w-full max-w-sm mt-4" />`。Mochi 的 loading 與原本文字全部保留。
+- 不要放在其他地方；之後我再決定其他位置。請把元件寫成可以直接在別處使用就好。
+
+========================================
+五、測試與驗收
+========================================
+單元測試：
+1. MONKEY_RUN_SVG 開頭是 '<'，不含 `<script`、`onload`、`onclick`，不出現 class="mo（避免誤用 Mochi 前綴）。
+2. `<g` 與 `</g>` 數量相等，且不含 `<svg`（只放內容）。
+3. 若你把 duration 計算抽成純函式 getRunDuration(range)，測：0→5、275→5、550→10、1100→20。
+
+手動驗收（請逐項回報）：
+1. 載入畫面上，小猴從左跑到右，到邊轉身（轉身時有縮放過程），再跑回左邊，循環不停。
+2. 腳步交替、身體彈跳、玩偶甩動、腳邊有灰塵；小猴沒有超出跑道。
+3. 手機寬度（約 390px）和桌機寬度下都正常，速度看起來一致。
+4. 視窗縮放、手機轉向後，跑道距離會跟著更新。
+5. 系統開啟「減少動態」時小猴靜止站著，沒有動畫。
+6. 現有的 Mochi 載入動畫與文字完全沒變。
+7. npm test 與 npx tsc --noEmit 沒有新增錯誤；沒有新增 npm 套件。
+
+完成後請回報：新增與修改的檔案、任何偏離本提示詞之處與原因。
+
+========================================
+【附錄 A】src/utils/monkeyRun.ts（原樣放入）
+========================================
+export const MONKEY_VIEWBOX = '0 0 200 150';
+
+// 全部是固定靜態字串（跑步動作，含玩偶與灰塵）
+export const MONKEY_RUN_SVG = `<ellipse class="pk-sh" cx="112" cy="134" rx="52" ry="5" fill="#4A3024" opacity=".14"/><circle class="pk-dust" cx="70" cy="128" r="5" fill="#D9D2BF" style="animation-delay:0.0s"/><circle class="pk-dust" cx="78" cy="126" r="4" fill="#D9D2BF" style="animation-delay:0.18s"/><circle class="pk-dust" cx="86" cy="124" r="3" fill="#D9D2BF" style="animation-delay:0.36s"/><g transform="translate(106 112)"><g class="pk-legA"><rect x="-7.5" y="0" width="15" height="18" rx="7.5" fill="#A38B74" stroke="#4A3024" stroke-width="3.4"/><ellipse cx="3" cy="15" rx="8.5" ry="5" fill="#E7B9A4" stroke="#4A3024" stroke-width="3"/></g></g><g transform="translate(130 112)"><g class="pk-legB"><rect x="-7.5" y="0" width="15" height="18" rx="7.5" fill="#A38B74" stroke="#4A3024" stroke-width="3.4"/><ellipse cx="3" cy="15" rx="8.5" ry="5" fill="#E7B9A4" stroke="#4A3024" stroke-width="3"/></g></g><g class="pk-bob"><g transform="translate(80.57515295710361 100.32837438128959) scale(.82) rotate(-12)"><g class="pk-fly"><path d="M-30 -16 C-22 -36 4 -38 2 -22" fill="none" stroke="#4A3024" stroke-width="11" stroke-linecap="round"/><path d="M-30 -16 C-22 -36 4 -38 2 -22" fill="none" stroke="#E9873A" stroke-width="5" stroke-linecap="round"/><g stroke="#4A3024" stroke-width="3" stroke-linejoin="round"><rect x="-54" y="-26" width="13" height="26" rx="6.5" fill="#E9873A" transform="rotate(-20 -47 -14)"/><rect x="-52" y="2" width="13" height="26" rx="6.5" fill="#E9873A" transform="rotate(28 -45 14)"/><rect x="-30" y="-6" width="30" height="13" rx="6.5" fill="#E9873A"/><path d="M-17.0 0.0 Q-15.0 6.0 -20.3 10.0 Q-22.2 16.3 -29.5 17.3 Q-34.8 22.2 -42.0 20.0 Q-49.2 22.2 -54.5 17.3 Q-61.8 16.3 -63.7 10.0 Q-69.0 6.0 -67.0 0.0 Q-69.0 -6.0 -63.7 -10.0 Q-61.8 -16.3 -54.5 -17.3 Q-49.2 -22.2 -42.0 -20.0 Q-34.8 -22.2 -29.5 -17.3 Q-22.2 -16.3 -20.3 -10.0 Q-15.0 -6.0 -17.0 -0.0 Z" fill="#E9873A"/><ellipse cx="-39" cy="3" rx="13" ry="11" fill="#F6C48F" stroke="none"/><circle cx="-85" cy="-8" r="7.5" fill="#E9873A"/><circle cx="-85" cy="-8" r="3.6" fill="#F6C48F" stroke="none"/><circle cx="-55" cy="-8" r="7.5" fill="#E9873A"/><circle cx="-55" cy="-8" r="3.6" fill="#F6C48F" stroke="none"/><path d="M-54.0 -2.0 Q-52.5 3.4 -57.1 6.8 Q-59.2 12.1 -65.1 12.3 Q-70.0 15.4 -74.9 12.3 Q-80.8 12.1 -82.9 6.8 Q-87.5 3.4 -86.0 -2.0 Q-87.5 -7.4 -82.9 -10.8 Q-80.8 -16.1 -74.9 -16.3 Q-70.0 -19.4 -65.1 -16.3 Q-59.2 -16.1 -57.1 -10.8 Q-52.5 -7.4 -54.0 -2.0 Z" fill="#E9873A"/><path d="M-78 -2 C-78 -10 -71 -10 -70 -6 C-69 -10 -62 -10 -62 -2 C-62 6 -66 10 -70 10 C-74 10 -78 6 -78 -2 Z" fill="#F6C48F" stroke="none"/><ellipse cx="-70" cy="4" rx="1.6" ry="1.1" fill="#3A2A22" stroke="none"/><path d="M-73 7 Q-70 10 -67 7" fill="none" stroke="#3A2A22" stroke-width="1.6" stroke-linecap="round"/></g><circle cx="-75" cy="-3" r="2.3" fill="#3A2A22"/><circle cx="-65" cy="-3" r="2.3" fill="#3A2A22"/><rect x="-7" y="-4" width="9" height="8" rx="3" fill="#F6C48F" stroke="#4A3024" stroke-width="1.8"/></g></g><g transform="translate(118 98)"><g><ellipse cx="0" cy="0" rx="22" ry="20" fill="#A38B74" stroke="#4A3024" stroke-width="4"/><ellipse cx="3" cy="3" rx="13.2" ry="14.4" fill="#EADFCB"/></g></g><g transform="translate(100 90) rotate(62)"><g><rect x="-6.5" y="0" width="13" height="22" rx="6.5" fill="#A38B74" stroke="#4A3024" stroke-width="3.4"/><circle cx="0" cy="22" r="7.0" fill="#E7B9A4" stroke="#4A3024" stroke-width="3"/></g></g><g transform="translate(136 90) rotate(-60)"><g class="pk-armF"><rect x="-6.5" y="0" width="13" height="20" rx="6.5" fill="#A38B74" stroke="#4A3024" stroke-width="3.4"/><circle cx="0" cy="20" r="7.0" fill="#E7B9A4" stroke="#4A3024" stroke-width="3"/></g></g><g transform="translate(122 60) rotate(6)"><g class="pk-head"><g stroke-linejoin="round"><circle cx="-27" cy="3" r="8.5" fill="#A38B74" stroke="#4A3024" stroke-width="3.4"/><circle cx="-27" cy="3" r="4.4" fill="#E8A89A"/><circle cx="27" cy="3" r="8.5" fill="#A38B74" stroke="#4A3024" stroke-width="3.4"/><circle cx="27" cy="3" r="4.4" fill="#E8A89A"/><circle cx="0" cy="0" r="28" fill="#A38B74" stroke="#4A3024" stroke-width="4"/><path d="M-25 -9 C-24 -28 -8 -33 0 -27 C7 -35 23 -30 25 -9 C17 -19 9 -15 0 -20 C-9 -15 -17 -18 -25 -9 Z" fill="#7C6652" stroke="none"/><path d="M-18 -1 C-18 -14 -4 -14 0 -8 C4 -14 18 -14 18 -1 C18 12 9 21 0 21 C-9 21 -18 12 -18 -1 Z" fill="#F4CDB8"/><circle cx="-14" cy="9" r="4" fill="#F29D96" opacity=".7"/><circle cx="14" cy="9" r="4" fill="#F29D96" opacity=".7"/><ellipse class="pk-eye" cx="-8" cy="0" rx="3.4" ry="4" fill="#3A2A22"/><ellipse class="pk-eye" cx="8" cy="0" rx="3.4" ry="4" fill="#3A2A22"/><circle cx="-7" cy="-1.5" r="1.2" fill="#fff"/><circle cx="9" cy="-1.5" r="1.2" fill="#fff"/><circle cx="-1.6" cy="7" r="1" fill="#3A2A22"/><circle cx="1.6" cy="7" r="1" fill="#3A2A22"/><ellipse cx="0" cy="13" rx="5" ry="5.4" fill="#8A3F35" stroke="#3A2A22" stroke-width="2"/></g></g></g></g>`;
+
+========================================
+【附錄 B】src/styles/monkeyRun.css（原樣放入）
+========================================
+.pk{display:block;width:100%;height:auto;overflow:visible}
+.pk *{transform-box:fill-box}
+.pk [transform]{transform-box:view-box;transform-origin:0 0}
+.pk-sh{animation:pkSh 2.6s ease-in-out infinite;transform-origin:50% 50%}
+.pk-eye{animation:pkBlink 4.4s infinite;transform-origin:50% 50%}
+.pk-head{animation:pkNod 2.8s ease-in-out infinite;transform-origin:50% 80%}
+.pk-bob{animation:pkBob .46s ease-in-out infinite}
+.pk-legA{animation:pkLegA .46s ease-in-out infinite;transform-origin:50% 0%}
+.pk-legB{animation:pkLegB .46s ease-in-out infinite;transform-origin:50% 0%}
+.pk-armF{animation:pkArm .46s ease-in-out infinite;transform-origin:50% 0%}
+.pk-fly{animation:pkFly .46s ease-in-out infinite;transform-origin:100% 50%}
+.pk-dust{animation:pkDust .92s ease-out infinite;opacity:0;transform-origin:50% 50%}
+@keyframes pkSh{0%,100%{transform:scaleX(1)}50%{transform:scaleX(.94)}}
+@keyframes pkBlink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+@keyframes pkNod{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(1.5px) rotate(-2deg)}}
+@keyframes pkBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes pkLegA{0%,100%{transform:rotate(-38deg)}50%{transform:rotate(38deg)}}
+@keyframes pkLegB{0%,100%{transform:rotate(38deg)}50%{transform:rotate(-38deg)}}
+@keyframes pkArm{0%,100%{transform:rotate(22deg)}50%{transform:rotate(-22deg)}}
+@keyframes pkFly{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(10deg) translateY(-3px)}}
+@keyframes pkDust{0%{opacity:0;transform:translateX(0) scale(.5)}25%{opacity:.8}100%{opacity:0;transform:translateX(-22px) scale(1.5)}}
+@keyframes pkRoam{0%{transform:translateX(0) scaleX(1)}46%{transform:translateX(var(--run,820px)) scaleX(1)}50%{transform:translateX(var(--run,820px)) scaleX(-1)}96%{transform:translateX(0) scaleX(-1)}100%{transform:translateX(0) scaleX(1)}}
+/* 跑道容器與跑者 */
+.pk-lane{position:relative;width:100%;height:112px;overflow:hidden}
+.pk-lane .pk-road{position:absolute;left:0;right:0;bottom:10px;border-top:3px dashed #9DB8A3;opacity:.8}
+.pk-lane .pk-runner{position:absolute;left:0;bottom:6px;width:110px;animation-name:pkRoam;animation-timing-function:linear;animation-iteration-count:infinite;will-change:transform}
+@media (prefers-reduced-motion:reduce){.pk *,.pk-lane .pk-runner{animation:none!important}.pk .pk-dust{display:none}}

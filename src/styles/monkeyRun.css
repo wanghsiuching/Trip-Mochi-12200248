@@ -1,0 +1,27 @@
+.pk{display:block;width:100%;height:auto;overflow:visible}
+.pk *{transform-box:fill-box}
+.pk [transform]{transform-box:view-box;transform-origin:0 0}
+.pk-sh{animation:pkSh 2.6s ease-in-out infinite;transform-origin:50% 50%}
+.pk-eye{animation:pkBlink 4.4s infinite;transform-origin:50% 50%}
+.pk-head{animation:pkNod 2.8s ease-in-out infinite;transform-origin:50% 80%}
+.pk-bob{animation:pkBob .46s ease-in-out infinite}
+.pk-legA{animation:pkLegA .46s ease-in-out infinite;transform-origin:50% 0%}
+.pk-legB{animation:pkLegB .46s ease-in-out infinite;transform-origin:50% 0%}
+.pk-armF{animation:pkArm .46s ease-in-out infinite;transform-origin:50% 0%}
+.pk-fly{animation:pkFly .46s ease-in-out infinite;transform-origin:100% 50%}
+.pk-dust{animation:pkDust .92s ease-out infinite;opacity:0;transform-origin:50% 50%}
+@keyframes pkSh{0%,100%{transform:scaleX(1)}50%{transform:scaleX(.94)}}
+@keyframes pkBlink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+@keyframes pkNod{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(1.5px) rotate(-2deg)}}
+@keyframes pkBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes pkLegA{0%,100%{transform:rotate(-38deg)}50%{transform:rotate(38deg)}}
+@keyframes pkLegB{0%,100%{transform:rotate(38deg)}50%{transform:rotate(-38deg)}}
+@keyframes pkArm{0%,100%{transform:rotate(22deg)}50%{transform:rotate(-22deg)}}
+@keyframes pkFly{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(10deg) translateY(-3px)}}
+@keyframes pkDust{0%{opacity:0;transform:translateX(0) scale(.5)}25%{opacity:.8}100%{opacity:0;transform:translateX(-22px) scale(1.5)}}
+@keyframes pkRoam{0%{transform:translateX(0) scaleX(1)}46%{transform:translateX(var(--run,820px)) scaleX(1)}50%{transform:translateX(var(--run,820px)) scaleX(-1)}96%{transform:translateX(0) scaleX(-1)}100%{transform:translateX(0) scaleX(1)}}
+/* 跑道容器與跑者 */
+.pk-lane{position:relative;width:100%;height:112px;overflow:hidden}
+.pk-lane .pk-road{position:absolute;left:0;right:0;bottom:10px;border-top:3px dashed #9DB8A3;opacity:.8}
+.pk-lane .pk-runner{position:absolute;left:0;bottom:6px;width:110px;animation-name:pkRoam;animation-timing-function:linear;animation-iteration-count:infinite;will-change:transform}
+@media (prefers-reduced-motion:reduce){.pk *,.pk-lane .pk-runner{animation:none!important}.pk .pk-dust{display:none}}

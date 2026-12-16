@@ -92,6 +92,8 @@ import { MochiAvatar } from './components/MochiAvatar';
 import { DayIconDisplay } from './components/DayIconDisplay';
 import { getPlainTextDayIcon } from './src/utils/dayIcon';
 import { JournalSticker, TornPaperEdge, TripMochiWordmark, WashiTape } from './components/JournalDecorations';
+import { MonkeyRunLane } from './components/MonkeyRunLane';
+import { getInitialShowPunchPreference, saveShowPunchPreference } from './src/utils/monkeyRun';
 
 const LazyAdminConsoleModal = React.lazy(() => import('./src/components/admin/AdminConsoleModal'));
 const LazyMapView = React.lazy(() => import('./components/MapView'));
@@ -107,6 +109,11 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
   const [isRefreshingLanding, setIsRefreshingLanding] = useState(false);
   const currentUserUid = userProfile?.uid || firebaseUser?.uid || '';
   const isSuperAdmin = isSuperAdminUid(currentUserUid);
+  const [showPunch, setShowPunch] = useState<boolean>(() => getInitialShowPunchPreference());
+  const handleToggleShowPunch = useCallback((enabled: boolean) => {
+    setShowPunch(enabled);
+    saveShowPunchPreference(enabled);
+  }, []);
   const [limitNotice, setLimitNotice] = useState<{ message: string; tone: 'error' | 'success' } | null>(null);
   const [currentTripMeta, setCurrentTripMeta] = useState<TripMeta | null>(null);
   const [view, setView] = useState<ViewState>('landing');
@@ -1384,6 +1391,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
             </div>
             <TripMochiWordmark as="h1" size="xl" className="mb-3" />
             <div className="bg-[color:var(--mochi-sage,#88C9A1)] text-white px-6 py-2 rounded-full text-lg font-bold tracking-wider shadow-hard-sm">載入旅程中...</div>
+            {showPunch && <MonkeyRunLane className="w-full max-w-sm mt-4" />}
         </div>
       </div>
     );
@@ -1731,7 +1739,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                 className="sticky z-30 bg-beige/90 backdrop-blur-md border-b border-[#E0E5D5]/70 px-4 pb-2 pt-2 mb-4"
                 style={{ top: 'env(safe-area-inset-top, 0px)' }}
               >
-                 <div className="flex items-center justify-between gap-2 mb-2 px-1 py-1 flex-nowrap overflow-x-auto no-scrollbar">
+                 <div className="flex items-center justify-between gap-2 mb-0.5 px-1 py-1 flex-nowrap overflow-x-auto no-scrollbar">
                     {/* Left: 行程日期標題與今日 TIP 按鈕 */}
                     <div className="flex items-center gap-2 flex-shrink-0">
                       <button 
@@ -1797,7 +1805,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                  </div>
                  
                  {isTripLoading && dates.length === 0 ? (
-                   <div className="flex space-x-2 overflow-x-auto no-scrollbar pb-1">
+                   <div className="flex space-x-2 overflow-x-auto overflow-y-hidden no-scrollbar py-2">
                      {[1, 2, 3, 4].map(d => (
                        <div key={d} className="flex-shrink-0 flex flex-col items-center justify-center w-[3.75rem] min-w-[3.75rem] h-16 rounded-2xl bg-white/70 border-2 border-[#E0E5D5] animate-pulse">
                          <div className="w-8 h-2 bg-gray-200 rounded mb-1.5" />
@@ -1806,7 +1814,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                      ))}
                    </div>
                  ) : (
-                   <div ref={scrollRef} className="flex space-x-2 overflow-x-auto no-scrollbar pb-1 snap-x touch-pan-x">
+                   <div ref={scrollRef} className="flex space-x-2 overflow-x-auto overflow-y-hidden no-scrollbar py-2 snap-x touch-pan-x">
                      {dates.map((date, idx) => {
                        const isSelected = selectedDate === date.date;
                        const isSwapping = swappingFromIndex === idx;
@@ -1932,6 +1940,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                </div>
 
                <div className="px-2.5 sm:px-4 pt-2">
+                  {showPunch && <MonkeyRunLane className="-mt-4 mb-1" />}
                   {/* 今日旅遊 TIP 摘要卡片 (Daily TIP Summary Card) */}
                   {hasCurrentDayTip && currentDayObj && (
                     <div className="mb-4 relative bg-[color:var(--mochi-sky-soft,#EEF6FC)] mochi-dot-grid rounded-2xl border-2 border-dashed border-[color:var(--mochi-sky-border,#A7D0EC)] p-3.5 pt-4 shadow-hard-sm transition-all hover:border-[color:var(--mochi-sky,#7DB9E8)]">
@@ -2954,6 +2963,8 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
             setIsAccessModalOpen(true);
           }}
           canManageAccess={canManageTripAccess}
+          showPunch={showPunch}
+          onToggleShowPunch={handleToggleShowPunch}
         />
         <ShareTripModal
           isOpen={isShareTripModalOpen}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Settings, X, Coins, Plus, Save, Copy, Check, Hash, FileText, Eye, Download, Loader2, RefreshCw, Edit3 } from 'lucide-react';
+import { Settings, X, Coins, Plus, Save, Copy, Check, Hash, FileText, Eye, Download, Loader2, RefreshCw, Edit3, ChevronDown } from 'lucide-react';
 import { 
   Currency, 
   TripDay, 
@@ -42,6 +42,8 @@ export const TripSettingsModal = ({
     readOnlyReasonTitle,
     onOpenAccessModal,
     canManageAccess = false,
+    showPunch = false,
+    onToggleShowPunch,
 }: { 
     isOpen: boolean;
     onClose: () => void;
@@ -78,6 +80,8 @@ export const TripSettingsModal = ({
     readOnlyReasonTitle?: string;
     onOpenAccessModal?: () => void;
     canManageAccess?: boolean;
+    showPunch?: boolean;
+    onToggleShowPunch?: (enabled: boolean) => void;
 }) => {
     const [newCurrencyCode, setNewCurrencyCode] = useState('');
     const [newCurrencyRate, setNewCurrencyRate] = useState('');
@@ -89,11 +93,13 @@ export const TripSettingsModal = ({
     const [editedTripName, setEditedTripName] = useState(tripName || '');
     const [isSavingName, setIsSavingName] = useState(false);
     const [savedNameSuccess, setSavedNameSuccess] = useState(false);
+    const [isPunchStoryOpen, setIsPunchStoryOpen] = useState(false);
 
     useEffect(() => {
         if (isOpen) {
             setEditedTripName(tripName || '');
             setSavedNameSuccess(false);
+            setIsPunchStoryOpen(false);
         }
     }, [isOpen, tripName]);
 
@@ -366,6 +372,68 @@ export const TripSettingsModal = ({
                             </>
                         )}
                     </div>
+
+                    {/* Punch Toggle Section */}
+                    {onToggleShowPunch && (
+                      <div className="border-t border-dashed border-gray-200 pt-6">
+                        <div className="bg-white border-2 border-beige-dark p-4 rounded-2xl shadow-sm space-y-3">
+                          <div className="flex items-center justify-between gap-3">
+                            <p className="text-sm font-black text-cocoa">Punch</p>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={showPunch}
+                              aria-label="顯示 Punch 小猴"
+                              onClick={() => onToggleShowPunch(!showPunch)}
+                              className={`relative inline-flex h-7 w-12 flex-shrink-0 items-center rounded-full p-1 transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#2D4A3A] focus-visible:outline-offset-2 ${
+                                showPunch ? 'bg-sage' : 'bg-[#D9D4C7]'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                                  showPunch ? 'translate-x-5' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          <div className="bg-[#FAF8F2] border border-[#E6DFCF] rounded-xl overflow-hidden">
+                            <button
+                              type="button"
+                              onClick={() => setIsPunchStoryOpen((prev) => !prev)}
+                              aria-expanded={isPunchStoryOpen}
+                              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[#F3EFE2] transition-colors"
+                            >
+                              <span className="font-black text-cocoa text-[13px]">Punch 的故事</span>
+                              <ChevronDown
+                                size={15}
+                                className={`text-gray-400 transition-transform duration-200 flex-shrink-0 ${
+                                  isPunchStoryOpen ? 'rotate-180' : ''
+                                }`}
+                              />
+                            </button>
+                            {isPunchStoryOpen && (
+                              <div className="px-3.5 pb-3.5 pt-2.5 border-t border-dashed border-[#E6DFCF] space-y-2.5 text-xs leading-relaxed text-[#5A4D41] font-medium">
+                                <p>
+                                  Punch 是一隻在破碎世界裡長大的小猴子。從很小的時候開始，他就常常被其他猴子欺負——搶食物、推倒他、嘲笑他。Punch 不懂為什麼別人要這樣對他，他只知道每一天都很難，但他還是努力著活著。
+                                </p>
+                                <p>
+                                  世界對 Punch 很不友善，可是 Punch 卻一直保留著一點溫柔。他從來沒有把自己受過的傷害丟給更小的猴子。那些剛出生、還不懂事的小猴子靠近他時，他會把自己僅有的一點水果分給他們；他會用尾巴輕輕把他們拉到安全的地方；他會在夜裡陪著那些害怕的小猴子睡覺。
+                                </p>
+                                <p>Punch 很孤單，但他從來不讓別人孤單。</p>
+                                <p>
+                                  有一天，Punch 的身體累到撐不住了。他閉上眼睛時，沒有害怕，也沒有痛苦，只是像終於放下了一個背了很久的重擔。Punch 去當天使了——不是因為他離開了，而是因為他一直都是。
+                                </p>
+                                <p>
+                                  Punch 的溫柔沒有消失，它變成風、變成光、變成那些被他照顧過的小猴子心裡的一種力量。世界雖然破破爛爛，但因為 Punch 曾經努力著活著，它變得沒有那麼冷。
+                                </p>
+                                <p>Punch 是一隻被傷害過的小猴子，但他選擇成為別人的溫柔。</p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {/* App Version & Update Check Section */}
                     {onCheckAppUpdate && (
