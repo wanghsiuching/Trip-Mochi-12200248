@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   evaluateServerVersion,
+  resolveUpdateApplyStrategy,
   shouldAutoCheckOnUserActivity,
   shouldThrottleUpdateCheck,
 } from './pwaUpdateHelpers';
@@ -158,5 +159,37 @@ describe('shouldAutoCheckOnUserActivity', () => {
         isOnline: false,
       })
     ).toBe(false);
+  });
+});
+
+describe('resolveUpdateApplyStrategy', () => {
+  it('forces unregister and cache-busted reload whenever server version.json differs even if a waiting SW exists', () => {
+    expect(
+      resolveUpdateApplyStrategy({
+        hasVersionMismatch: true,
+        hasWaitingWorker: true,
+        needRefresh: true,
+      })
+    ).toBe('force-unregister-reload');
+  });
+
+  it('activates waiting SW cleanly without wiping its precache when no newer server version mismatch exists', () => {
+    expect(
+      resolveUpdateApplyStrategy({
+        hasVersionMismatch: false,
+        hasWaitingWorker: true,
+        needRefresh: true,
+      })
+    ).toBe('activate-waiting-sw');
+  });
+
+  it('falls back to force reload when neither waiting SW nor needRefresh is available', () => {
+    expect(
+      resolveUpdateApplyStrategy({
+        hasVersionMismatch: false,
+        hasWaitingWorker: false,
+        needRefresh: false,
+      })
+    ).toBe('force-unregister-reload');
   });
 });

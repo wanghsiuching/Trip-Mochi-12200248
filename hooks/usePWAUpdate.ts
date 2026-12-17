@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import {
   evaluateServerVersion,
+  resolveUpdateApplyStrategy,
   shouldAutoCheckOnUserActivity,
   shouldThrottleUpdateCheck,
 } from '../src/utils/pwaUpdateHelpers';
@@ -268,6 +269,16 @@ export function usePWAUpdate() {
 
   checkForUpdatesRef.current = checkForUpdates;
 
+  // Clean up one-shot cache-busting query param after hard update reload
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('_pwa_r')) {
+      url.searchParams.delete('_pwa_r');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+  }, []);
+
   // Check on mount, foreground return, BFCache pageshow, network reconnect, user activity, and 30s polling
   useEffect(() => {
     void checkForUpdates(true, { retryOnFail: true });
@@ -353,67 +364,70 @@ export function usePWAUpdate() {
     setIsUpdating(true);
     userTriggeredReloadRef.current = true;
 
+    const performHardCacheBustReload = async () => {
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations().catch(() => []);
+        await Promise.all(registrations.map((reg) => reg.unregister().catch(() => false)));
+      }
+
+      if (typeof window !== 'undefined' && 'caches' in window) {
+        const cacheNames = await caches.keys().catch(() => [] as string[]);
+        await Promise.all(cacheNames.map((name) => caches.delete(name).catch(() => false)));
+      }
+
+      if (typeof window !== 'undefined') {
+        reloadingRef.current = true;
+        const url = new URL(window.location.href);
+        url.searchParams.set('_pwa_r', latestServerVersionRef.current || Date.now().toString());
+        window.location.replace(url.toString());
+      }
+    };
+
     try {
+      // Re-check server version.json first so we never activate an outdated waiting SW
+      await checkServerVersion(true).catch(() => 'error');
+
       if (!registrationRef.current && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
         registrationRef.current = (await navigator.serviceWorker.getRegistration().catch(() => undefined)) || null;
       }
 
       const registration = registrationRef.current;
-      if (registration) {
-        await registration.update().catch(() => undefined);
+      const strategy = resolveUpdateApplyStrategy({
+        hasVersionMismatch: hasVersionMismatchRef.current,
+        hasWaitingWorker: Boolean(registration?.waiting),
+        needRefresh: needRefreshRef.current,
+      });
 
-        // If a new SW just started installing after version.json detection, wait briefly for install
-        const installingWorker = registration.installing;
-        if (installingWorker && installingWorker.state !== 'installed') {
-          await new Promise<void>((resolve) => {
-            const timeoutId = window.setTimeout(resolve, 1500);
-            const handleState = () => {
-              if (installingWorker.state === 'installed' || installingWorker.state === 'redundant') {
-                window.clearTimeout(timeoutId);
-                installingWorker.removeEventListener('statechange', handleState);
-                resolve();
-              }
-            };
-            installingWorker.addEventListener('statechange', handleState);
-          });
-        }
-      }
-
-      if (needRefreshRef.current || registration?.waiting) {
-        if ('caches' in window) {
-          const cacheNames = await caches.keys().catch(() => [] as string[]);
-          await Promise.all(cacheNames.map((name) => caches.delete(name)));
-        }
-
-        if (needRefreshRef.current) {
-          await updateServiceWorker(true);
-        } else if (registration?.waiting) {
-          registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-        }
-
-        // Fallback reload in case iOS standalone WebKit doesn't fire controllerchange quickly
-        window.setTimeout(() => {
-          if (!reloadingRef.current) {
-            reloadingRef.current = true;
-            window.location.reload();
-          }
-        }, 1200);
+      if (strategy === 'force-unregister-reload') {
+        await performHardCacheBustReload();
         return;
       }
 
-      // If version.json mismatch occurred before SW swapped, purge stale CacheStorage and reload
-      if ('caches' in window) {
-        const cacheNames = await caches.keys().catch(() => [] as string[]);
-        await Promise.all(cacheNames.map((name) => caches.delete(name)));
+      if (registration) {
+        await registration.update().catch(() => undefined);
       }
 
-      reloadingRef.current = true;
-      window.location.reload();
+      // Activate the confirmed latest waiting SW without deleting its precache beforehand
+      if (needRefreshRef.current) {
+        await updateServiceWorker(true);
+      } else if (registration?.waiting) {
+        registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+
+      // Fallback reload in case iOS standalone WebKit doesn't fire controllerchange quickly
+      window.setTimeout(() => {
+        if (!reloadingRef.current) {
+          reloadingRef.current = true;
+          window.location.reload();
+        }
+      }, 1200);
     } catch {
-      reloadingRef.current = true;
-      window.location.reload();
+      await performHardCacheBustReload().catch(() => {
+        reloadingRef.current = true;
+        window.location.reload();
+      });
     }
-  }, [isUpdating, updateServiceWorker]);
+  }, [checkServerVersion, isUpdating, updateServiceWorker]);
 
   const dismissUpdate = useCallback(() => {
     dismissedVersionRef.current = latestServerVersionRef.current || '__sw_waiting__';

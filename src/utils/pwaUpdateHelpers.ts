@@ -83,3 +83,31 @@ export function shouldAutoCheckOnUserActivity({
   if (lastAttemptAt <= 0) return true;
   return now - lastAttemptAt >= activityIntervalMs;
 }
+
+export type UpdateApplyStrategy = 'force-unregister-reload' | 'activate-waiting-sw';
+
+export interface ResolveUpdateApplyStrategyParams {
+  hasVersionMismatch: boolean;
+  hasWaitingWorker: boolean;
+  needRefresh: boolean;
+}
+
+/**
+ * 決定「立即更新」的執行策略：
+ * - 若偵測到伺服器 version.json 已更新（hasVersionMismatch），舊的 waiting SW 可能仍是更早一版，
+ *   或新版 SW 尚未安裝完成；此時應完整清除舊 SW 與快取並帶時間戳重新載入，確保載入最新內容。
+ * - 若僅為當前 SW 更新且沒有較新的伺服器版本差異，保留新 SW 的 precache 並直接啟用切換。
+ */
+export function resolveUpdateApplyStrategy({
+  hasVersionMismatch,
+  hasWaitingWorker,
+  needRefresh,
+}: ResolveUpdateApplyStrategyParams): UpdateApplyStrategy {
+  if (hasVersionMismatch) {
+    return 'force-unregister-reload';
+  }
+  if (needRefresh || hasWaitingWorker) {
+    return 'activate-waiting-sw';
+  }
+  return 'force-unregister-reload';
+}
