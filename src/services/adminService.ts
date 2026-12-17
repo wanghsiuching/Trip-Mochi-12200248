@@ -45,8 +45,35 @@ export const ADMIN_PAGE_SIZE = 25;
 export const ADMIN_USERS_PAGE_SIZE = 50;
 export const BATCH_WRITE_CHUNK_SIZE = 400;
 
+export interface MissingFirestoreIndex {
+  label: string;
+  url: string | null;
+}
+
+export class FirestoreIndexRequiredError extends Error {
+  readonly indexUrl: string | null;
+  constructor(indexUrl: string | null = null) {
+    super('需要建立索引，請查看主控台');
+    this.name = 'FirestoreIndexRequiredError';
+    this.indexUrl = indexUrl;
+  }
+}
+
+export function extractFirestoreIndexUrl(err: unknown): string | null {
+  if (!err || typeof err !== 'object') return null;
+  const msg =
+    err instanceof Error
+      ? err.message
+      : 'message' in err
+      ? String((err as { message?: unknown }).message || '')
+      : '';
+  const match = msg.match(/https:\/\/console\.firebase\.google\.com\/[^\s"'<>]+/);
+  return match ? match[0] : null;
+}
+
 export function isFirestoreIndexError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
+  if (err instanceof FirestoreIndexRequiredError) return true;
   const rawCode =
     'code' in err ? String((err as { code?: unknown }).code || '') : '';
   const code = rawCode.replace(/^firestore\//, '');
@@ -76,7 +103,7 @@ function formatAdminError(err: unknown, fallback: string): string {
       : '';
   const lower = msg.toLowerCase();
   if (isFirestoreIndexError(err)) {
-    console.error('[TripMochi Admin] Firestore 查詢需要建立複合索引：', err);
+    console.warn('[TripMochi Admin] Firestore 查詢需要建立複合索引：', err);
     return '需要建立索引，請查看主控台';
   }
   if (
@@ -87,6 +114,14 @@ function formatAdminError(err: unknown, fallback: string): string {
     return `管理員權限驗證失敗（permission-denied）：請確認 Firebase Console 的 Firestore Rules 已將 ADMIN_UID_HERE 替換為「${ADMIN_UID}」並按下「發佈（Publish）」。`;
   }
   return formatTripErrorMessage(err, fallback);
+}
+
+function toAdminError(err: unknown, fallback: string): Error {
+  if (isFirestoreIndexError(err)) {
+    console.warn('[TripMochi Admin] Firestore 查詢需要建立複合索引：', err);
+    return new FirestoreIndexRequiredError(extractFirestoreIndexUrl(err));
+  }
+  return new Error(formatAdminError(err, fallback));
 }
 
 export type AdminUserFilter = 'all' | 'pending' | 'active' | 'disabled';
@@ -475,6 +510,7 @@ export interface AdminUserDaySummary {
 export interface FetchDaySummariesResult {
   summaries: AdminUserDaySummary[];
   indexWarning: string | null;
+  missingIndexes?: MissingFirestoreIndex[];
 }
 
 export async function fetchAdminUserDaySummaries(
@@ -483,11 +519,22 @@ export async function fetchAdminUserDaySummaries(
   options?: { knownTodayKey?: string; knownTodayAllCount?: number }
 ): Promise<FetchDaySummariesResult> {
   if (dateKeys.length === 0) {
-    return { summaries: [], indexWarning: null };
+    return { summaries: [], indexWarning: null, missingIndexes: [] };
   }
 
   const usersCol = collection(db, 'users');
   let indexWarning: string | null = null;
+  const seenMissing = new Map<string, MissingFirestoreIndex>();
+
+  const recordMissingIndex = (label: string, err: unknown) => {
+    indexWarning = '需要建立索引，請查看主控台';
+    const url = extractFirestoreIndexUrl(err);
+    const key = url || label;
+    if (!seenMissing.has(key)) {
+      seenMissing.set(key, { label, url });
+      console.warn(`[TripMochi Admin] ${label}需要建立索引：`, err);
+    }
+  };
 
   try {
     const baseCounts = await Promise.all(
@@ -543,8 +590,7 @@ export async function fetchAdminUserDaySummaries(
             pendingCount = pSnap.data().count;
           } catch (err) {
             if (isFirestoreIndexError(err)) {
-              console.error('[TripMochi Admin] 待審核每日計數需要建立索引：', err);
-              indexWarning = '需要建立索引，請查看主控台';
+              recordMissingIndex('待審核每日計數（status + createdAt）', err);
               pendingCount = null;
             } else {
               throw err;
@@ -567,8 +613,7 @@ export async function fetchAdminUserDaySummaries(
             autoApprovedCount = aSnap.data().count;
           } catch (err) {
             if (isFirestoreIndexError(err)) {
-              console.error('[TripMochi Admin] 自動核准每日計數需要建立索引：', err);
-              indexWarning = '需要建立索引，請查看主控台';
+              recordMissingIndex('自動核准每日計數（approvedBy + createdAt）', err);
               autoApprovedCount = null;
             } else {
               throw err;
@@ -585,9 +630,13 @@ export async function fetchAdminUserDaySummaries(
       })
     );
 
-    return { summaries, indexWarning };
+    return {
+      summaries,
+      indexWarning,
+      missingIndexes: Array.from(seenMissing.values()),
+    };
   } catch (err) {
-    throw new Error(formatAdminError(err, '讀取每日帳號統計失敗'));
+    throw toAdminError(err, '讀取每日帳號統計失敗');
   }
 }
 
@@ -623,7 +672,7 @@ export async function fetchAdminUsersByTimeRangePage(params: {
       hasMore: snap.docs.length === pageSize,
     };
   } catch (err) {
-    throw new Error(formatAdminError(err, '讀取該時段帳號清單失敗'));
+    throw toAdminError(err, '讀取該時段帳號清單失敗');
   }
 }
 
@@ -799,6 +848,7 @@ export interface AdminUserActivitySummary {
   neverCreatedTripCount: number | null;
   noRecordCount: number | null;
   indexWarning: string | null;
+  missingIndexes?: MissingFirestoreIndex[];
 }
 
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -812,6 +862,7 @@ export async function fetchAdminUserActivitySummary(
   const activeTs = Timestamp.fromDate(new Date(now.getTime() - activeDays * DAY_IN_MS));
   const idleTs = Timestamp.fromDate(new Date(now.getTime() - idleDays * DAY_IN_MS));
   let indexWarning: string | null = null;
+  const seenMissing = new Map<string, MissingFirestoreIndex>();
 
   try {
     const activeTotalSnap = await getCountFromServer(
@@ -828,8 +879,13 @@ export async function fetchAdminUserActivitySummary(
         return snap.data().count;
       } catch (err) {
         if (isFirestoreIndexError(err)) {
-          console.error(`[TripMochi Admin] ${label} 需要建立複合索引：`, err);
           indexWarning = '需要建立索引，請查看主控台';
+          const url = extractFirestoreIndexUrl(err);
+          const key = url || label;
+          if (!seenMissing.has(key)) {
+            seenMissing.set(key, { label, url });
+            console.warn(`[TripMochi Admin] ${label} 需要建立複合索引：`, err);
+          }
           return null;
         }
         throw err;
@@ -838,20 +894,20 @@ export async function fetchAdminUserActivitySummary(
 
     const [recentActiveCount, midIdleCount, deepIdleCount, neverCreatedTripCount] =
       await Promise.all([
-        runOptionalCount('近 7 天有使用統計', [
+        runOptionalCount('活躍與閒置統計（status + lastActiveAt）', [
           where('status', '==', 'active'),
           where('lastActiveAt', '>=', activeTs),
         ]),
-        runOptionalCount('8–30 天未使用統計', [
+        runOptionalCount('活躍與閒置統計（status + lastActiveAt）', [
           where('status', '==', 'active'),
           where('lastActiveAt', '>=', idleTs),
           where('lastActiveAt', '<', activeTs),
         ]),
-        runOptionalCount('30 天以上未使用統計', [
+        runOptionalCount('活躍與閒置統計（status + lastActiveAt）', [
           where('status', '==', 'active'),
           where('lastActiveAt', '<', idleTs),
         ]),
-        runOptionalCount('從未建立行程統計', [
+        runOptionalCount('從未建立行程統計（status + tripsCreated）', [
           where('status', '==', 'active'),
           where('tripsCreated', '==', 0),
         ]),
@@ -870,9 +926,10 @@ export async function fetchAdminUserActivitySummary(
       neverCreatedTripCount,
       noRecordCount,
       indexWarning,
+      missingIndexes: Array.from(seenMissing.values()),
     };
   } catch (err) {
-    throw new Error(formatAdminError(err, '讀取活躍與閒置統計失敗'));
+    throw toAdminError(err, '讀取活躍與閒置統計失敗');
   }
 }
 
@@ -928,7 +985,7 @@ export async function fetchAdminUsersByLastActivePage(params: {
       hasMore: snap.docs.length === pageSize,
     };
   } catch (err) {
-    throw new Error(formatAdminError(err, '讀取最後使用清單失敗'));
+    throw toAdminError(err, '讀取最後使用清單失敗');
   }
 }
 

@@ -214,7 +214,7 @@ describe('adminService summary & day aggregation read efficiency', () => {
   });
 
   it('degrades gracefully with friendly indexWarning when autoApprovedCount hits missing index', async () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mocks.setCountResolver((constraints) => {
       const hasApprovedBy = constraints.some(
         (c) => (c as { field?: string }).field === 'approvedBy'
@@ -229,6 +229,12 @@ describe('adminService summary & day aggregation read efficiency', () => {
 
     const result = await fetchAdminUserDaySummaries(['2026-12-17'], 'all');
     expect(result.indexWarning).toBe('需要建立索引，請查看主控台');
+    expect(result.missingIndexes).toEqual([
+      {
+        label: '自動核准每日計數（approvedBy + createdAt）',
+        url: 'https://console.firebase.google.com/v1/r/project/x/indexes',
+      },
+    ]);
     expect(result.summaries).toEqual([
       { dateKey: '2026-12-17', totalCount: 3, pendingCount: 3, autoApprovedCount: null },
     ]);
@@ -256,6 +262,7 @@ describe('adminService activity summary, last-active filters & usage stats', () 
       neverCreatedTripCount: 12,
       noRecordCount: 20,
       indexWarning: null,
+      missingIndexes: [],
     });
     expect(mocks.getCountFromServer).toHaveBeenCalledTimes(5);
   });
@@ -307,7 +314,7 @@ describe('adminService activity summary, last-active filters & usage stats', () 
     expect(mocks.orderBy).toHaveBeenCalledWith('lastActiveAt', 'desc');
     expect(mocks.limit).toHaveBeenCalledWith(50);
 
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const idxErr = new Error('The query requires an index');
     (idxErr as Error & { code?: string }).code = 'failed-precondition';
     mocks.getDocs.mockRejectedValueOnce(idxErr);

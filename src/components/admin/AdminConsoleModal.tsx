@@ -45,6 +45,8 @@ import {
   fetchAdminUsersByTimeRangePage,
   fetchAdminUsersPage,
   fetchAdminUsersSummary,
+  FirestoreIndexRequiredError,
+  isFirestoreIndexError,
   saveAdminAppConfig,
   toggleAdminInviteActive,
   updateAdminTripLimits,
@@ -57,6 +59,7 @@ import {
   type AdminUserHourSummary,
   type AdminUsersSummary,
   type LastActiveFilter,
+  type MissingFirestoreIndex,
 } from '../../services/adminService';
 import { ADMIN_UID } from '../../constants/admin';
 import {
@@ -165,6 +168,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('users');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [missingIndexes, setMissingIndexes] = useState<MissingFirestoreIndex[]>([]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -512,24 +516,48 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     [registerLoadedUsers]
   );
 
+  const mergeMissingIndexes = useCallback((incoming: MissingFirestoreIndex[] | undefined) => {
+    if (!incoming || incoming.length === 0) return;
+    setMissingIndexes((prev) => {
+      const map = new Map<string, MissingFirestoreIndex>();
+      for (const item of prev) map.set(item.url || item.label, item);
+      for (const item of incoming) map.set(item.url || item.label, item);
+      return Array.from(map.values());
+    });
+  }, []);
+
+  const handleAdminQueryError = useCallback(
+    (err: unknown, fallbackLabel: string, fallbackMessage: string) => {
+      if (isFirestoreIndexError(err)) {
+        const url = err instanceof FirestoreIndexRequiredError ? err.indexUrl : null;
+        mergeMissingIndexes([{ label: fallbackLabel, url }]);
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : fallbackMessage);
+    },
+    [mergeMissingIndexes]
+  );
+
   const loadActivitySummary = useCallback(async () => {
     setActivitySummaryLoading(true);
     try {
       const res = await fetchAdminUserActivitySummary(ACTIVE_DAYS, IDLE_DAYS, new Date());
       if (!isMountedRef.current) return;
       setActivitySummary(res);
-      if (res.indexWarning) {
-        setErrorMsg((prev) => prev || res.indexWarning);
+      if (res.missingIndexes && res.missingIndexes.length > 0) {
+        mergeMissingIndexes(res.missingIndexes);
+      } else if (res.indexWarning) {
+        mergeMissingIndexes([{ label: '活躍與閒置統計索引', url: null }]);
       }
     } catch (err) {
       if (!isMountedRef.current) return;
-      setErrorMsg((prev) => prev || (err instanceof Error ? err.message : '讀取活躍與閒置統計失敗'));
+      handleAdminQueryError(err, '活躍與閒置統計索引', '讀取活躍與閒置統計失敗');
     } finally {
       if (isMountedRef.current) {
         setActivitySummaryLoading(false);
       }
     }
-  }, []);
+  }, [handleAdminQueryError, mergeMissingIndexes]);
 
   const loadLastActiveUsersPage = useCallback(
     async (
@@ -566,11 +594,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         });
       } catch (err) {
         if (!isMountedRef.current || reqId !== lastActiveReqIdRef.current) return;
-        setErrorMsg(err instanceof Error ? err.message : '讀取最後使用清單失敗');
+        handleAdminQueryError(
+          err,
+          filter === 'never_created'
+            ? '從未建立行程清單（status + tripsCreated + createdAt）'
+            : '最後使用清單（status + lastActiveAt）',
+          '讀取最後使用清單失敗'
+        );
         setLastActiveBucket((prev) => ({ ...prev, loading: false, loaded: true }));
       }
     },
-    [registerLoadedUsers]
+    [handleAdminQueryError, registerLoadedUsers]
   );
 
   const handleFetchUsageStats = useCallback(async (uid: string, forceRefresh = false) => {
@@ -616,6 +650,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       setSummaryLoading(true);
       setDaySummariesLoading(true);
       setErrorMsg(null);
+      setMissingIndexes([]);
       void loadActivitySummary();
       try {
         const now = new Date();
@@ -633,8 +668,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         });
         if (!isMountedRef.current || reqId !== usersReqIdRef.current) return;
         setDaySummaries(dayRes.summaries);
-        if (dayRes.indexWarning) {
-          setErrorMsg(dayRes.indexWarning);
+        if (dayRes.missingIndexes && dayRes.missingIndexes.length > 0) {
+          mergeMissingIndexes(dayRes.missingIndexes);
+        } else if (dayRes.indexWarning) {
+          mergeMissingIndexes([{ label: '每日帳號統計索引', url: null }]);
         }
 
         const nonZeroSet = new Set(
@@ -666,7 +703,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         }
       } catch (err) {
         if (!isMountedRef.current || reqId !== usersReqIdRef.current) return;
-        setErrorMsg(err instanceof Error ? err.message : '讀取帳號統計失敗');
+        handleAdminQueryError(err, '每日帳號統計索引（status + createdAt）', '讀取帳號統計失敗');
       } finally {
         if (isMountedRef.current && reqId === usersReqIdRef.current) {
           setSummaryLoading(false);
@@ -675,7 +712,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
         }
       }
     },
-    [loadActivitySummary, loadDayUsersPage]
+    [handleAdminQueryError, loadActivitySummary, loadDayUsersPage, mergeMissingIndexes]
   );
 
   const loadMorePreviousDays = useCallback(async () => {
@@ -690,18 +727,20 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       if (!isMountedRef.current || reqId !== usersReqIdRef.current) return;
       setDaysLookback((prev) => prev + INITIAL_DAYS_LOOKBACK);
       setDaySummaries((prev) => [...prev, ...res.summaries]);
-      if (res.indexWarning) {
-        setErrorMsg(res.indexWarning);
+      if (res.missingIndexes && res.missingIndexes.length > 0) {
+        mergeMissingIndexes(res.missingIndexes);
+      } else if (res.indexWarning) {
+        mergeMissingIndexes([{ label: '每日帳號統計索引', url: null }]);
       }
     } catch (err) {
       if (!isMountedRef.current || reqId !== usersReqIdRef.current) return;
-      setErrorMsg(err instanceof Error ? err.message : '讀取更早日期統計失敗');
+      handleAdminQueryError(err, '每日帳號統計索引（status + createdAt）', '讀取更早日期統計失敗');
     } finally {
       if (isMountedRef.current && reqId === usersReqIdRef.current) {
         setDaySummariesLoading(false);
       }
     }
-  }, [daySummariesLoading, daysLookback, userFilter]);
+  }, [daySummariesLoading, daysLookback, handleAdminQueryError, mergeMissingIndexes, userFilter]);
 
   const loadLegacyStatusUsers = useCallback(
     async (filter: AdminUserFilter, append = false, cursor: QueryDocumentSnapshot<DocumentData> | null = null) => {
@@ -950,8 +989,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           setDaySummaries((prev) =>
             prev.map((s) => updatedMap.get(s.dateKey) ?? s)
           );
-          if (dayRes.indexWarning) {
-            setErrorMsg(dayRes.indexWarning);
+          if (dayRes.missingIndexes && dayRes.missingIndexes.length > 0) {
+            mergeMissingIndexes(dayRes.missingIndexes);
+          } else if (dayRes.indexWarning) {
+            mergeMissingIndexes([{ label: '每日帳號統計索引', url: null }]);
           }
 
           for (const dateKey of uniqueKeys) {
@@ -1878,6 +1919,52 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Firestore Composite Index Setup Helper */}
+              {missingIndexes.length > 0 && (
+                <div className="bg-[#FFF8EA] border border-[#E7D4AF] text-[#6E5322] rounded-2xl p-3.5 space-y-2 shadow-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2 text-xs font-bold leading-relaxed">
+                      <AlertTriangle size={15} className="flex-shrink-0 mt-0.5 text-[#D99B00]" />
+                      <div>
+                        <div className="font-black text-[#7A4E00]">需要建立索引，請查看主控台</div>
+                        <p className="text-[11px] font-medium text-[#7A6B60] mt-0.5">
+                          部分統計與篩選需要 Firestore 複合索引；點擊下方連結並在 Firebase Console 按下「建立（Create Index）」，約 1–2 分鐘生效後按「重新整理」即可。
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMissingIndexes([])}
+                      className="text-[11px] font-bold text-[#7A6B60] underline flex-shrink-0 cursor-pointer"
+                    >
+                      先隱藏
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pl-6">
+                    {missingIndexes.map((idxItem) =>
+                      idxItem.url ? (
+                        <a
+                          key={idxItem.url}
+                          href={idxItem.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-[#E0B75E] text-[11px] font-black text-[#7A4E00] hover:bg-[#FFF0C7] transition-colors"
+                        >
+                          <span>建立「{idxItem.label}」索引 ↗</span>
+                        </a>
+                      ) : (
+                        <span
+                          key={idxItem.label}
+                          className="inline-flex items-center px-2.5 py-1 rounded-xl bg-white border border-[#E2D8C4] text-[11px] font-bold text-[#5E554C]"
+                        >
+                          {idxItem.label}
+                        </span>
+                      )
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Batch Operation Result Banner */}
               {batchResultBanner && (
