@@ -20,6 +20,8 @@ import {
   getCachedUserProfile,
   mapFirebaseAuthError,
   setCachedUserProfile,
+  touchLastActive,
+  tryAutoApprovePendingUser,
 } from '../services/userService';
 import { clearAllTripCaches, purgeLegacyTripCaches } from '../../utils/tripCache';
 
@@ -65,6 +67,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isRechecking, setIsRechecking] = useState(false);
   const [recheckNotice, setRecheckNotice] = useState<string | null>(null);
   const previousUidRef = useRef<string | null>(null);
+  const latestProfileRef = useRef<UserProfile | null>(null);
+  const lastTouchAttemptAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    latestProfileRef.current = userProfile;
+  }, [userProfile]);
 
   const syncSignedInUser = useCallback(async (user: User) => {
     const cached = getCachedUserProfile(user.uid);
@@ -85,6 +93,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUserProfile(result.profile);
       setAuthGateState(resolveGateFromProfile(result.profile));
       setAuthError(null);
+
+      lastTouchAttemptAtRef.current = Date.now();
+      void touchLastActive(result.profile).then((updated) => {
+        if (updated) {
+          setUserProfile((prev) => (prev && prev.uid === updated.uid ? updated : prev));
+        }
+      });
     } catch (err) {
       console.error('Failed to sync user profile:', err);
       if (!cached) {
@@ -123,6 +138,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setRecheckNotice(null);
 
       if (!user) {
+        lastTouchAttemptAtRef.current = 0;
         setUserProfile(null);
         setAuthGateState('unauthenticated');
         return;
@@ -136,6 +152,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubscribe();
     };
   }, [syncSignedInUser]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const VISIBILITY_COOLDOWN_MS = 30 * 60 * 1000;
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      const profile = latestProfileRef.current;
+      if (!profile || (profile.status !== 'active' && profile.status !== 'pending')) return;
+      const now = Date.now();
+      if (now - lastTouchAttemptAtRef.current < VISIBILITY_COOLDOWN_MS) return;
+      lastTouchAttemptAtRef.current = now;
+      void touchLastActive(profile, now).then((updated) => {
+        if (updated) {
+          setUserProfile((prev) => (prev && prev.uid === updated.uid ? updated : prev));
+        }
+      });
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
@@ -220,8 +258,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      setUserProfile(freshProfile);
-      const nextGate = resolveGateFromProfile(freshProfile);
+      const resolvedProfile =
+        freshProfile.status === 'pending'
+          ? await tryAutoApprovePendingUser(firebaseUser, freshProfile)
+          : freshProfile;
+
+      setUserProfile(resolvedProfile);
+      const nextGate = resolveGateFromProfile(resolvedProfile);
       setAuthGateState(nextGate);
       if (nextGate === 'pending') {
         setRecheckNotice('目前仍為待審核狀態，請稍後再按一次檢查。');

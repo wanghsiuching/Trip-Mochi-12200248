@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   documentId,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -16,6 +17,7 @@ import {
   where,
   writeBatch,
   type DocumentData,
+  type QueryConstraint,
   type QueryDocumentSnapshot,
   type UpdateData,
 } from 'firebase/firestore';
@@ -28,10 +30,39 @@ import {
   mapRawTripToAdminSummary,
   type AdminTripSummary,
 } from '../utils/adminHelpers';
-
 import { ADMIN_UID } from '../constants/admin';
+import {
+  chunkArray,
+  formatHourRangeLabel,
+  formatLocalDateKey,
+  getLocalDayRange,
+  getLocalHourRange,
+  MAX_ADMIN_GROUP_LOAD_ALL,
+  sanitizeBatchTargetUids,
+} from '../utils/adminUserGroups';
 
 export const ADMIN_PAGE_SIZE = 25;
+export const ADMIN_USERS_PAGE_SIZE = 50;
+export const BATCH_WRITE_CHUNK_SIZE = 400;
+
+export function isFirestoreIndexError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const rawCode =
+    'code' in err ? String((err as { code?: unknown }).code || '') : '';
+  const code = rawCode.replace(/^firestore\//, '');
+  const msg =
+    err instanceof Error
+      ? err.message
+      : 'message' in err
+      ? String((err as { message?: unknown }).message || '')
+      : '';
+  const lower = msg.toLowerCase();
+  return (
+    code === 'failed-precondition' ||
+    lower.includes('requires an index') ||
+    lower.includes('create_composite')
+  );
+}
 
 function formatAdminError(err: unknown, fallback: string): string {
   const rawCode =
@@ -44,6 +75,10 @@ function formatAdminError(err: unknown, fallback: string): string {
       ? String((err as { message?: unknown }).message || '')
       : '';
   const lower = msg.toLowerCase();
+  if (isFirestoreIndexError(err)) {
+    console.error('[TripMochi Admin] Firestore 查詢需要建立複合索引：', err);
+    return '需要建立索引，請查看主控台';
+  }
   if (
     code === 'permission-denied' ||
     lower.includes('missing or insufficient permissions') ||
@@ -79,8 +114,12 @@ function mapUserDoc(uid: string, data: Record<string, unknown>): UserProfile {
     tripQuota: typeof data.tripQuota === 'number' && data.tripQuota >= 0 ? data.tripQuota : 0,
     tripsCreated: typeof data.tripsCreated === 'number' && data.tripsCreated >= 0 ? data.tripsCreated : 0,
     provider: data.provider === 'google' ? 'google' : 'password',
+    ...(typeof data.approvedBy === 'string' && data.approvedBy.trim()
+      ? { approvedBy: data.approvedBy.trim() }
+      : {}),
     ...(typeof data.note === 'string' ? { note: data.note } : {}),
     createdAt: data.createdAt,
+    ...(data.lastActiveAt !== undefined ? { lastActiveAt: data.lastActiveAt } : {}),
   };
 }
 
@@ -389,3 +428,533 @@ export async function saveAdminAppConfig(input: AppConfig): Promise<AppConfig> {
     throw new Error(formatAdminError(err, '儲存全站設定失敗'));
   }
 }
+
+export interface AdminUsersSummary {
+  last24hCount: number;
+  todayCount: number;
+  pendingTotalCount: number;
+}
+
+export async function fetchAdminUsersSummary(now: Date = new Date()): Promise<AdminUsersSummary> {
+  try {
+    const usersCol = collection(db, 'users');
+    const last24hStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const { start: todayStart, end: todayEnd } = getLocalDayRange(formatLocalDateKey(now));
+
+    const q24h = query(usersCol, where('createdAt', '>=', Timestamp.fromDate(last24hStart)));
+    const qToday = query(
+      usersCol,
+      where('createdAt', '>=', Timestamp.fromDate(todayStart)),
+      where('createdAt', '<', Timestamp.fromDate(todayEnd))
+    );
+    const qPending = query(usersCol, where('status', '==', 'pending'));
+
+    const [snap24h, snapToday, snapPending] = await Promise.all([
+      getCountFromServer(q24h),
+      getCountFromServer(qToday),
+      getCountFromServer(qPending),
+    ]);
+
+    return {
+      last24hCount: snap24h.data().count,
+      todayCount: snapToday.data().count,
+      pendingTotalCount: snapPending.data().count,
+    };
+  } catch (err) {
+    throw new Error(formatAdminError(err, '讀取註冊摘要失敗'));
+  }
+}
+
+export interface AdminUserDaySummary {
+  dateKey: string;
+  totalCount: number;
+  pendingCount: number | null;
+  autoApprovedCount: number | null;
+}
+
+export interface FetchDaySummariesResult {
+  summaries: AdminUserDaySummary[];
+  indexWarning: string | null;
+}
+
+export async function fetchAdminUserDaySummaries(
+  dateKeys: string[],
+  filter: AdminUserFilter,
+  options?: { knownTodayKey?: string; knownTodayAllCount?: number }
+): Promise<FetchDaySummariesResult> {
+  if (dateKeys.length === 0) {
+    return { summaries: [], indexWarning: null };
+  }
+
+  const usersCol = collection(db, 'users');
+  let indexWarning: string | null = null;
+
+  try {
+    const baseCounts = await Promise.all(
+      dateKeys.map(async (dateKey) => {
+        if (
+          filter === 'all' &&
+          options?.knownTodayKey === dateKey &&
+          typeof options.knownTodayAllCount === 'number'
+        ) {
+          return { dateKey, totalCount: options.knownTodayAllCount };
+        }
+        const { start, end } = getLocalDayRange(dateKey);
+        const constraints: QueryConstraint[] = [
+          where('createdAt', '>=', Timestamp.fromDate(start)),
+          where('createdAt', '<', Timestamp.fromDate(end)),
+        ];
+        if (filter !== 'all') {
+          constraints.unshift(where('status', '==', filter));
+        }
+        const snap = await getCountFromServer(query(usersCol, ...constraints));
+        return { dateKey, totalCount: snap.data().count };
+      })
+    );
+
+    const summaries = await Promise.all(
+      baseCounts.map(async ({ dateKey, totalCount }): Promise<AdminUserDaySummary> => {
+        if (totalCount === 0) {
+          return {
+            dateKey,
+            totalCount: 0,
+            pendingCount: 0,
+            autoApprovedCount: 0,
+          };
+        }
+
+        const { start, end } = getLocalDayRange(dateKey);
+        const startTs = Timestamp.fromDate(start);
+        const endTs = Timestamp.fromDate(end);
+
+        let pendingCount: number | null = 0;
+        if (filter === 'pending') {
+          pendingCount = totalCount;
+        } else if (filter === 'all') {
+          try {
+            const pSnap = await getCountFromServer(
+              query(
+                usersCol,
+                where('status', '==', 'pending'),
+                where('createdAt', '>=', startTs),
+                where('createdAt', '<', endTs)
+              )
+            );
+            pendingCount = pSnap.data().count;
+          } catch (err) {
+            if (isFirestoreIndexError(err)) {
+              console.error('[TripMochi Admin] 待審核每日計數需要建立索引：', err);
+              indexWarning = '需要建立索引，請查看主控台';
+              pendingCount = null;
+            } else {
+              throw err;
+            }
+          }
+        }
+
+        let autoApprovedCount: number | null = 0;
+        if (filter === 'all' || filter === 'active' || filter === 'disabled') {
+          try {
+            const autoConstraints: QueryConstraint[] = [
+              where('approvedBy', '==', 'auto'),
+              where('createdAt', '>=', startTs),
+              where('createdAt', '<', endTs),
+            ];
+            if (filter !== 'all') {
+              autoConstraints.unshift(where('status', '==', filter));
+            }
+            const aSnap = await getCountFromServer(query(usersCol, ...autoConstraints));
+            autoApprovedCount = aSnap.data().count;
+          } catch (err) {
+            if (isFirestoreIndexError(err)) {
+              console.error('[TripMochi Admin] 自動核准每日計數需要建立索引：', err);
+              indexWarning = '需要建立索引，請查看主控台';
+              autoApprovedCount = null;
+            } else {
+              throw err;
+            }
+          }
+        }
+
+        return {
+          dateKey,
+          totalCount,
+          pendingCount,
+          autoApprovedCount,
+        };
+      })
+    );
+
+    return { summaries, indexWarning };
+  } catch (err) {
+    throw new Error(formatAdminError(err, '讀取每日帳號統計失敗'));
+  }
+}
+
+export async function fetchAdminUsersByTimeRangePage(params: {
+  start: Date;
+  end: Date;
+  filter: AdminUserFilter;
+  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+  pageSize?: number;
+}): Promise<PaginatedResult<UserProfile>> {
+  const { start, end, filter, cursor = null, pageSize = ADMIN_USERS_PAGE_SIZE } = params;
+  try {
+    const usersCol = collection(db, 'users');
+    const constraints: QueryConstraint[] = [];
+    if (filter !== 'all') {
+      constraints.push(where('status', '==', filter));
+    }
+    constraints.push(
+      where('createdAt', '>=', Timestamp.fromDate(start)),
+      where('createdAt', '<', Timestamp.fromDate(end)),
+      orderBy('createdAt', 'desc')
+    );
+    if (cursor) {
+      constraints.push(startAfter(cursor));
+    }
+    constraints.push(limit(pageSize));
+
+    const snap = await getDocs(query(usersCol, ...constraints));
+    const items = snap.docs.map((d) => mapUserDoc(d.id, d.data() as Record<string, unknown>));
+    return {
+      items,
+      lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length === pageSize,
+    };
+  } catch (err) {
+    throw new Error(formatAdminError(err, '讀取該時段帳號清單失敗'));
+  }
+}
+
+export async function fetchAdminAllUsersInTimeRange(params: {
+  start: Date;
+  end: Date;
+  filter: AdminUserFilter;
+  maxLimit?: number;
+}): Promise<{ items: UserProfile[]; lastDoc: QueryDocumentSnapshot<DocumentData> | null; truncated: boolean }> {
+  const { start, end, filter, maxLimit = MAX_ADMIN_GROUP_LOAD_ALL } = params;
+  const collected: UserProfile[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  let hasMore = true;
+
+  while (hasMore && collected.length < maxLimit) {
+    const remaining = maxLimit - collected.length;
+    const pageLimit = Math.min(100, remaining);
+    const page = await fetchAdminUsersByTimeRangePage({
+      start,
+      end,
+      filter,
+      cursor,
+      pageSize: pageLimit,
+    });
+    collected.push(...page.items);
+    cursor = page.lastDoc;
+    hasMore = page.hasMore;
+  }
+
+  return {
+    items: collected,
+    lastDoc: cursor,
+    truncated: hasMore && collected.length >= maxLimit,
+  };
+}
+
+export interface AdminUserHourSummary {
+  hour: number;
+  label: string;
+  totalCount: number;
+}
+
+export async function fetchAdminUserHourSummaries(
+  dateKey: string,
+  filter: AdminUserFilter
+): Promise<AdminUserHourSummary[]> {
+  try {
+    const usersCol = collection(db, 'users');
+    const hours = Array.from({ length: 24 }, (_, idx) => 23 - idx);
+    const results = await Promise.all(
+      hours.map(async (hour): Promise<AdminUserHourSummary> => {
+        const { start, end } = getLocalHourRange(dateKey, hour);
+        const constraints: QueryConstraint[] = [
+          where('createdAt', '>=', Timestamp.fromDate(start)),
+          where('createdAt', '<', Timestamp.fromDate(end)),
+        ];
+        if (filter !== 'all') {
+          constraints.unshift(where('status', '==', filter));
+        }
+        const snap = await getCountFromServer(query(usersCol, ...constraints));
+        return {
+          hour,
+          label: formatHourRangeLabel(hour),
+          totalCount: snap.data().count,
+        };
+      })
+    );
+    return results.filter((h) => h.totalCount > 0);
+  } catch (err) {
+    throw new Error(formatAdminError(err, '讀取依小時統計失敗'));
+  }
+}
+
+export async function fetchAdminUserByUid(uid: string): Promise<UserProfile | null> {
+  const cleanUid = uid.trim();
+  if (!cleanUid) return null;
+  try {
+    const snap = await getDoc(doc(db, 'users', cleanUid));
+    if (!snap.exists()) return null;
+    return mapUserDoc(snap.id, snap.data() as Record<string, unknown>);
+  } catch (err) {
+    throw new Error(formatAdminError(err, '依 UID 查詢帳號失敗'));
+  }
+}
+
+export interface BatchActionResult {
+  succeeded: number;
+  failed: string[];
+}
+
+export interface BatchActionOptions {
+  chunkSize?: number;
+  excludeUid?: string | null;
+  onProgress?: (completed: number, total: number) => void;
+}
+
+export async function batchUpdateAdminUserStatus(
+  uids: string[],
+  status: 'active' | 'disabled',
+  options?: BatchActionOptions
+): Promise<BatchActionResult> {
+  const targets = sanitizeBatchTargetUids(uids, options?.excludeUid);
+  if (targets.length === 0) {
+    return { succeeded: 0, failed: [] };
+  }
+
+  const chunkSize = options?.chunkSize ?? BATCH_WRITE_CHUNK_SIZE;
+  const chunks = chunkArray(targets, chunkSize);
+  let succeeded = 0;
+  const failed: string[] = [];
+  let processed = 0;
+
+  options?.onProgress?.(0, targets.length);
+
+  for (const chunk of chunks) {
+    const batch = writeBatch(db);
+    for (const uid of chunk) {
+      batch.update(doc(db, 'users', uid), { status });
+    }
+    try {
+      await batch.commit();
+      succeeded += chunk.length;
+    } catch {
+      failed.push(...chunk);
+    }
+    processed += chunk.length;
+    options?.onProgress?.(processed, targets.length);
+  }
+
+  return { succeeded, failed };
+}
+
+export async function batchDeleteAdminUsers(
+  uids: string[],
+  options?: BatchActionOptions
+): Promise<BatchActionResult> {
+  const targets = sanitizeBatchTargetUids(uids, options?.excludeUid);
+  if (targets.length === 0) {
+    return { succeeded: 0, failed: [] };
+  }
+
+  const chunkSize = options?.chunkSize ?? BATCH_WRITE_CHUNK_SIZE;
+  const chunks = chunkArray(targets, chunkSize);
+  let succeeded = 0;
+  const failed: string[] = [];
+  let processed = 0;
+
+  options?.onProgress?.(0, targets.length);
+
+  for (const chunk of chunks) {
+    const batch = writeBatch(db);
+    for (const uid of chunk) {
+      batch.delete(doc(db, 'users', uid));
+    }
+    try {
+      await batch.commit();
+      succeeded += chunk.length;
+    } catch {
+      failed.push(...chunk);
+    }
+    processed += chunk.length;
+    options?.onProgress?.(processed, targets.length);
+  }
+
+  return { succeeded, failed };
+}
+
+export interface AdminUserActivitySummary {
+  activeTotalCount: number;
+  recentActiveCount: number | null;
+  midIdleCount: number | null;
+  deepIdleCount: number | null;
+  neverCreatedTripCount: number | null;
+  noRecordCount: number | null;
+  indexWarning: string | null;
+}
+
+const DAY_IN_MS = 24 * 60 * 60 * 1000;
+
+export async function fetchAdminUserActivitySummary(
+  activeDays = 7,
+  idleDays = 30,
+  now: Date = new Date()
+): Promise<AdminUserActivitySummary> {
+  const usersCol = collection(db, 'users');
+  const activeTs = Timestamp.fromDate(new Date(now.getTime() - activeDays * DAY_IN_MS));
+  const idleTs = Timestamp.fromDate(new Date(now.getTime() - idleDays * DAY_IN_MS));
+  let indexWarning: string | null = null;
+
+  try {
+    const activeTotalSnap = await getCountFromServer(
+      query(usersCol, where('status', '==', 'active'))
+    );
+    const activeTotalCount = activeTotalSnap.data().count;
+
+    const runOptionalCount = async (
+      label: string,
+      constraints: QueryConstraint[]
+    ): Promise<number | null> => {
+      try {
+        const snap = await getCountFromServer(query(usersCol, ...constraints));
+        return snap.data().count;
+      } catch (err) {
+        if (isFirestoreIndexError(err)) {
+          console.error(`[TripMochi Admin] ${label} 需要建立複合索引：`, err);
+          indexWarning = '需要建立索引，請查看主控台';
+          return null;
+        }
+        throw err;
+      }
+    };
+
+    const [recentActiveCount, midIdleCount, deepIdleCount, neverCreatedTripCount] =
+      await Promise.all([
+        runOptionalCount('近 7 天有使用統計', [
+          where('status', '==', 'active'),
+          where('lastActiveAt', '>=', activeTs),
+        ]),
+        runOptionalCount('8–30 天未使用統計', [
+          where('status', '==', 'active'),
+          where('lastActiveAt', '>=', idleTs),
+          where('lastActiveAt', '<', activeTs),
+        ]),
+        runOptionalCount('30 天以上未使用統計', [
+          where('status', '==', 'active'),
+          where('lastActiveAt', '<', idleTs),
+        ]),
+        runOptionalCount('從未建立行程統計', [
+          where('status', '==', 'active'),
+          where('tripsCreated', '==', 0),
+        ]),
+      ]);
+
+    const noRecordCount =
+      recentActiveCount !== null && midIdleCount !== null && deepIdleCount !== null
+        ? Math.max(0, activeTotalCount - (recentActiveCount + midIdleCount + deepIdleCount))
+        : null;
+
+    return {
+      activeTotalCount,
+      recentActiveCount,
+      midIdleCount,
+      deepIdleCount,
+      neverCreatedTripCount,
+      noRecordCount,
+      indexWarning,
+    };
+  } catch (err) {
+    throw new Error(formatAdminError(err, '讀取活躍與閒置統計失敗'));
+  }
+}
+
+export type LastActiveFilter = 'recent' | 'mid_idle' | 'deep_idle' | 'never_created';
+
+export async function fetchAdminUsersByLastActivePage(params: {
+  filter: LastActiveFilter;
+  activeDays?: number;
+  idleDays?: number;
+  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+  pageSize?: number;
+  now?: Date;
+}): Promise<PaginatedResult<UserProfile>> {
+  const {
+    filter,
+    activeDays = 7,
+    idleDays = 30,
+    cursor = null,
+    pageSize = ADMIN_USERS_PAGE_SIZE,
+    now = new Date(),
+  } = params;
+
+  try {
+    const usersCol = collection(db, 'users');
+    const activeTs = Timestamp.fromDate(new Date(now.getTime() - activeDays * DAY_IN_MS));
+    const idleTs = Timestamp.fromDate(new Date(now.getTime() - idleDays * DAY_IN_MS));
+    const constraints: QueryConstraint[] = [where('status', '==', 'active')];
+
+    if (filter === 'recent') {
+      constraints.push(where('lastActiveAt', '>=', activeTs), orderBy('lastActiveAt', 'desc'));
+    } else if (filter === 'mid_idle') {
+      constraints.push(
+        where('lastActiveAt', '>=', idleTs),
+        where('lastActiveAt', '<', activeTs),
+        orderBy('lastActiveAt', 'asc')
+      );
+    } else if (filter === 'deep_idle') {
+      constraints.push(where('lastActiveAt', '<', idleTs), orderBy('lastActiveAt', 'asc'));
+    } else {
+      constraints.push(where('tripsCreated', '==', 0), orderBy('createdAt', 'asc'));
+    }
+
+    if (cursor) {
+      constraints.push(startAfter(cursor));
+    }
+    constraints.push(limit(pageSize));
+
+    const snap = await getDocs(query(usersCol, ...constraints));
+    const items = snap.docs.map((d) => mapUserDoc(d.id, d.data() as Record<string, unknown>));
+    return {
+      items,
+      lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length === pageSize,
+    };
+  } catch (err) {
+    throw new Error(formatAdminError(err, '讀取最後使用清單失敗'));
+  }
+}
+
+export interface AdminUserUsageStats {
+  ownedTripsCount: number;
+  joinedTripsCount: number;
+}
+
+export async function fetchAdminUserUsageStats(uid: string): Promise<AdminUserUsageStats> {
+  const cleanUid = uid.trim();
+  if (!cleanUid) {
+    return { ownedTripsCount: 0, joinedTripsCount: 0 };
+  }
+  try {
+    const tripsCol = collection(db, 'trips');
+    const [ownedSnap, joinedSnap] = await Promise.all([
+      getCountFromServer(query(tripsCol, where('ownerUid', '==', cleanUid))),
+      getCountFromServer(query(tripsCol, where('memberUids', 'array-contains', cleanUid))),
+    ]);
+    return {
+      ownedTripsCount: ownedSnap.data().count,
+      joinedTripsCount: joinedSnap.data().count,
+    };
+  } catch (err) {
+    throw new Error(formatAdminError(err, '計算該帳號行程數量失敗'));
+  }
+}
+
+

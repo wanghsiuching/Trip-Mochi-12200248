@@ -7,6 +7,8 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   defaultValidDays: 90,
   defaultTripQuota: 1,
   allowSignup: true,
+  autoApproveGoogle: false,
+  autoApproveEmail: false,
 };
 
 export function normalizeAppConfig(raw?: Record<string, unknown> | null): AppConfig {
@@ -26,6 +28,8 @@ export function normalizeAppConfig(raw?: Record<string, unknown> | null): AppCon
     defaultValidDays: toPositiveInt(raw.defaultValidDays, DEFAULT_APP_CONFIG.defaultValidDays, true),
     defaultTripQuota: toPositiveInt(raw.defaultTripQuota, DEFAULT_APP_CONFIG.defaultTripQuota, true),
     allowSignup: raw.allowSignup !== false,
+    autoApproveGoogle: raw.autoApproveGoogle === true,
+    autoApproveEmail: raw.autoApproveEmail === true,
   };
 }
 

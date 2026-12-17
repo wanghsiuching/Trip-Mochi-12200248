@@ -22,6 +22,9 @@ import type { UserProfile } from '../../types';
 describe('tripLimits', () => {
   it('normalizes config/app with safe fallbacks', () => {
     expect(normalizeAppConfig(null)).toEqual(DEFAULT_APP_CONFIG);
+    expect(DEFAULT_APP_CONFIG.autoApproveGoogle).toBe(false);
+    expect(DEFAULT_APP_CONFIG.autoApproveEmail).toBe(false);
+
     expect(
       normalizeAppConfig({
         defaultMaxDays: 21,
@@ -36,6 +39,31 @@ describe('tripLimits', () => {
       defaultValidDays: 0,
       defaultTripQuota: 3,
       allowSignup: false,
+      autoApproveGoogle: false,
+      autoApproveEmail: false,
+    });
+
+    // Non-boolean values must fall back to false
+    expect(
+      normalizeAppConfig({
+        autoApproveGoogle: 'true',
+        autoApproveEmail: 1,
+      })
+    ).toEqual({
+      ...DEFAULT_APP_CONFIG,
+      autoApproveGoogle: false,
+      autoApproveEmail: false,
+    });
+
+    expect(
+      normalizeAppConfig({
+        autoApproveGoogle: true,
+        autoApproveEmail: true,
+      })
+    ).toEqual({
+      ...DEFAULT_APP_CONFIG,
+      autoApproveGoogle: true,
+      autoApproveEmail: true,
     });
   });
 

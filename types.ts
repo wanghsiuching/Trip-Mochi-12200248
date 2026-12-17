@@ -623,8 +623,10 @@ export interface UserProfile {
   tripQuota: number;
   tripsCreated: number;
   provider: AuthProviderType;
+  approvedBy?: string;
   note?: string;
   createdAt?: unknown;
+  lastActiveAt?: unknown;
 }
 
 export interface AppConfig {
@@ -633,6 +635,8 @@ export interface AppConfig {
   defaultValidDays: number;
   defaultTripQuota: number;
   allowSignup: boolean;
+  autoApproveGoogle: boolean;
+  autoApproveEmail: boolean;
 }
 
 export interface TripLimits {
