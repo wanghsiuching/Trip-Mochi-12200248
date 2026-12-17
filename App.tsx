@@ -1391,7 +1391,6 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
             </div>
             <TripMochiWordmark as="h1" size="xl" className="mb-3" />
             <div className="bg-[color:var(--mochi-sage,#88C9A1)] text-white px-6 py-2 rounded-full text-lg font-bold tracking-wider shadow-hard-sm">載入旅程中...</div>
-            {showPunch && <MonkeyRunLane className="w-full max-w-sm mt-4" />}
         </div>
       </div>
     );
