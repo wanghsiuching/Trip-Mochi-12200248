@@ -9,6 +9,7 @@ import { Avatar } from '../../src/avatar/Avatar';
 import { Lightbox } from '../Lightbox';
 import { TransportCard } from '../transport/TransportCard';
 import { scheduleItemToTransport } from '../transport/adapters';
+import { getEffectiveImages, ImageSources } from '../../utils/sharedImages';
 import { getExchangeRate, isTwdCurrency, formatMissingRateWarning } from '../../utils/currency';
 import {
     resolveStayDetails,
@@ -22,7 +23,7 @@ import { DELETED_MEMBER_LABEL, resolveParticipantIds } from '../../src/utils/par
 import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
 
 export const ScheduleDetailModal = ({
-    isOpen, onClose, item, onEdit, onDelete, currencies, members, isReadOnly = false
+    isOpen, onClose, item, onEdit, onDelete, currencies, members, isReadOnly = false, imageSources
 }: {
     isOpen: boolean, 
     onClose: () => void, 
@@ -31,11 +32,14 @@ export const ScheduleDetailModal = ({
     onDelete?: (item: ScheduleItem) => void,
     currencies: Currency[], 
     members: Member[],
-    isReadOnly?: boolean
+    isReadOnly?: boolean,
+    imageSources?: ImageSources
 }) => {
     const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
     if (!isOpen || !item) return null;
+
+    const effectiveImages = getEffectiveImages(item, imageSources).images;
 
     let Icon = MapPin;
     let colorClass = 'bg-gray-100 text-gray-500';
@@ -97,14 +101,14 @@ export const ScheduleDetailModal = ({
                     </div>
 
                     {/* Photos */}
-                    {item.images && item.images.length > 0 && (
+                    {effectiveImages.length > 0 && (
                         <div className="space-y-2">
                             <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-wider flex items-center justify-between">
-                                <span className="flex items-center gap-1"><Camera size={10} /> 景點相片 ({item.images.length})</span>
+                                <span className="flex items-center gap-1"><Camera size={10} /> 景點相片 ({effectiveImages.length})</span>
                                 <span className="text-[9px] text-gray-400 font-bold">點擊可放大查看</span>
                             </h4>
                             <div className="grid grid-cols-2 gap-2">
-                                {item.images.map((img, idx) => (
+                                {effectiveImages.map((img, idx) => (
                                     <div 
                                         key={idx} 
                                         onClick={() => setLightboxIndex(idx)}
@@ -617,9 +621,9 @@ export const ScheduleDetailModal = ({
                 </div>
             </div>
 
-            {lightboxIndex !== null && item.images && (
+            {lightboxIndex !== null && effectiveImages.length > 0 && (
                 <Lightbox 
-                    images={item.images}
+                    images={effectiveImages}
                     initialIndex={lightboxIndex}
                     onClose={() => setLightboxIndex(null)}
                 />

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Copy, Clock, MapPin, Calendar, Coins, Check } from 'lucide-react';
+import { X, Copy, Clock, MapPin, Calendar, Coins, Check, Image as ImageIcon } from 'lucide-react';
 import { ScheduleItem, TripDate } from '../../types';
 import { ToggleSwitch } from './ToggleSwitch';
 import { DayIconDisplay } from '../DayIconDisplay';
@@ -8,7 +8,7 @@ import { getScheduleItemCostSummary } from '../../src/utils/copyScheduleItem';
 interface CopyItemConfirmModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onConfirm: (targetDate: string, includeCost: boolean) => void;
+  onConfirm: (targetDate: string, includeCost: boolean, sharePhotos: boolean) => void;
   item: ScheduleItem | null;
   dates: TripDate[];
 }
@@ -22,8 +22,13 @@ export const CopyItemConfirmModal: React.FC<CopyItemConfirmModalProps> = ({
 }) => {
   const [targetDate, setTargetDate] = useState<string>('');
   const [includeCost, setIncludeCost] = useState<boolean>(false);
+  const [sharePhotos, setSharePhotos] = useState<boolean>(true);
 
   const costSummary = useMemo(() => getScheduleItemCostSummary(item), [item]);
+  const ownPhotoCount = useMemo(
+    () => (Array.isArray(item?.images) ? item!.images.filter((img) => typeof img === 'string' && img.length > 0).length : 0),
+    [item]
+  );
 
   useEffect(() => {
     if (!isOpen || !item) return;
@@ -34,6 +39,7 @@ export const CopyItemConfirmModal: React.FC<CopyItemConfirmModalProps> = ({
         : item.date || dates[0]?.date || '';
     setTargetDate(defaultNextDate);
     setIncludeCost(false);
+    setSharePhotos(true);
   }, [isOpen, item, dates]);
 
   if (!isOpen || !item) return null;
@@ -207,6 +213,30 @@ export const CopyItemConfirmModal: React.FC<CopyItemConfirmModalProps> = ({
               </p>
             </div>
           )}
+          {/* Shared Photo Option (shown when source card has own photos) */}
+          {ownPhotoCount > 0 && (
+            <div className="bg-sage/10 p-3.5 rounded-2xl border-2 border-sage/30 space-y-2">
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={sharePhotos}
+                  onChange={(e) => setSharePhotos(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded accent-[#4A6F52] cursor-pointer flex-shrink-0"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <span className="text-xs font-black text-cocoa flex items-center gap-1.5">
+                    <ImageIcon size={13} className="text-sage flex-shrink-0" />
+                    <span>照片改為共用原卡（不重複存放）</span>
+                  </span>
+                  <p className="text-[11px] font-bold text-gray-500 leading-relaxed">
+                    {sharePhotos
+                      ? `新卡片將引用原卡的 ${ownPhotoCount} 張照片，不重複佔用儲存空間。`
+                      : `將把原卡的 ${ownPhotoCount} 張照片複製一份成為新卡片自己的照片。`}
+                  </p>
+                </div>
+              </label>
+            </div>
+          )}
         </div>
 
         {/* Action Buttons */}
@@ -223,7 +253,7 @@ export const CopyItemConfirmModal: React.FC<CopyItemConfirmModalProps> = ({
             disabled={!targetDate}
             onClick={() => {
               if (!targetDate) return;
-              onConfirm(targetDate, includeCost);
+              onConfirm(targetDate, includeCost, sharePhotos);
             }}
             className="flex-1 py-3 bg-sage hover:bg-sage-dark disabled:opacity-50 text-white font-black rounded-2xl border-2 border-sage-dark active:scale-[0.98] transition-all shadow-hard-sm-sage text-sm flex items-center justify-center gap-1.5"
           >

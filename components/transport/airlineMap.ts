@@ -136,8 +136,8 @@ export function resolveAirportDisplay(nameOrCode?: string, fallbackCity?: string
   const cleanName = nameOrCode.replace(/\([A-Z]{3}\)/, '').replace(/[A-Z]{3}/, '').trim();
 
   return {
-    code: foundCode || (upper.length <= 4 ? upper : 'DEP'),
+    code: foundCode || (upper.length <= 4 ? upper : ''),
     city: fallbackCity || cleanName || nameOrCode,
-    subName: cleanName.includes('機場') ? cleanName : `${cleanName}機場`,
+    subName: cleanName ? (cleanName.includes('機場') ? cleanName : `${cleanName}機場`) : '',
   };
 }

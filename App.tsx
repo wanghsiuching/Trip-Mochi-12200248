@@ -41,6 +41,7 @@ import {
 } from './utils/tripCache';
 import { getExchangeRate, isTwdCurrency, formatMissingRateWarning } from './utils/currency';
 import { uploadOrCompressImage } from './utils/imageService';
+import { buildImageSources, countReferencesToSource, getEffectiveImages } from './utils/sharedImages';
 import {
   resolveStayDetails,
   formatTicketAmount,
@@ -223,6 +224,13 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
     handleUpdateTicket,
     handleDeleteTicket
   } = useBookingsData(currentTripId, currentTripMeta?.limits, showLimitNotice);
+
+  const [sourcesLoaded, setSourcesLoaded] = useState(false);
+
+  const imageSources = useMemo(
+    () => buildImageSources(scheduleItems, bookingFlights, bookingAccommodations, bookingCarRentals),
+    [scheduleItems, bookingFlights, bookingAccommodations, bookingCarRentals]
+  );
 
   const {
     expenses,
@@ -716,6 +724,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
     setIsEditingCoverOffset(false);
     pendingCoverOffsetRef.current = null;
     setCurrentTripMeta(null);
+    setSourcesLoaded(false);
   }, [
     setTripDays,
     setSelectedDate,
@@ -788,6 +797,9 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
         },
         () => {
           exitRevokedTrip(currentTripId, TRIP_PERMISSION_REVOKED_MESSAGE);
+        },
+        (loaded) => {
+          setSourcesLoaded(loaded);
         }
       );
       return () => unsubscribe();
@@ -1191,10 +1203,14 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
     setPendingCopyItem(item);
   };
 
-  const handleConfirmCopyItem = async (targetDate: string, includeCost: boolean) => {
+  const handleConfirmCopyItem = async (
+    targetDate: string,
+    includeCost: boolean,
+    sharePhotos: boolean = true
+  ) => {
     if (isReadOnly || !pendingCopyItem) return;
     const itemToCopy = pendingCopyItem;
-    const copiedItemData = buildCopiedScheduleItem(itemToCopy, targetDate, includeCost);
+    const copiedItemData = buildCopiedScheduleItem(itemToCopy, targetDate, includeCost, sharePhotos);
     setPendingCopyItem(null);
 
     const targetDayInfo = dates.find((d) => d.date === targetDate);
@@ -2098,8 +2114,9 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                       const partIds = item.type === 'flight' ? item.flightDetails?.participants : item.type === 'stay' ? stayResolved?.participantIds : item.type === 'transport' ? (item.transitDetails?.participants || item.carRental?.participants) : (item.type === 'spot' || item.type === 'food') ? item.spotDetails?.participants : [];
                       const participantNames = getMemberNames(partIds);
                       const isHighlighted = highlightScheduleItemId === item.id;
-                      const hasMiddlePhoto = Boolean(item.images && item.images.length > 0 && (!item.photoPlacement || item.photoPlacement === 'middle'));
-                      const hasBottomPhoto = Boolean(item.images && item.images.length > 0 && item.photoPlacement === 'bottom');
+                      const effectiveImages = getEffectiveImages(item, imageSources).images;
+                      const hasMiddlePhoto = Boolean(effectiveImages.length > 0 && (!item.photoPlacement || item.photoPlacement === 'middle'));
+                      const hasBottomPhoto = Boolean(effectiveImages.length > 0 && item.photoPlacement === 'bottom');
                       const hasFlightBlock = item.type === 'flight' && Boolean(item.flightDetails);
                       const hasStayBlock = item.type === 'stay' && Boolean(item.stayDetails);
                       const hasTransitBlock = item.type === 'transport' && Boolean(item.transitDetails);
@@ -2130,16 +2147,16 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                             }`}
                           >
                             {/* 卡片頂部封面橫幅 (Top Cover Banner) */}
-                            {item.images && item.images.length > 0 && item.photoPlacement === 'top' && (
+                            {effectiveImages.length > 0 && item.photoPlacement === 'top' && (
                                 <div 
                                     className="relative w-full h-[224px] overflow-hidden border-b border-[#EAE4D4] group/photo cursor-pointer bg-gray-100"
                                     onClick={(e) => {
                                         e.stopPropagation();
-                                        setLightboxState({ images: item.images!, index: 0 });
+                                        setLightboxState({ images: effectiveImages, index: 0 });
                                     }}
                                 >
                                     <img 
-                                        src={item.images[0]} 
+                                        src={effectiveImages[0]} 
                                         alt={item.title}
                                         className="w-full h-full object-cover transition-transform duration-500 group-hover/photo:scale-105"
                                         style={{ objectPosition: `center ${item.photoOffsetY ?? 50}%` }}
@@ -2148,13 +2165,13 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                     <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover/photo:opacity-100 transition-opacity flex items-end justify-between p-3 text-white">
                                         <span className="text-xs font-black drop-shadow-md">點擊查看大圖</span>
                                         <span className="text-[11px] font-bold bg-black/40 backdrop-blur-md px-2 py-0.5 rounded-full drop-shadow-md flex items-center gap-1">
-                                            <Camera size={12} /> {item.images.length > 1 ? `${item.images.length} 張相片` : '相片'}
+                                            <Camera size={12} /> {effectiveImages.length > 1 ? `${effectiveImages.length} 張相片` : '相片'}
                                         </span>
                                     </div>
-                                    {item.images.length > 1 && (
+                                    {effectiveImages.length > 1 && (
                                         <div className="absolute bottom-2.5 right-2.5 bg-cocoa/75 backdrop-blur-md text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-sm flex items-center gap-1 border border-white/20">
                                             <Camera size={11} />
-                                            <span>1/{item.images.length}</span>
+                                            <span>1/{effectiveImages.length}</span>
                                         </div>
                                     )}
                                 </div>
@@ -2277,16 +2294,16 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                 <div className="bg-[#FAF8F2]/50 p-3 sm:p-4">
                                 <div className="space-y-3">
                                     {/* 景點 / 行程相片大圖圖式（顯示在虛線下方） */}
-                                    {item.images && item.images.length > 0 && (!item.photoPlacement || item.photoPlacement === 'middle') && (
+                                    {effectiveImages.length > 0 && (!item.photoPlacement || item.photoPlacement === 'middle') && (
                                         <div 
                                             className="relative w-full rounded-2xl overflow-hidden border-2 border-beige-dark shadow-sm group/photo cursor-pointer bg-gray-100"
                                             onClick={(e) => {
                                                 e.stopPropagation();
-                                                setLightboxState({ images: item.images!, index: 0 });
+                                                setLightboxState({ images: effectiveImages, index: 0 });
                                             }}
                                         >
                                             <img 
-                                                src={item.images[0]} 
+                                                src={effectiveImages[0]} 
                                                 alt={item.title}
                                                 className="w-full h-[224px] object-cover transition-transform duration-500 group-hover/photo:scale-105"
                                                 style={{ objectPosition: `center ${item.photoOffsetY ?? 50}%` }}
@@ -2295,13 +2312,13 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover/photo:opacity-100 transition-opacity flex items-end justify-between p-3 text-white">
                                                 <span className="text-xs font-black drop-shadow-md">點擊查看大圖</span>
                                                 <span className="text-[11px] font-bold bg-black/40 backdrop-blur-md px-2 py-0.5 rounded-full drop-shadow-md flex items-center gap-1">
-                                                    <Camera size={12} /> {item.images.length > 1 ? `${item.images.length} 張相片` : '相片'}
+                                                    <Camera size={12} /> {effectiveImages.length > 1 ? `${effectiveImages.length} 張相片` : '相片'}
                                                 </span>
                                             </div>
-                                            {item.images.length > 1 && (
+                                            {effectiveImages.length > 1 && (
                                                 <div className="absolute bottom-2.5 right-2.5 bg-cocoa/75 backdrop-blur-md text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-sm flex items-center gap-1 border border-white/20">
                                                     <Camera size={11} />
-                                                    <span>1/{item.images.length}</span>
+                                                    <span>1/{effectiveImages.length}</span>
                                                 </div>
                                             )}
                                         </div>
@@ -2767,16 +2784,16 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                     )}
 
                                     {/* 景點 / 行程相片大圖圖式（顯示在卡片最底部） */}
-                                    {item.images && item.images.length > 0 && item.photoPlacement === 'bottom' && (
+                                    {effectiveImages.length > 0 && item.photoPlacement === 'bottom' && (
                                         <div 
                                             className="relative w-full rounded-2xl overflow-hidden border-2 border-beige-dark shadow-sm group/photo cursor-pointer bg-gray-100 mt-2"
                                             onClick={(e) => {
                                                 e.stopPropagation();
-                                                setLightboxState({ images: item.images!, index: 0 });
+                                                setLightboxState({ images: effectiveImages, index: 0 });
                                             }}
                                         >
                                             <img 
-                                                src={item.images[0]} 
+                                                src={effectiveImages[0]} 
                                                 alt={item.title}
                                                 className="w-full h-[224px] object-cover transition-transform duration-500 group-hover/photo:scale-105"
                                                 style={{ objectPosition: `center ${item.photoOffsetY ?? 50}%` }}
@@ -2785,13 +2802,13 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover/photo:opacity-100 transition-opacity flex items-end justify-between p-3 text-white">
                                                 <span className="text-xs font-black drop-shadow-md">點擊查看大圖</span>
                                                 <span className="text-[11px] font-bold bg-black/40 backdrop-blur-md px-2 py-0.5 rounded-full drop-shadow-md flex items-center gap-1">
-                                                    <Camera size={12} /> {item.images.length > 1 ? `${item.images.length} 張相片` : '相片'}
+                                                    <Camera size={12} /> {effectiveImages.length > 1 ? `${effectiveImages.length} 張相片` : '相片'}
                                                 </span>
                                             </div>
-                                            {item.images.length > 1 && (
+                                            {effectiveImages.length > 1 && (
                                                 <div className="absolute bottom-2.5 right-2.5 bg-cocoa/75 backdrop-blur-md text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-sm flex items-center gap-1 border border-white/20">
                                                     <Camera size={11} />
-                                                    <span>1/{item.images.length}</span>
+                                                    <span>1/{effectiveImages.length}</span>
                                                 </div>
                                             )}
                                         </div>
@@ -2850,7 +2867,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
               />
             </Suspense>
           )}
-          {activeTab === 'bookings' && (<BookingsView tripId={currentTripId} isReadOnly={isReadOnly} onOpenLightbox={(images, index) => setLightboxState({ images, index })} flights={bookingFlights} accommodations={bookingAccommodations} carRentals={bookingCarRentals} tickets={bookingTickets} currencies={currencies} members={members} onAddFlight={handleAddFlight} onUpdateFlight={handleUpdateFlight} onDeleteFlight={handleDeleteFlight} onAddAccommodation={handleAddAccommodation} onUpdateAccommodation={handleUpdateAccommodation} onDeleteAccommodation={handleDeleteAccommodation} onAddCar={handleAddCar} onUpdateCar={handleUpdateCar} onDeleteCar={handleDeleteCar} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} onDeleteTicket={handleDeleteTicket} />)}
+          {activeTab === 'bookings' && (<BookingsView tripId={currentTripId} isReadOnly={isReadOnly} scheduleItems={scheduleItems} onOpenLightbox={(images, index) => setLightboxState({ images, index })} flights={bookingFlights} accommodations={bookingAccommodations} carRentals={bookingCarRentals} tickets={bookingTickets} currencies={currencies} members={members} onAddFlight={handleAddFlight} onUpdateFlight={handleUpdateFlight} onDeleteFlight={handleDeleteFlight} onAddAccommodation={handleAddAccommodation} onUpdateAccommodation={handleUpdateAccommodation} onDeleteAccommodation={handleDeleteAccommodation} onAddCar={handleAddCar} onUpdateCar={handleUpdateCar} onDeleteCar={handleDeleteCar} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} onDeleteTicket={handleDeleteTicket} />)}
           {activeTab === 'expense' && (<ExpensesView tripId={currentTripId} isReadOnly={isReadOnly} onOpenLightbox={(images, index) => setLightboxState({ images, index })} expenses={expenses} members={members} currencies={currencies} onAdd={handleAddExpense} onUpdate={handleUpdateExpense} onDelete={handleDeleteExpense} onShowToast={(m, t) => { if (t === 'error') showLimitNotice(m); }} highlightId={highlightExpenseId} />)}
           {activeTab === 'journal' && (<JournalView journals={journals} members={members} onAdd={handleAddJournal} onUpdate={handleUpdateJournal} onDelete={handleDeleteJournal} tripId={currentTripId} isReadOnly={isReadOnly} />)}
           {activeTab === 'planning' && (
@@ -2901,12 +2918,16 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
           currentDate={selectedDate} 
           tripId={currentTripId}
           isReadOnly={isReadOnly}
+          imageSources={imageSources}
+          sourcesLoaded={sourcesLoaded}
+          allScheduleItems={scheduleItems}
         />
         <ScheduleDetailModal 
           isOpen={!!viewingItem} 
           onClose={() => setViewingItem(null)} 
           item={viewingItem} 
           isReadOnly={isReadOnly}
+          imageSources={imageSources}
           onEdit={() => { if(viewingItem && !isReadOnly) { setViewingItem(null); handleEditClick(viewingItem); } }} 
           onDelete={(item) => {
             if (isReadOnly) return;
@@ -2916,7 +2937,29 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
           currencies={currencies} 
           members={members} 
         />
-        <DeleteItemConfirmModal isOpen={!!itemToDelete} onClose={() => setItemToDelete(null)} onConfirm={confirmDeleteItem} title={scheduleItems.find(i => i.id === itemToDelete)?.title || '此項目'} />
+        {(() => {
+          const deleteRefCount = itemToDelete
+            ? countReferencesToSource({
+                scheduleItems,
+                src: 'schedule',
+                fromId: itemToDelete,
+              })
+            : 0;
+          return (
+            <DeleteItemConfirmModal
+              isOpen={!!itemToDelete}
+              onClose={() => setItemToDelete(null)}
+              onConfirm={confirmDeleteItem}
+              title={scheduleItems.find(i => i.id === itemToDelete)?.title || '此項目'}
+              warningMessage={
+                deleteRefCount > 0
+                  ? `有 ${deleteRefCount} 張行程卡共用了這份資料的照片，刪除後那些卡片會失去這些照片。`
+                  : undefined
+              }
+              confirmLabel={deleteRefCount > 0 ? '仍要刪除' : '刪除'}
+            />
+          );
+        })()}
         <PotentialExpensesModal isOpen={isPotentialModalOpen} onClose={() => setIsPotentialModalOpen(false)} items={scheduleItems} currencies={currencies} members={members} onJumpToSchedule={handleJumpToSchedule} />
         <EditDayDetailsModal 
           isOpen={isEditDayModalOpen} 

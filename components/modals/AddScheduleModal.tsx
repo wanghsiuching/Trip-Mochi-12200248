@@ -1,16 +1,29 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   Camera, Utensils, Train, Bed, Plane, X, Navigation, 
   ExternalLink, Clock, DollarSign, Fuel, Plus, AlignLeft, Car, Ticket, Coffee,
-  Image as ImageIcon, Upload, Trash2, Loader2, ArrowLeft, ArrowRight, Star, Move, Check, AlertCircle
+  Image as ImageIcon, Upload, Trash2, Loader2, ArrowLeft, ArrowRight, Star, Move, Check, AlertCircle, Link2, Download
 } from 'lucide-react';
-import { ItemType, ScheduleItem, Currency, Member, ExpenseItem, TransitLeg, TransitFareDetails } from '../../types';
+import { ItemType, ScheduleItem, Currency, Member, ExpenseItem, TransitLeg, TransitFareDetails, SharedImageRef } from '../../types';
 import { TransitLegEditor } from '../TransitComponents';
 import { DateTimePickerField, TimePickerField } from '../TimePickerComponents';
 import { ToggleSwitch } from './ToggleSwitch';
 import { DeleteItemConfirmModal } from './DeleteItemConfirmModal';
+import { SharedPhotoPickerModal } from './SharedPhotoPickerModal';
 import { getExchangeRate, getAllowedCurrencyCodes, convertToTWD, isTwdCurrency, formatMissingRateWarning } from '../../utils/currency';
-import { processImageFilesWithCapacity } from '../../utils/imageService';
+import { DEFAULT_MAX_IMAGES_PER_ITEM, processImageFilesWithCapacity } from '../../utils/imageService';
+import { fingerprintImage } from '../../utils/imageFingerprint';
+import {
+  buildImageSources,
+  countReferencesToPhotoHash,
+  countReferencesToSource,
+  getEffectiveImages,
+  getEligibleSharedPhotoSources,
+  getSharedPhotoQuota,
+  ImageSources,
+  sanitizeSharedImageRefs,
+  tryPromoteSharedImageToOwn,
+} from '../../utils/sharedImages';
 import { splitCost, calculateNights, DEFAULT_STAY_FEE_RATE, resolveTransitDetails, formatTicketAmount, formatRateDisplay, formatFeePercentDisplay } from '../../src/utils/splitCost';
 import { resolveParticipantIds, parseStrictNumber } from '../../src/utils/participants';
 import { AutoWrapInput } from '../AutoWrapInput';
@@ -46,7 +59,10 @@ export const AddScheduleModal = ({
   members = [],
   currentDate,
   tripId,
-  isReadOnly = false
+  isReadOnly = false,
+  imageSources,
+  sourcesLoaded = false,
+  allScheduleItems = [],
 }: { 
   isOpen: boolean, 
   onClose: () => void, 
@@ -57,7 +73,10 @@ export const AddScheduleModal = ({
   members?: Member[],
   currentDate: string,
   tripId?: string,
-  isReadOnly?: boolean
+  isReadOnly?: boolean,
+  imageSources?: ImageSources,
+  sourcesLoaded?: boolean,
+  allScheduleItems?: ScheduleItem[],
 }) => {
   const [step, setStep] = useState<'category' | 'details'>('category');
   const [selectedType, setSelectedType] = useState<ItemType>('spot');
@@ -73,6 +92,10 @@ export const AddScheduleModal = ({
   const [gpsInput, setGpsInput] = useState('');
   const [notes, setNotes] = useState('');
   const [images, setImages] = useState<string[]>([]);
+  const [sharedImages, setSharedImages] = useState<SharedImageRef[]>([]);
+  const [isSharedPickerOpen, setIsSharedPickerOpen] = useState(false);
+  const [isPromotingIndex, setIsPromotingIndex] = useState<number | null>(null);
+  const [photoToDeleteConfirm, setPhotoToDeleteConfirm] = useState<{ index: number; refCount: number } | null>(null);
   const [photoPlacement, setPhotoPlacement] = useState<'top' | 'middle' | 'bottom'>('middle');
   const [photoOffsetY, setPhotoOffsetY] = useState<number>(50);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
@@ -86,8 +109,12 @@ export const AddScheduleModal = ({
   const [flightDepTime, setFlightDepTime] = useState('');
   const [flightArrDate, setFlightArrDate] = useState('');
   const [flightArrTime, setFlightArrTime] = useState('');
+  const [flightDepCode, setFlightDepCode] = useState('');
   const [flightDepAirport, setFlightDepAirport] = useState('');
+  const [flightDepTerminal, setFlightDepTerminal] = useState('');
+  const [flightArrCode, setFlightArrCode] = useState('');
   const [flightArrAirport, setFlightArrAirport] = useState('');
+  const [flightArrTerminal, setFlightArrTerminal] = useState('');
   const [flightCheckedBag, setFlightCheckedBag] = useState('');
   const [flightCarryOnBag, setFlightCarryOnBag] = useState('');
   const [flightCost, setFlightCost] = useState('');
@@ -97,6 +124,7 @@ export const AddScheduleModal = ({
   const [flightHasTransit, setFlightHasTransit] = useState(false);
   const [flightTransitAirport, setFlightTransitAirport] = useState('');
   const [flightTransitCity, setFlightTransitCity] = useState('');
+  const [flightTransitTerminal, setFlightTransitTerminal] = useState('');
   const [flightTransitArrivalTime, setFlightTransitArrivalTime] = useState('');
   const [flightTransitDepartureTime, setFlightTransitDepartureTime] = useState('');
   const [flightTransitDuration, setFlightTransitDuration] = useState('');
@@ -197,6 +225,10 @@ export const AddScheduleModal = ({
         setLocation(initialData.location);
         setNotes(initialData.notes || '');
         setImages(initialData.images || []);
+        setSharedImages(Array.isArray(initialData.sharedImages) ? initialData.sharedImages.map(r => ({ ...r })) : []);
+        setIsSharedPickerOpen(false);
+        setPhotoToDeleteConfirm(null);
+        setImageNotice(null);
         setPhotoPlacement(initialData.photoPlacement || 'middle');
         setPhotoOffsetY(typeof initialData.photoOffsetY === 'number' ? initialData.photoOffsetY : 50);
         if (initialData.gps) setGpsInput(`${initialData.gps.lat}, ${initialData.gps.lng}`);
@@ -213,11 +245,16 @@ export const AddScheduleModal = ({
             setFlightDepTime(initialData.flightDetails.departureTime || initialData.time || '09:00');
             setFlightArrDate(initialData.flightDetails.arrivalDate || initialData.date || currentDate || '');
             setFlightArrTime(initialData.flightDetails.arrivalTime || '12:00');
+            setFlightDepCode(initialData.flightDetails.departureCode || '');
             setFlightDepAirport(initialData.flightDetails.departureAirport || '');
+            setFlightDepTerminal(initialData.flightDetails.departureTerminal || '');
+            setFlightArrCode(initialData.flightDetails.arrivalCode || '');
             setFlightArrAirport(initialData.flightDetails.arrivalAirport || '');
+            setFlightArrTerminal(initialData.flightDetails.arrivalTerminal || '');
             setFlightHasTransit(initialData.flightDetails.hasTransit || !!initialData.flightDetails.transitAirport || !!initialData.flightDetails.transitCity);
             setFlightTransitAirport(initialData.flightDetails.transitAirport || '');
             setFlightTransitCity(initialData.flightDetails.transitCity || '');
+            setFlightTransitTerminal(initialData.flightDetails.transitTerminal || '');
             setFlightTransitArrivalTime(initialData.flightDetails.transitArrivalTime || '');
             setFlightTransitDepartureTime(initialData.flightDetails.transitDepartureTime || '');
             setFlightTransitDuration(initialData.flightDetails.transitDuration || '');
@@ -244,9 +281,16 @@ export const AddScheduleModal = ({
             setFlightDepTime(initialData.time || '09:00');
             setFlightArrDate(initialData.date || currentDate || '');
             setFlightArrTime('12:00');
+            setFlightDepCode('');
+            setFlightDepAirport('');
+            setFlightDepTerminal('');
+            setFlightArrCode('');
+            setFlightArrAirport('');
+            setFlightArrTerminal('');
             setFlightHasTransit(false);
             setFlightTransitAirport('');
             setFlightTransitCity('');
+            setFlightTransitTerminal('');
             setFlightTransitArrivalTime('');
             setFlightTransitDepartureTime('');
             setFlightTransitDuration('');
@@ -433,7 +477,7 @@ export const AddScheduleModal = ({
         initialRentalDateMatchedRef.current = true;
         setStep('category'); setTitle(''); setItemDate(currentDate || ''); setTime('09:00'); setLocation(''); setNotes(''); setGpsInput('');
         // Reset Category Specifics
-        setFlightAirline(''); setFlightCode(''); setFlightDepDate(currentDate || ''); setFlightDepTime('09:00'); setFlightArrDate(currentDate || ''); setFlightArrTime('12:00'); setFlightDepAirport(''); setFlightArrAirport(''); setFlightHasTransit(false); setFlightTransitAirport(''); setFlightTransitCity(''); setFlightTransitArrivalTime(''); setFlightTransitDepartureTime(''); setFlightTransitDuration(''); setFlightTransitFlightCode(''); setFlightFirstLegDuration(''); setFlightSecondLegDuration(''); setFlightDuration(''); setFlightCheckedBag(''); setFlightCarryOnBag(''); setFlightCost(''); setFlightCurrency('TWD'); setFlightHasServiceFee(false); setFlightServiceFeePercentage(''); setFlightParticipants(members.map(m => m.id)); setIsFlightPotential(false);
+        setFlightAirline(''); setFlightCode(''); setFlightDepDate(currentDate || ''); setFlightDepTime('09:00'); setFlightArrDate(currentDate || ''); setFlightArrTime('12:00'); setFlightDepCode(''); setFlightDepAirport(''); setFlightDepTerminal(''); setFlightArrCode(''); setFlightArrAirport(''); setFlightArrTerminal(''); setFlightHasTransit(false); setFlightTransitAirport(''); setFlightTransitCity(''); setFlightTransitTerminal(''); setFlightTransitArrivalTime(''); setFlightTransitDepartureTime(''); setFlightTransitDuration(''); setFlightTransitFlightCode(''); setFlightFirstLegDuration(''); setFlightSecondLegDuration(''); setFlightDuration(''); setFlightCheckedBag(''); setFlightCarryOnBag(''); setFlightCost(''); setFlightCurrency('TWD'); setFlightHasServiceFee(false); setFlightServiceFeePercentage(''); setFlightParticipants(members.map(m => m.id)); setIsFlightPotential(false);
         setCheckIn('15:00'); setCheckOut('11:00'); setCheckInDate(currentDate || ''); setCheckInTime('15:00'); setCheckOutDate(currentDate || ''); setCheckOutTime('11:00'); setHasBreakfast(false); setHasDinner(false); setStayTotalAmount(''); setStayCurrency('TWD'); setStayHasServiceFee(false); setStayFeePercentage(''); setStayParticipants(members.map(m => m.id)); setStayIncludeInBudget(true); setLegacyStayDetails(null);
         setTransportMode('transit');
         setTransitLegs([
@@ -456,6 +500,10 @@ export const AddScheduleModal = ({
         setHasRental(false); setRentalCompany(''); setCarModel(''); setPickupDate(currentDate || ''); setPickupTime('09:00'); setReturnDate(currentDate || ''); setReturnTime('18:00'); setRentalCost(''); setRentalCurrency('TWD'); setRentalHasServiceFee(false); setRentalServiceFeePercentage(''); setEstimatedFuelCost(''); setFuelCurrency('TWD'); setRentalExpenses([]); setRentalParticipants(members.map(m => m.id)); setIsRentalPotential(false); setExpenseToDelete(null);
         setHasTicket(false); setTicketCost(''); setSelectedCurrency('TWD'); setHasServiceFee(false); setServiceFeePercentage(''); setParticipantIds(members.map(m => m.id)); setIsPotential(false);
         setImages([]);
+        setSharedImages([]);
+        setIsSharedPickerOpen(false);
+        setPhotoToDeleteConfirm(null);
+        setImageNotice(null);
         setPhotoPlacement('middle');
         setPhotoOffsetY(50);
       }
@@ -486,16 +534,59 @@ export const AddScheduleModal = ({
       window.open(url, '_blank', 'noopener,noreferrer');
   };
 
+  const resolvedImageSources = useMemo(
+    () => imageSources ?? buildImageSources(allScheduleItems, [], [], []),
+    [imageSources, allScheduleItems]
+  );
+
+  const effectivePreview = useMemo(
+    () => getEffectiveImages({ images, sharedImages }, resolvedImageSources),
+    [images, sharedImages, resolvedImageSources]
+  );
+
+  const eligibleSources = useMemo(
+    () =>
+      getEligibleSharedPhotoSources({
+        itemType: selectedType,
+        excludeItemId: initialData?.id ?? null,
+        isCarRental: selectedType === 'transport' && transportMode === 'rental',
+        sources: resolvedImageSources,
+      }),
+    [selectedType, initialData?.id, transportMode, resolvedImageSources]
+  );
+
+  const hasEligibleSharedSources =
+    eligibleSources.scheduleSources.length > 0 || eligibleSources.bookingSources.length > 0;
+
+  const sharedQuota = getSharedPhotoQuota(images.length, sharedImages.length, DEFAULT_MAX_IMAGES_PER_ITEM);
+
+  const itemDeleteRefCount = useMemo(() => {
+    if (!initialData?.id) return 0;
+    return countReferencesToSource({
+      scheduleItems: allScheduleItems,
+      src: 'schedule',
+      fromId: initialData.id,
+    });
+  }, [initialData?.id, allScheduleItems]);
+
   // Image Upload Handlers
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
+    if (sharedQuota.remaining <= 0) {
+      setImageNotice({
+        text: `已達 ${DEFAULT_MAX_IMAGES_PER_ITEM} 張上限（含共用照片）`,
+        tone: 'error',
+      });
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
     setIsUploadingImage(true);
     setImageNotice(null);
     setUploadProgressText(`1/${files.length}`);
     try {
       const result = await processImageFilesWithCapacity(images, files, {
-        maxCount: 10,
+        maxCount: Math.max(0, DEFAULT_MAX_IMAGES_PER_ITEM - sharedImages.length),
         tripId,
         onProgress: (current, total) => setUploadProgressText(`${current}/${total}`),
       });
@@ -514,7 +605,63 @@ export const AddScheduleModal = ({
   };
 
   const handleRemoveImage = (indexToRemove: number) => {
+    const targetImg = images[indexToRemove];
+    if (initialData?.id && targetImg) {
+      const hash = fingerprintImage(targetImg);
+      const refCount = countReferencesToPhotoHash({
+        scheduleItems: allScheduleItems,
+        src: 'schedule',
+        fromId: initialData.id,
+        hash,
+      });
+      if (refCount > 0) {
+        setPhotoToDeleteConfirm({ index: indexToRemove, refCount });
+        return;
+      }
+    }
     setImages(prev => prev.filter((_, idx) => idx !== indexToRemove));
+  };
+
+  const confirmRemoveReferencedImage = () => {
+    if (!photoToDeleteConfirm) return;
+    const idxToRemove = photoToDeleteConfirm.index;
+    setImages(prev => prev.filter((_, idx) => idx !== idxToRemove));
+    setPhotoToDeleteConfirm(null);
+  };
+
+  const handleRemoveSharedRef = (refIndex: number) => {
+    setSharedImages(prev => prev.filter((_, idx) => idx !== refIndex));
+  };
+
+  const handleClearDanglingRefs = () => {
+    if (!sourcesLoaded || effectivePreview.dangling.length === 0) return;
+    const danglingRefIndices = new Set(
+      effectivePreview.resolvedShared.filter((r) => !r.url).map((r) => r.refIndex)
+    );
+    setSharedImages(prev => prev.filter((_, idx) => !danglingRefIndices.has(idx)));
+    setImageNotice(null);
+  };
+
+  const handlePromoteSharedToOwn = async (refIndex: number) => {
+    if (isPromotingIndex !== null) return;
+    setIsPromotingIndex(refIndex);
+    setImageNotice(null);
+    try {
+      const res = await tryPromoteSharedImageToOwn({
+        ownImages: images,
+        sharedImages,
+        refIndex,
+        sources: resolvedImageSources,
+      });
+      if (!res.ok) {
+        setImageNotice({ text: res.reason || '無法轉存為自己的照片', tone: 'error' });
+        return;
+      }
+      setImages(res.images);
+      setSharedImages(res.sharedImages);
+    } finally {
+      setIsPromotingIndex(null);
+    }
   };
 
   const handleMoveImage = (fromIndex: number, direction: 'left' | 'right') => {
@@ -566,6 +713,8 @@ export const AddScheduleModal = ({
 
     const finalDate = itemDate || (initialData ? initialData.date : currentDate);
     const finalTime = time || '09:00';
+    const sanitizedShared = sanitizeSharedImageRefs(sharedImages);
+    const hasAnyDisplayPhoto = images.length > 0 || effectivePreview.images.length > 0;
     const itemData: Omit<ScheduleItem, 'id'> = { 
       date: finalDate, 
       time: finalTime, 
@@ -574,8 +723,9 @@ export const AddScheduleModal = ({
       location: finalLocation, 
       notes,
       images: images.length > 0 ? images : undefined,
-      photoPlacement: images.length > 0 ? photoPlacement : undefined,
-      photoOffsetY: images.length > 0 ? photoOffsetY : undefined,
+      sharedImages: sanitizedShared,
+      photoPlacement: hasAnyDisplayPhoto ? photoPlacement : undefined,
+      photoOffsetY: hasAnyDisplayPhoto ? photoOffsetY : undefined,
     };
     if (gpsInput.trim()) {
       const parsedGps = parseGpsInput(gpsInput);
@@ -609,10 +759,17 @@ export const AddScheduleModal = ({
           return;
         }
         itemData.flightDetails = {
-            airline: flightAirline, flightCode, departureDate: flightDepDate, departureTime: flightDepTime, arrivalDate: flightArrDate, arrivalTime: flightArrTime, departureAirport: flightDepAirport, arrivalAirport: flightArrAirport,
+            airline: flightAirline, flightCode, departureDate: flightDepDate, departureTime: flightDepTime, arrivalDate: flightArrDate, arrivalTime: flightArrTime,
+            departureCode: flightDepCode.trim().toUpperCase(),
+            departureAirport: flightDepAirport,
+            departureTerminal: flightDepTerminal.trim().toUpperCase(),
+            arrivalCode: flightArrCode.trim().toUpperCase(),
+            arrivalAirport: flightArrAirport,
+            arrivalTerminal: flightArrTerminal.trim().toUpperCase(),
             hasTransit: flightHasTransit || !!flightTransitAirport || !!flightTransitCity,
-            transitAirport: flightTransitAirport,
+            transitAirport: flightTransitAirport.trim().toUpperCase(),
             transitCity: flightTransitCity,
+            transitTerminal: flightTransitTerminal.trim().toUpperCase(),
             transitArrivalTime: flightTransitArrivalTime,
             transitDepartureTime: flightTransitDepartureTime,
             transitDuration: flightTransitDuration,
@@ -1090,9 +1247,39 @@ export const AddScheduleModal = ({
                                   icon={Clock}
                               />
                           </div>
-                          <div className="grid grid-cols-2 gap-2">
-                              <div className="bg-white p-3 rounded-2xl border border-beige-dark shadow-sm"><label className="text-[10px] font-bold text-gray-400 block mb-1">起飛機場</label><AutoWrapInput value={flightDepAirport} onChange={e => setFlightDepAirport(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="TPE T2"/></div>
-                              <div className="bg-white p-3 rounded-2xl border border-beige-dark shadow-sm"><label className="text-[10px] font-bold text-gray-400 block mb-1">抵達機場</label><AutoWrapInput value={flightArrAirport} onChange={e => setFlightArrAirport(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="KIX T1"/></div>
+                          <div className="bg-white p-3 rounded-2xl border border-beige-dark shadow-sm space-y-2">
+                              <div className="flex items-center gap-2">
+                                  <Plane size={14} className="text-sage rotate-45"/> <span className="text-xs font-bold text-gray-400">航線資訊</span>
+                              </div>
+                              <div className="grid grid-cols-12 gap-2">
+                                  <div className="col-span-3">
+                                      <label className="text-[9px] font-bold text-gray-400 ml-1 block truncate">代碼 (TPE)</label>
+                                      <AutoWrapInput autoComplete="off" value={flightDepCode} onChange={e => setFlightDepCode(e.target.value.toUpperCase())} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark font-black text-cocoa uppercase text-center text-sm" placeholder="TPE"/>
+                                  </div>
+                                  <div className="col-span-6">
+                                      <label className="text-[9px] font-bold text-gray-400 ml-1 block truncate">起飛機場名稱</label>
+                                      <AutoWrapInput autoComplete="off" value={flightDepAirport} onChange={e => setFlightDepAirport(e.target.value)} className="w-full bg-white p-2 rounded-lg border border-beige-dark font-bold text-cocoa outline-none text-sm" placeholder="例如：桃園國際機場"/>
+                                  </div>
+                                  <div className="col-span-3">
+                                      <label className="text-[9px] font-bold text-gray-400 ml-1 block truncate">航廈 (可選)</label>
+                                      <AutoWrapInput autoComplete="off" value={flightDepTerminal} onChange={e => setFlightDepTerminal(e.target.value.toUpperCase())} className="w-full bg-white p-2 rounded-lg border border-beige-dark font-bold text-cocoa outline-none text-center text-sm uppercase" placeholder="T2"/>
+                                  </div>
+                              </div>
+                              <div className="text-center text-gray-300 font-bold text-xs">⬇</div>
+                              <div className="grid grid-cols-12 gap-2">
+                                  <div className="col-span-3">
+                                      <label className="text-[9px] font-bold text-gray-400 ml-1 block truncate">代碼 (KIX)</label>
+                                      <AutoWrapInput autoComplete="off" value={flightArrCode} onChange={e => setFlightArrCode(e.target.value.toUpperCase())} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark font-black text-cocoa uppercase text-center text-sm" placeholder="KIX"/>
+                                  </div>
+                                  <div className="col-span-6">
+                                      <label className="text-[9px] font-bold text-gray-400 ml-1 block truncate">抵達機場名稱</label>
+                                      <AutoWrapInput autoComplete="off" value={flightArrAirport} onChange={e => setFlightArrAirport(e.target.value)} className="w-full bg-white p-2 rounded-lg border border-beige-dark font-bold text-cocoa outline-none text-sm" placeholder="例如：關西國際機場"/>
+                                  </div>
+                                  <div className="col-span-3">
+                                      <label className="text-[9px] font-bold text-gray-400 ml-1 block truncate">航廈 (可選)</label>
+                                      <AutoWrapInput autoComplete="off" value={flightArrTerminal} onChange={e => setFlightArrTerminal(e.target.value.toUpperCase())} className="w-full bg-white p-2 rounded-lg border border-beige-dark font-bold text-cocoa outline-none text-center text-sm uppercase" placeholder="T1"/>
+                                  </div>
+                              </div>
                           </div>
 
                           {/* 轉機資訊 (Transit / Layover) */}
@@ -1109,6 +1296,7 @@ export const AddScheduleModal = ({
                                           if (!checked) {
                                               setFlightTransitAirport('');
                                               setFlightTransitCity('');
+                                              setFlightTransitTerminal('');
                                               setFlightTransitArrivalTime('');
                                               setFlightTransitDepartureTime('');
                                               setFlightTransitDuration('');
@@ -1124,14 +1312,18 @@ export const AddScheduleModal = ({
 
                               {(flightHasTransit || !!flightTransitAirport || !!flightTransitCity) && (
                                   <div className="space-y-2 pt-2 border-t border-amber-200/60">
-                                      <div className="grid grid-cols-2 gap-2">
-                                          <div className="bg-white p-2.5 rounded-xl border border-amber-200 shadow-xs">
-                                              <label className="text-[9px] font-bold text-amber-800 block mb-0.5">轉機機場代碼 (如 DXB)</label>
-                                              <AutoWrapInput autoComplete="off" value={flightTransitAirport} onChange={e => setFlightTransitAirport(e.target.value.toUpperCase())} className="w-full font-sans tabular-nums text-sm font-black text-cocoa outline-none bg-transparent" placeholder="DXB"/>
+                                      <div className="grid grid-cols-12 gap-2">
+                                          <div className="col-span-3 bg-white p-2 rounded-xl border border-amber-200 shadow-xs">
+                                              <label className="text-[9px] font-bold text-amber-800 block mb-0.5 truncate">代碼 (DXB)</label>
+                                              <AutoWrapInput autoComplete="off" value={flightTransitAirport} onChange={e => setFlightTransitAirport(e.target.value.toUpperCase())} className="w-full font-sans tabular-nums text-sm font-black text-cocoa text-center outline-none bg-transparent" placeholder="DXB"/>
                                           </div>
-                                          <div className="bg-white p-2.5 rounded-xl border border-amber-200 shadow-xs">
-                                              <label className="text-[9px] font-bold text-amber-800 block mb-0.5">轉機城市 (如 杜拜)</label>
-                                              <AutoWrapInput autoComplete="off" value={flightTransitCity} onChange={e => setFlightTransitCity(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="杜拜"/>
+                                          <div className="col-span-6 bg-white p-2 rounded-xl border border-amber-200 shadow-xs">
+                                              <label className="text-[9px] font-bold text-amber-800 block mb-0.5 truncate">轉機機場名稱</label>
+                                              <AutoWrapInput autoComplete="off" value={flightTransitCity} onChange={e => setFlightTransitCity(e.target.value)} className="w-full text-sm font-bold text-cocoa outline-none bg-transparent" placeholder="例如：杜拜國際機場"/>
+                                          </div>
+                                          <div className="col-span-3 bg-white p-2 rounded-xl border border-amber-200 shadow-xs">
+                                              <label className="text-[9px] font-bold text-amber-800 block mb-0.5 truncate">航廈 (可選)</label>
+                                              <AutoWrapInput autoComplete="off" value={flightTransitTerminal} onChange={e => setFlightTransitTerminal(e.target.value.toUpperCase())} className="w-full text-sm font-bold text-cocoa text-center uppercase outline-none bg-transparent" placeholder="T3"/>
                                           </div>
                                       </div>
                                       <div className="grid grid-cols-2 gap-2">
@@ -1848,17 +2040,58 @@ export const AddScheduleModal = ({
 
              {/* Photo Upload Section */}
              <div className="bg-white p-4 rounded-2xl border-2 border-beige-dark shadow-sm space-y-4 min-w-0 overflow-hidden">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                    <label className="text-xs font-black text-cocoa flex items-center gap-1.5">
                       <Camera size={14} className="text-sage" />
                       <span>相片 / 景點圖式</span>
                    </label>
-                   {images.length > 0 && (
+                   {(images.length > 0 || sharedImages.length > 0) && (
                       <span className="text-[10px] font-bold text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">
-                         已選 {images.length} 張相片
+                         {sharedImages.length > 0
+                           ? `自有 ${images.length} · 共用 ${sharedImages.length}（${sharedQuota.totalUsed}/${DEFAULT_MAX_IMAGES_PER_ITEM}）`
+                           : `已選 ${images.length} 張相片`}
                       </span>
                    )}
                 </div>
+
+                {/* Shared photo picker trigger */}
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    disabled={!hasEligibleSharedSources || isReadOnly}
+                    onClick={() => hasEligibleSharedSources && !isReadOnly && setIsSharedPickerOpen(true)}
+                    className={`w-full py-2.5 px-3.5 rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                      hasEligibleSharedSources && !isReadOnly
+                        ? 'bg-[#EEF6F0] border-[#CFE1D3] text-[#3F6347] hover:bg-sage hover:text-white hover:border-sage cursor-pointer'
+                        : 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <Link2 size={14} />
+                    <span>從同類型卡片選用照片</span>
+                  </button>
+                  {!hasEligibleSharedSources && (
+                    <p className="text-[11px] font-bold text-gray-400 px-1">
+                      目前沒有同類型的其他卡片或預訂有照片
+                    </p>
+                  )}
+                </div>
+
+                {/* Dangling shared photo warning (only after all 4 collections loaded) */}
+                {sourcesLoaded && effectivePreview.dangling.length > 0 && (
+                  <div className="p-2.5 rounded-xl border border-amber-200 bg-amber-50 flex items-center justify-between gap-2 text-xs font-bold text-amber-800">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlertCircle size={14} className="flex-shrink-0 text-amber-600" />
+                      <span>有 {effectivePreview.dangling.length} 張共用照片的來源已不存在</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleClearDanglingRefs}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-800 hover:bg-amber-100 text-[11px] font-black flex-shrink-0 cursor-pointer"
+                    >
+                      清除
+                    </button>
+                  </div>
+                )}
 
                 <input
                    ref={fileInputRef}
@@ -1891,10 +2124,10 @@ export const AddScheduleModal = ({
                   </div>
                 )}
 
-                {/* Uploaded Images List with Reorder Controls */}
+                {/* Uploaded Own Images + Resolved Shared Images in the same row */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                    {images.map((img, idx) => (
-                      <div key={idx} className="relative group rounded-xl overflow-hidden border-2 border-beige-dark bg-gray-50 shadow-xs flex flex-col">
+                      <div key={`own-${idx}`} className="relative group rounded-xl overflow-hidden border-2 border-beige-dark bg-gray-50 shadow-xs flex flex-col">
                          <div className="relative aspect-video w-full overflow-hidden bg-black/5">
                             <img 
                                src={img} 
@@ -1911,7 +2144,7 @@ export const AddScheduleModal = ({
                                <button
                                   type="button"
                                   onClick={() => handleSetMainImage(idx)}
-                                  className="absolute top-1 left-1 bg-black/60 hover:bg-sage text-white text-[9px] font-black px-1.5 py-0.5 rounded shadow-sm transition-colors flex items-center gap-0.5"
+                                  className="absolute top-1 left-1 bg-black/60 hover:bg-sage text-white text-[9px] font-black px-1.5 py-0.5 rounded shadow-sm transition-colors flex items-center gap-0.5 cursor-pointer"
                                   title="設為首張主圖"
                                >
                                   <Star size={9} /> 設為主圖
@@ -1920,7 +2153,7 @@ export const AddScheduleModal = ({
                             <button
                                type="button"
                                onClick={() => handleRemoveImage(idx)}
-                               className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-red-500 transition-colors shadow-sm"
+                               className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-red-500 transition-colors shadow-sm cursor-pointer"
                                title="刪除相片"
                             >
                                <X size={11} strokeWidth={2.5} />
@@ -1933,7 +2166,7 @@ export const AddScheduleModal = ({
                                type="button"
                                disabled={idx === 0}
                                onClick={() => handleMoveImage(idx, 'left')}
-                               className={`px-2 py-0.5 rounded flex items-center gap-0.5 font-bold transition-colors ${idx === 0 ? 'text-gray-300 cursor-not-allowed' : 'hover:bg-sage/10 text-cocoa hover:text-sage'}`}
+                               className={`px-2 py-0.5 rounded flex items-center gap-0.5 font-bold transition-colors ${idx === 0 ? 'text-gray-300 cursor-not-allowed' : 'hover:bg-sage/10 text-cocoa hover:text-sage cursor-pointer'}`}
                                title="往前移"
                             >
                                <ArrowLeft size={11} /> 往左
@@ -1943,7 +2176,7 @@ export const AddScheduleModal = ({
                                type="button"
                                disabled={idx === images.length - 1}
                                onClick={() => handleMoveImage(idx, 'right')}
-                               className={`px-2 py-0.5 rounded flex items-center gap-0.5 font-bold transition-colors ${idx === images.length - 1 ? 'text-gray-300 cursor-not-allowed' : 'hover:bg-sage/10 text-cocoa hover:text-sage'}`}
+                               className={`px-2 py-0.5 rounded flex items-center gap-0.5 font-bold transition-colors ${idx === images.length - 1 ? 'text-gray-300 cursor-not-allowed' : 'hover:bg-sage/10 text-cocoa hover:text-sage cursor-pointer'}`}
                                title="往後移"
                             >
                                往右 <ArrowRight size={11} />
@@ -1952,27 +2185,75 @@ export const AddScheduleModal = ({
                       </div>
                    ))}
 
+                   {effectivePreview.resolvedShared.map((entry) => {
+                      if (!entry.url) return null;
+                      const isMainShared = images.length === 0 && effectivePreview.images[0] === entry.url;
+                      return (
+                        <div key={`shared-${entry.refIndex}-${entry.ref.fromId}-${entry.ref.hash}`} className="relative rounded-xl overflow-hidden border-2 border-[#CFE1D3] bg-[#F7FAF7] shadow-xs flex flex-col">
+                          <div className="relative aspect-video w-full overflow-hidden bg-black/5">
+                            <img
+                              src={entry.url}
+                              alt={`共用相片（${entry.sourceLabel}）`}
+                              className="w-full h-full object-cover"
+                              style={{ objectPosition: isMainShared ? `center ${photoOffsetY}%` : 'center center' }}
+                              referrerPolicy="no-referrer"
+                            />
+                            <span className="absolute top-1 left-1 bg-[#4A6F52] text-white text-[9px] font-black px-1.5 py-0.5 rounded shadow-sm flex items-center gap-0.5">
+                              <Link2 size={9} /> 共用
+                            </span>
+                          </div>
+                          <div className="p-1.5 bg-white border-t border-[#D8E6DA] flex flex-col gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handlePromoteSharedToOwn(entry.refIndex)}
+                              disabled={isPromotingIndex !== null}
+                              className="w-full py-1 px-1.5 rounded-lg bg-[#EEF6F0] hover:bg-sage hover:text-white text-[#3F6347] text-[10px] font-black flex items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {isPromotingIndex === entry.refIndex ? (
+                                <Loader2 size={10} className="animate-spin" />
+                              ) : (
+                                <Download size={10} />
+                              )}
+                              <span>變成這張卡自己的一份</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSharedRef(entry.refIndex)}
+                              className="w-full py-1 px-1.5 rounded-lg bg-gray-50 hover:bg-red-50 text-gray-500 hover:text-red-500 text-[10px] font-bold transition-colors cursor-pointer"
+                            >
+                              取消共用
+                            </button>
+                          </div>
+                        </div>
+                      );
+                   })}
+
                    <button
                       type="button"
-                      disabled={isUploadingImage}
+                      disabled={isUploadingImage || sharedQuota.atLimit}
                       onClick={() => fileInputRef.current?.click()}
-                      className={`${images.length === 0 ? 'col-span-full' : ''} min-h-[90px] rounded-xl border-2 border-dashed border-sage/60 hover:border-sage bg-sage/5 hover:bg-sage/10 flex flex-col items-center justify-center gap-1 text-sage transition-all ${isUploadingImage ? 'opacity-60 cursor-wait' : 'cursor-pointer active:scale-95'}`}
+                      className={`${images.length === 0 && effectivePreview.resolvedShared.every(r => !r.url) ? 'col-span-full' : ''} min-h-[90px] rounded-xl border-2 border-dashed border-sage/60 hover:border-sage bg-sage/5 hover:bg-sage/10 flex flex-col items-center justify-center gap-1 text-sage transition-all ${isUploadingImage ? 'opacity-60 cursor-wait' : sharedQuota.atLimit ? 'opacity-45 cursor-not-allowed border-gray-300 text-gray-400 bg-gray-50 hover:bg-gray-50 hover:border-gray-300' : 'cursor-pointer active:scale-95'}`}
                    >
                       {isUploadingImage ? (
                          <>
                             <Loader2 size={20} className="animate-spin text-sage" />
                             <span className="text-[10px] font-black">{uploadProgressText ? `處理中 (${uploadProgressText})` : '處理中...'}</span>
                          </>
+                      ) : sharedQuota.atLimit ? (
+                         <>
+                            <AlertCircle size={18} />
+                            <span className="text-[10px] font-black">已達 {DEFAULT_MAX_IMAGES_PER_ITEM} 張上限</span>
+                         </>
                       ) : (
                          <>
                             <Upload size={20} />
-                            <span className="text-[10px] font-black">{images.length === 0 ? '上傳相片' : '加更多相片'}</span>
+                            <span className="text-[10px] font-black">{images.length === 0 && sharedImages.length === 0 ? '上傳相片' : '加更多相片'}</span>
                          </>
                       )}
                    </button>
                 </div>
 
-                {images.length > 0 && (
+                {effectivePreview.images.length > 0 && (
                    <div className="pt-3 border-t border-beige-dark space-y-3.5">
                       {/* Placement Selector */}
                       <div className="space-y-1.5">
@@ -2046,7 +2327,7 @@ export const AddScheduleModal = ({
                          {/* Live Preview Box */}
                          <div className="relative w-full h-32 rounded-xl overflow-hidden border-2 border-sage/40 bg-gray-100 shadow-inner">
                             <img 
-                               src={images[0]} 
+                               src={effectivePreview.images[0]} 
                                alt="視野預覽" 
                                className="w-full h-full object-cover transition-[object-position] duration-150"
                                style={{ objectPosition: `center ${photoOffsetY}%` }}
@@ -2184,6 +2465,21 @@ export const AddScheduleModal = ({
       </div>
     </div>
 
+      <SharedPhotoPickerModal
+        isOpen={isSharedPickerOpen}
+        onClose={() => setIsSharedPickerOpen(false)}
+        onApply={(nextRefs) => {
+          setSharedImages(nextRefs);
+          setImageNotice(null);
+        }}
+        itemType={selectedType}
+        excludeItemId={initialData?.id ?? null}
+        isCarRental={selectedType === 'transport' && transportMode === 'rental'}
+        ownCount={images.length}
+        initialSharedImages={sharedImages}
+        sources={resolvedImageSources}
+      />
+
       <DeleteItemConfirmModal 
         isOpen={isDeleteScheduleConfirmOpen} 
         onClose={() => setIsDeleteScheduleConfirmOpen(false)} 
@@ -2194,7 +2490,28 @@ export const AddScheduleModal = ({
             onClose();
           }
         }} 
-        title={initialData?.title || '此行程項目'} 
+        title={initialData?.title || '此行程項目'}
+        warningMessage={
+          itemDeleteRefCount > 0
+            ? `有 ${itemDeleteRefCount} 張行程卡共用了這份資料的照片，刪除後那些卡片會失去這些照片。`
+            : undefined
+        }
+        confirmLabel={itemDeleteRefCount > 0 ? '仍要刪除' : '刪除'}
+        zIndex="z-[190]"
+      />
+
+      <DeleteItemConfirmModal
+        isOpen={photoToDeleteConfirm !== null}
+        onClose={() => setPhotoToDeleteConfirm(null)}
+        onConfirm={confirmRemoveReferencedImage}
+        title="這張相片"
+        warningMessage={
+          photoToDeleteConfirm
+            ? `有 ${photoToDeleteConfirm.refCount} 張卡片共用了這張照片，刪除後那些卡片會失去這張照片。`
+            : undefined
+        }
+        confirmLabel="仍要刪除"
+        zIndex="z-[190]"
       />
 
       <DeleteItemConfirmModal 
@@ -2202,6 +2519,7 @@ export const AddScheduleModal = ({
         onClose={() => setExpenseToDelete(null)} 
         onConfirm={confirmRemoveExpense}
         title="此筆費用項目"
+        zIndex="z-[190]"
       />
     </>
   );

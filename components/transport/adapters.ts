@@ -53,8 +53,9 @@ export const bookingFlightToTransport = (flight: BookingFlight): TransportItemMo
 
   const originNode: LocationNode = {
     name: flight.originCity || flight.origin || '出發地',
-    code: (flight.origin || flight.departureAirport || 'DEP').toUpperCase(),
+    code: (flight.origin || flight.departureAirport || '').toUpperCase(),
     city: flight.originCity || '',
+    terminal: (flight.originTerminal || '').trim() || undefined,
     time: depTime,
     date: depDate,
     timeZoneLabel: '出發時間',
@@ -62,8 +63,9 @@ export const bookingFlightToTransport = (flight: BookingFlight): TransportItemMo
 
   const destNode: LocationNode = {
     name: flight.destCity || flight.dest || '目的地',
-    code: (flight.dest || flight.arrivalAirport || 'ARR').toUpperCase(),
+    code: (flight.dest || flight.arrivalAirport || '').toUpperCase(),
     city: flight.destCity || '',
+    terminal: (flight.destTerminal || '').trim() || undefined,
     time: arrTime,
     date: arrDate,
     timeZoneLabel: '抵達時間',
@@ -78,8 +80,9 @@ export const bookingFlightToTransport = (flight: BookingFlight): TransportItemMo
     const autoTransitDuration = calculateDurationBetweenTimes(transitArrTime, transitDepTime);
     const transitNode: LocationNode = {
       name: flight.transitCity || flight.transitAirport || '轉機地',
-      code: (flight.transitAirport || 'TRN').toUpperCase(),
+      code: (flight.transitAirport || '').toUpperCase() || undefined,
       city: flight.transitCity || '',
+      terminal: (flight.transitTerminal || '').trim() || undefined,
       time: transitArrTime,
       timeZoneLabel: '轉機節點',
     };
@@ -193,19 +196,30 @@ export const bookingFlightToTransport = (flight: BookingFlight): TransportItemMo
     const retDepTime = flight.returnDate ? flight.returnDate.slice(11, 16) : '';
     const retArrTime = flight.returnArrivalDate ? flight.returnArrivalDate.slice(11, 16) : '';
 
+    const retAirline = (flight.returnAirline || '').trim() || flight.airline || '航空公司';
+    const retCode = ((flight.returnCode || '').trim() || flight.code || 'FLIGHT').toUpperCase();
+    const retOriginCodeRaw = (flight.returnOrigin || '').trim();
+    const retDestCodeRaw = (flight.returnDest || '').trim();
+    const retOriginCityVal =
+      (flight.returnOriginCity || '').trim() || (retOriginCodeRaw ? '' : flight.destCity) || '';
+    const retDestCityVal =
+      (flight.returnDestCity || '').trim() || (retDestCodeRaw ? '' : flight.originCity) || '';
+
     const retOriginNode: LocationNode = {
-      name: flight.destCity || flight.dest || '出發地',
-      code: (flight.dest || flight.arrivalAirport || 'DEP').toUpperCase(),
-      city: flight.destCity || '',
+      name: retOriginCityVal || retOriginCodeRaw || flight.destCity || flight.dest || '出發地',
+      code: (retOriginCodeRaw || flight.dest || flight.arrivalAirport || '').toUpperCase(),
+      city: retOriginCityVal,
+      terminal: (flight.returnOriginTerminal || '').trim() || undefined,
       time: retDepTime || '',
       date: retDepDate,
       timeZoneLabel: '出發時間',
     };
 
     const retDestNode: LocationNode = {
-      name: flight.originCity || flight.origin || '目的地',
-      code: (flight.origin || flight.departureAirport || 'ARR').toUpperCase(),
-      city: flight.originCity || '',
+      name: retDestCityVal || retDestCodeRaw || flight.originCity || flight.origin || '目的地',
+      code: (retDestCodeRaw || flight.origin || flight.departureAirport || '').toUpperCase(),
+      city: retDestCityVal,
+      terminal: (flight.returnDestTerminal || '').trim() || undefined,
       time: retArrTime || '',
       date: retArrDate,
       timeZoneLabel: '抵達時間',
@@ -219,8 +233,9 @@ export const bookingFlightToTransport = (flight: BookingFlight): TransportItemMo
       const autoRetDuration = calculateDurationBetweenTimes(retTransitArrTime, retTransitDepTime);
       const retTransitNode: LocationNode = {
         name: flight.returnTransitCity || flight.returnTransitAirport || '回程轉機地',
-        code: (flight.returnTransitAirport || 'TRN').toUpperCase(),
+        code: (flight.returnTransitAirport || '').toUpperCase() || undefined,
         city: flight.returnTransitCity || '',
+        terminal: (flight.returnTransitTerminal || '').trim() || undefined,
         time: retTransitArrTime,
         timeZoneLabel: '轉機節點',
       };
@@ -231,7 +246,7 @@ export const bookingFlightToTransport = (flight: BookingFlight): TransportItemMo
         departureTime: retTransitDepTime,
         duration: flight.returnTransitDuration || autoRetDuration || '',
         nextServiceNumber: flight.returnTransitFlightCode?.toUpperCase() || '',
-        nextOperator: flight.airline || '',
+        nextOperator: retAirline,
         nextTransportType: 'flight',
         transferType: 'flight',
         note: '回程轉機銜接',
@@ -240,8 +255,8 @@ export const bookingFlightToTransport = (flight: BookingFlight): TransportItemMo
       inboundSegments.push({
         id: `${flight.id}-return-leg-1`,
         type: 'flight',
-        operator: flight.airline || '航空公司',
-        serviceNumber: flight.code?.toUpperCase() || 'FLIGHT',
+        operator: retAirline,
+        serviceNumber: retCode,
         departure: retOriginNode,
         arrival: { ...retTransitNode, time: retTransitArrTime },
         transferAfter: retTransferInfo,
@@ -258,8 +273,8 @@ export const bookingFlightToTransport = (flight: BookingFlight): TransportItemMo
       inboundSegments.push({
         id: `${flight.id}-return-leg-2`,
         type: 'flight',
-        operator: flight.airline || '航空公司',
-        serviceNumber: (flight.returnTransitFlightCode || flight.code || 'FLIGHT').toUpperCase(),
+        operator: retAirline,
+        serviceNumber: (flight.returnTransitFlightCode || retCode).toUpperCase(),
         departure: { ...retTransitNode, time: retTransitDepTime },
         arrival: retDestNode,
         duration: flight.returnSecondLegDuration || '',
@@ -275,8 +290,8 @@ export const bookingFlightToTransport = (flight: BookingFlight): TransportItemMo
       inboundSegments.push({
         id: `${flight.id}-return-direct`,
         type: 'flight',
-        operator: flight.airline || '航空公司',
-        serviceNumber: flight.code?.toUpperCase() || 'FLIGHT',
+        operator: retAirline,
+        serviceNumber: retCode,
         departure: retOriginNode,
         arrival: retDestNode,
         duration: flight.returnDuration || '直飛',
@@ -293,9 +308,9 @@ export const bookingFlightToTransport = (flight: BookingFlight): TransportItemMo
     const inboundItem: TransportItemModel = {
       id: `flight-${flight.id}-inbound`,
       type: 'flight',
-      title: `${flight.airline} ${flight.code} (回程)`.trim(),
-      operator: flight.airline || '航空公司',
-      serviceNumber: flight.code?.toUpperCase() || 'FLIGHT',
+      title: `${retAirline} ${retCode} (回程)`.trim(),
+      operator: retAirline,
+      serviceNumber: retCode,
       totalDuration: flight.returnDuration || '',
       directionType: 'inbound',
       segments: inboundSegments,
@@ -586,15 +601,21 @@ export const scheduleItemToTransport = (
 
   if (item.type === 'flight' && item.flightDetails) {
     const f = item.flightDetails;
+    const depCode = (f.departureCode || '').trim().toUpperCase();
+    const arrCode = (f.arrivalCode || '').trim().toUpperCase();
     const originNode: LocationNode = {
       name: f.departureAirport || '出發地',
-      code: f.departureAirport?.toUpperCase() || 'DEP',
+      code: depCode || undefined,
+      city: f.departureAirport || '',
+      terminal: (f.departureTerminal || '').trim() || undefined,
       time: f.departureTime || item.time || '',
       date: f.departureDate || item.date || '',
     };
     const destNode: LocationNode = {
       name: f.arrivalAirport || '目的地',
-      code: f.arrivalAirport?.toUpperCase() || 'ARR',
+      code: arrCode || undefined,
+      city: f.arrivalAirport || '',
+      terminal: (f.arrivalTerminal || '').trim() || undefined,
       time: f.arrivalTime || '',
       date: f.arrivalDate || '',
     };
@@ -606,8 +627,9 @@ export const scheduleItemToTransport = (
       const autoTransitDuration = calculateDurationBetweenTimes(transitArrTime, transitDepTime);
       const transitNode: LocationNode = {
         name: f.transitCity || f.transitAirport || '轉機地',
-        code: f.transitAirport?.toUpperCase() || 'TRN',
+        code: (f.transitAirport || '').trim().toUpperCase() || undefined,
         city: f.transitCity || '',
+        terminal: (f.transitTerminal || '').trim() || undefined,
         time: transitArrTime,
       };
       segments.push({

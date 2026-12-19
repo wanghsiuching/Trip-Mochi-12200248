@@ -168,11 +168,16 @@ export interface FlightDetails {
   departureTime?: string;
   arrivalDate?: string;
   arrivalTime?: string;
+  departureCode?: string;
   departureAirport?: string;
+  departureTerminal?: string;
+  arrivalCode?: string;
   arrivalAirport?: string;
+  arrivalTerminal?: string;
   hasTransit?: boolean;
   transitAirport?: string;
   transitCity?: string;
+  transitTerminal?: string;
   transitArrivalTime?: string;
   transitDepartureTime?: string;
   transitDuration?: string;
@@ -226,6 +231,15 @@ export interface SpotDetails {
   isPotential?: boolean;
 }
 
+export type SharedImageBookingCollection = 'flights' | 'accommodations' | 'carRentals';
+
+export interface SharedImageRef {
+  src: 'schedule' | 'booking';
+  col?: SharedImageBookingCollection; // required when src === 'booking'
+  fromId: string; // source ScheduleItem id or booking doc id
+  hash: string;   // 8-char lowercase hex FNV-1a 32-bit fingerprint
+}
+
 export interface ScheduleItem {
   id: string;
   order?: number; // 順序編號 (保證自訂調換順序後持久化存儲)
@@ -256,6 +270,7 @@ export interface ScheduleItem {
   naverMapUrl?: string;
   note?: string;
   images?: string[];
+  sharedImages?: SharedImageRef[];
   photoPlacement?: 'top' | 'middle' | 'bottom';
   photoOffsetY?: number;
 }
@@ -375,6 +390,18 @@ export interface BookingFlight {
   arrivalDate: string;
   returnDate?: string;
   returnArrivalDate?: string;
+  returnAirline?: string;
+  returnCode?: string;
+  returnOrigin?: string;
+  returnOriginCity?: string;
+  returnDest?: string;
+  returnDestCity?: string;
+  originTerminal?: string;
+  destTerminal?: string;
+  transitTerminal?: string;
+  returnOriginTerminal?: string;
+  returnDestTerminal?: string;
+  returnTransitTerminal?: string;
   origin: string;
   originCity: string;
   dest: string;

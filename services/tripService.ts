@@ -1011,7 +1011,8 @@ export const deleteJournalItem = async (tripId: string, journalId: number | stri
 export const subscribeToTrip = (
   tripId: string,
   onUpdate: (data: any) => void,
-  onPermissionDenied?: (error: unknown) => void
+  onPermissionDenied?: (error: unknown) => void,
+  onSourcesLoaded?: (loaded: boolean) => void
 ) => {
   try {
     const tripRef = doc(db, 'trips', tripId);
@@ -1177,7 +1178,12 @@ export const subscribeToTrip = (
       onUpdate(combined);
     };
 
+    let sourcesLoadedNotified = false;
     const tryInitialNotify = () => {
+      if (!sourcesLoadedNotified && hasScheduleCol && hasFlightsCol && hasAccCol && hasCarCol) {
+        sourcesLoadedNotified = true;
+        onSourcesLoaded?.(true);
+      }
       if (initialSyncComplete) {
         notifyCombined();
         return;

@@ -101,6 +101,21 @@ export const FlightTransportCard: React.FC<FlightTransportCardProps> = ({
   const rawTransitCity =
     transferInfo?.location?.city ||
     (isInbound ? item.rawBookingFlight?.returnTransitCity : item.rawBookingFlight?.transitCity);
+  const depTerminal = (
+    rawDep?.terminal ||
+    (isInbound ? item.rawBookingFlight?.returnOriginTerminal : item.rawBookingFlight?.originTerminal) ||
+    ''
+  ).trim();
+  const arrTerminal = (
+    rawArr?.terminal ||
+    (isInbound ? item.rawBookingFlight?.returnDestTerminal : item.rawBookingFlight?.destTerminal) ||
+    ''
+  ).trim();
+  const transitTerminal = (
+    transferInfo?.location?.terminal ||
+    (isInbound ? item.rawBookingFlight?.returnTransitTerminal : item.rawBookingFlight?.transitTerminal) ||
+    ''
+  ).trim();
   // 若轉機城市欄位被瀏覽器自動填入航空公司名稱（如阿聯酋航空），自動改回由機場代碼解析出的城市名稱
   const trimmedTransitCity = (rawTransitCity || '').trim();
   const isAutofilledAirline =
@@ -350,7 +365,7 @@ export const FlightTransportCard: React.FC<FlightTransportCardProps> = ({
                         </span>
                       </div>
                       <div className="text-xs sm:text-[13px] text-[#6E645B] font-bold mt-0.5 leading-snug break-words">
-                        {depDisplay.subName}
+                        {depDisplay.subName}{depTerminal ? ` · ${depTerminal}` : ''}
                       </div>
                       {depDateLabel && (
                         <div className="text-[15px] font-black text-[#4A6F52] font-sans tabular-nums tracking-tight leading-tight mt-1.5">
@@ -380,7 +395,7 @@ export const FlightTransportCard: React.FC<FlightTransportCardProps> = ({
                         </span>
                       </div>
                       <div className="text-xs sm:text-[13px] text-[#6E645B] font-bold mt-0.5 leading-snug break-words">
-                        {transitDisplay.subName}
+                        {transitDisplay.subName}{transitTerminal ? ` · ${transitTerminal}` : ''}
                       </div>
                       {transitArrDateLabel && (
                         <div className="text-[15px] font-black text-[#4A6F52] font-sans tabular-nums tracking-tight leading-tight mt-1.5">
@@ -426,7 +441,7 @@ export const FlightTransportCard: React.FC<FlightTransportCardProps> = ({
                           <span>轉機資訊</span>
                         </span>
                         <span className="text-sm sm:text-[15px] font-black text-[#3A2B18]">
-                          {transitDisplay.city} {transitDisplay.code}
+                          {transitDisplay.city} {transitDisplay.code}{transitTerminal ? ` · ${transitTerminal}` : ''}
                         </span>
                       </div>
 
@@ -486,7 +501,7 @@ export const FlightTransportCard: React.FC<FlightTransportCardProps> = ({
                         </span>
                       </div>
                       <div className="text-xs sm:text-[13px] text-[#6E645B] font-bold mt-0.5 leading-snug break-words">
-                        {transitDisplay.subName}
+                        {transitDisplay.subName}{transitTerminal ? ` · ${transitTerminal}` : ''}
                       </div>
                       {transitDepDateLabel && (
                         <div className="text-[15px] font-black text-[#4A6F52] font-sans tabular-nums tracking-tight leading-tight mt-1.5">
@@ -521,7 +536,7 @@ export const FlightTransportCard: React.FC<FlightTransportCardProps> = ({
                         </span>
                       </div>
                       <div className="text-xs sm:text-[13px] text-[#6E645B] font-bold mt-0.5 leading-snug break-words">
-                        {arrDisplay.subName}
+                        {arrDisplay.subName}{arrTerminal ? ` · ${arrTerminal}` : ''}
                       </div>
                       {arrDateLabel && (
                         <div className="text-[15px] font-black text-[#4A6F52] font-sans tabular-nums tracking-tight leading-tight mt-1.5">
@@ -576,7 +591,7 @@ export const FlightTransportCard: React.FC<FlightTransportCardProps> = ({
                       </span>
                     </div>
                     <div className="text-xs sm:text-[13px] text-[#6E645B] font-bold mt-0.5 leading-snug break-words">
-                      {depDisplay.subName}
+                      {depDisplay.subName}{depTerminal ? ` · ${depTerminal}` : ''}
                     </div>
                     {depDateLabel && (
                       <div className="text-[15px] font-black text-[#4A6F52] font-sans tabular-nums tracking-tight leading-tight mt-1.5">
@@ -606,7 +621,7 @@ export const FlightTransportCard: React.FC<FlightTransportCardProps> = ({
                       </span>
                     </div>
                     <div className="text-xs sm:text-[13px] text-[#6E645B] font-bold mt-0.5 leading-snug break-words">
-                      {arrDisplay.subName}
+                      {arrDisplay.subName}{arrTerminal ? ` · ${arrTerminal}` : ''}
                     </div>
                     {arrDateLabel && (
                       <div className="text-[15px] font-black text-[#4A6F52] font-sans tabular-nums tracking-tight leading-tight mt-1.5">

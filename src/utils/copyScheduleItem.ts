@@ -1,5 +1,8 @@
-import type { ScheduleItem } from '../../types';
+import type { ScheduleItem, SharedImageRef } from '../../types';
 import { resolveStayDetails, resolveTransitDetails, formatTicketAmount } from './splitCost';
+import { fingerprintImage } from '../../utils/imageFingerprint';
+import { sanitizeSharedImageRefs } from '../../utils/sharedImages';
+import { DEFAULT_MAX_IMAGES_PER_ITEM } from '../../utils/imageService';
 
 export interface ScheduleItemCostSummary {
   hasCost: boolean;
@@ -290,7 +293,8 @@ export function doesScheduleItemHaveCost(item: ScheduleItem | null): boolean {
 export function buildCopiedScheduleItem(
   item: ScheduleItem,
   targetDate: string,
-  includeCost: boolean
+  includeCost: boolean,
+  sharePhotos: boolean = false
 ): Omit<ScheduleItem, 'id'> {
   const {
     id: _ignoredId,
@@ -303,6 +307,28 @@ export function buildCopiedScheduleItem(
     ...rest,
     date: targetDate,
   };
+
+  if (sharePhotos) {
+    const ownImages = Array.isArray(item.images)
+      ? item.images.filter((img): img is string => typeof img === 'string' && img.length > 0)
+      : [];
+    const existingRefs = Array.isArray(item.sharedImages) ? item.sharedImages : [];
+    if (ownImages.length > 0) {
+      const sourceRefs: SharedImageRef[] = ownImages.map((img) => ({
+        src: 'schedule',
+        fromId: String(item.id),
+        hash: fingerprintImage(img),
+      }));
+      const merged = sanitizeSharedImageRefs([...sourceRefs, ...existingRefs]);
+      const capped = merged ? merged.slice(0, DEFAULT_MAX_IMAGES_PER_ITEM) : undefined;
+      copied.images = [];
+      if (capped && capped.length > 0) {
+        copied.sharedImages = capped;
+      } else {
+        delete copied.sharedImages;
+      }
+    }
+  }
 
   if (includeCost || !getScheduleItemCostSummary(item).hasCost) {
     return copied;

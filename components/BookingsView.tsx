@@ -6,8 +6,9 @@ import {
   Calendar as CalendarIcon, ArrowRightLeft, Users, Clock, DollarSign, 
   Trash2, Moon, Sparkles, Building, CheckCircle2, TrendingUp, HelpCircle, Camera, Check, Loader2
 } from 'lucide-react';
-import { BookingFlight, BookingAccommodation, BookingCarRental, BookingTicket, Currency, Member } from '../types';
-import { ToggleSwitch, PhotoUploadSection } from './modals';
+import { BookingFlight, BookingAccommodation, BookingCarRental, BookingTicket, Currency, Member, ScheduleItem, SharedImageBookingCollection } from '../types';
+import { ToggleSwitch, PhotoUploadSection, DeleteItemConfirmModal } from './modals';
+import { countReferencesToSource, getBookingDisplayLabel } from '../utils/sharedImages';
 import { DateTimePickerField, TimePickerField, DatePickerField } from './TimePickerComponents';
 import { TransportCard } from './transport/TransportCard';
 import { bookingFlightToTransport } from './transport/adapters';
@@ -46,6 +47,7 @@ interface BookingsViewProps {
   onUpdateTicket: (ticket: BookingTicket) => Promise<void> | void;
   onDeleteTicket: (id: string | number) => Promise<void> | void;
   isReadOnly?: boolean;
+  scheduleItems?: ScheduleItem[];
 }
 
 export const BookingsView: React.FC<BookingsViewProps> = ({ 
@@ -55,6 +57,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
     onUpdateAccommodation, onDeleteAccommodation, onAddAccommodation, 
     onAddCar, onUpdateCar, onDeleteCar, onAddTicket, onUpdateTicket, onDeleteTicket,
     isReadOnly = false,
+    scheduleItems = [],
 }) => {
   const [subTab, setSubTab] = useState<'flight' | 'hotel' | 'car'>('flight');
 
@@ -72,6 +75,39 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [localLightbox, setLocalLightbox] = useState<{ images: string[]; index: number } | null>(null);
+  const [pendingReferencedDelete, setPendingReferencedDelete] = useState<{
+    col: SharedImageBookingCollection;
+    id: string | number;
+    label: string;
+    refCount: number;
+    closeModalAfter?: boolean;
+  } | null>(null);
+
+  const executeBookingDelete = async (
+    col: SharedImageBookingCollection,
+    id: string | number,
+    closeModalAfter?: boolean
+  ) => {
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      if (col === 'flights') {
+        await onDeleteFlight(id);
+        if (closeModalAfter) setShowFlightModal(false);
+      } else if (col === 'accommodations') {
+        await onDeleteAccommodation(id);
+        if (closeModalAfter) setShowAccModal(false);
+      } else {
+        await onDeleteCar(id);
+        if (closeModalAfter) setShowCarModal(false);
+      }
+    } catch (err: any) {
+      console.error('刪除預訂失敗:', err);
+      setSaveError(formatTripErrorMessage(err, '刪除失敗，請稍後再試。'));
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const openLightbox = (images: string[], index: number) => {
     if (onOpenLightbox) {
@@ -307,18 +343,24 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
 
   const deleteFlight = async () => {
       if (isReadOnly || !editingFlight || isSaving) return;
+      const refCount = countReferencesToSource({
+          scheduleItems,
+          src: 'booking',
+          col: 'flights',
+          fromId: editingFlight.id,
+      });
+      if (refCount > 0) {
+          setPendingReferencedDelete({
+              col: 'flights',
+              id: editingFlight.id,
+              label: getBookingDisplayLabel('flights', editingFlight),
+              refCount,
+              closeModalAfter: true,
+          });
+          return;
+      }
       if (window.confirm('確定刪除此航班？')) {
-          setIsSaving(true);
-          setSaveError(null);
-          try {
-              await onDeleteFlight(editingFlight.id);
-              setShowFlightModal(false);
-          } catch (err: any) {
-              console.error('刪除航班失敗:', err);
-              setSaveError(formatTripErrorMessage(err, '刪除失敗，請稍後再試。'));
-          } finally {
-              setIsSaving(false);
-          }
+          await executeBookingDelete('flights', editingFlight.id, true);
       }
   };
 
@@ -540,18 +582,24 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
 
   const deleteCar = async () => {
       if (isReadOnly || !editingCar || isSaving) return;
+      const refCount = countReferencesToSource({
+          scheduleItems,
+          src: 'booking',
+          col: 'carRentals',
+          fromId: editingCar.id,
+      });
+      if (refCount > 0) {
+          setPendingReferencedDelete({
+              col: 'carRentals',
+              id: editingCar.id,
+              label: getBookingDisplayLabel('carRentals', editingCar),
+              refCount,
+              closeModalAfter: true,
+          });
+          return;
+      }
       if (window.confirm('確定刪除此租車紀錄？')) {
-          setIsSaving(true);
-          setSaveError(null);
-          try {
-              await onDeleteCar(editingCar.id);
-              setShowCarModal(false);
-          } catch (err: any) {
-              console.error('刪除租車失敗:', err);
-              setSaveError(formatTripErrorMessage(err, '刪除失敗，請稍後再試。'));
-          } finally {
-              setIsSaving(false);
-          }
+          await executeBookingDelete('carRentals', editingCar.id, true);
       }
   };
 
@@ -623,7 +671,25 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                                 item={item}
                                                 defaultExpanded={false}
                                                 onEdit={isReadOnly ? undefined : () => openFlightEdit(flight)}
-                                                onDelete={isReadOnly ? undefined : () => onDeleteFlight(flight.id)}
+                                                onDelete={isReadOnly ? undefined : () => {
+                                                    const refCount = countReferencesToSource({
+                                                        scheduleItems,
+                                                        src: 'booking',
+                                                        col: 'flights',
+                                                        fromId: flight.id,
+                                                    });
+                                                    if (refCount > 0) {
+                                                        setPendingReferencedDelete({
+                                                            col: 'flights',
+                                                            id: flight.id,
+                                                            label: getBookingDisplayLabel('flights', flight),
+                                                            refCount,
+                                                            closeModalAfter: false,
+                                                        });
+                                                        return;
+                                                    }
+                                                    onDeleteFlight(flight.id);
+                                                }}
                                                 onOpenLightbox={openLightbox}
                                             />
                                         ))}
@@ -1032,9 +1098,14 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                             ))}
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2">
-                            <AutoWrapInput autoComplete="off" value={editingFlight.airline} onChange={e => setEditingFlight({...editingFlight, airline: e.target.value})} className="w-full bg-white p-3 rounded-xl border-2 border-beige-dark outline-none font-bold text-cocoa text-sm" placeholder="航空公司 (如 阿聯酋航空)"/>
-                            <AutoWrapInput autoComplete="off" value={editingFlight.code} onChange={e => setEditingFlight({...editingFlight, code: e.target.value.toUpperCase()})} className="w-full bg-white p-3 rounded-xl border-2 border-beige-dark outline-none font-black text-cocoa uppercase text-sm" placeholder="航班號 (如 EK367)"/>
+                        <div className="space-y-1">
+                            {editingFlight.tripType === 'roundtrip' && (
+                                <span className="text-[10px] font-black text-cyan-700 ml-1 block">去程航班</span>
+                            )}
+                            <div className="grid grid-cols-2 gap-2">
+                                <AutoWrapInput autoComplete="off" value={editingFlight.airline} onChange={e => setEditingFlight({...editingFlight, airline: e.target.value})} className="w-full bg-white p-3 rounded-xl border-2 border-beige-dark outline-none font-bold text-cocoa text-sm" placeholder={editingFlight.tripType === 'roundtrip' ? '去程航空公司 (如 阿聯酋航空)' : '航空公司 (如 阿聯酋航空)'}/>
+                                <AutoWrapInput autoComplete="off" value={editingFlight.code} onChange={e => setEditingFlight({...editingFlight, code: e.target.value.toUpperCase()})} className="w-full bg-white p-3 rounded-xl border-2 border-beige-dark outline-none font-black text-cocoa uppercase text-sm" placeholder={editingFlight.tripType === 'roundtrip' ? '去程航班號 (如 EK367)' : '航班號 (如 EK367)'}/>
+                            </div>
                         </div>
 
                         <div className="space-y-3">
@@ -1061,53 +1132,170 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                 themeColor="cyan"
                                 icon={Clock}
                             />
-
-                            {editingFlight.tripType === 'roundtrip' && (
-                                <div className="space-y-3 pt-2 border-t-2 border-dashed border-orange-200">
-                                    <DateTimePickerField
-                                        label="回程出發 (Return Departure)"
-                                        value={editingFlight.returnDate || ''}
-                                        onChange={val => setEditingFlight({...editingFlight, returnDate: val})}
-                                        themeColor="orange"
-                                        icon={ArrowRightLeft}
-                                    />
-                                    <DateTimePickerField
-                                        label="回程抵達 (Return Arrival)"
-                                        value={editingFlight.returnArrivalDate || ''}
-                                        onChange={val => setEditingFlight({...editingFlight, returnArrivalDate: val})}
-                                        themeColor="orange"
-                                        icon={Clock}
-                                    />
-                                </div>
-                            )}
                         </div>
 
                         <div className="bg-white p-3 rounded-2xl border-2 border-beige-dark space-y-2">
                             <div className="flex items-center gap-2">
-                                <Plane size={14} className="text-sage rotate-45"/> <span className="text-xs font-bold text-gray-400">航線資訊</span>
+                                <Plane size={14} className="text-sage rotate-45"/> <span className="text-xs font-bold text-gray-400">{editingFlight.tripType === 'roundtrip' ? '去程航線資訊' : '航線資訊'}</span>
                             </div>
-                            <div className="flex gap-2">
-                                <div className="flex-[1]">
-                                    <label className="text-[9px] font-bold text-gray-400 ml-1">代碼 (如 TPE)</label>
-                                    <AutoWrapInput autoComplete="off" value={editingFlight.origin} onChange={e => setEditingFlight({...editingFlight, origin: e.target.value.toUpperCase()})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark font-black text-cocoa uppercase mb-1 text-center" placeholder="TPE"/>
+                            <div className="grid grid-cols-12 gap-2">
+                                <div className="col-span-3">
+                                    <label className="text-[9px] font-bold text-gray-400 ml-1 block truncate">代碼 (TPE)</label>
+                                    <AutoWrapInput autoComplete="off" value={editingFlight.origin} onChange={e => setEditingFlight({...editingFlight, origin: e.target.value.toUpperCase()})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark font-black text-cocoa uppercase text-center text-sm" placeholder="TPE"/>
                                 </div>
-                                <div className="flex-[2]">
-                                    <label className="text-[9px] font-bold text-gray-400 ml-1">出發城市</label>
-                                    <AutoWrapInput autoComplete="off" value={editingFlight.originCity} onChange={e => setEditingFlight({...editingFlight, originCity: e.target.value})} className="w-full bg-white p-2 rounded-lg border border-beige-dark font-bold text-cocoa outline-none text-sm" placeholder="例如：台北"/>
+                                <div className="col-span-6">
+                                    <label className="text-[9px] font-bold text-gray-400 ml-1 block truncate">出發機場名稱</label>
+                                    <AutoWrapInput autoComplete="off" value={editingFlight.originCity} onChange={e => setEditingFlight({...editingFlight, originCity: e.target.value})} className="w-full bg-white p-2 rounded-lg border border-beige-dark font-bold text-cocoa outline-none text-sm" placeholder="例如：桃園國際機場"/>
+                                </div>
+                                <div className="col-span-3">
+                                    <label className="text-[9px] font-bold text-gray-400 ml-1 block truncate">航廈 (可選)</label>
+                                    <AutoWrapInput autoComplete="off" value={editingFlight.originTerminal || ''} onChange={e => setEditingFlight({...editingFlight, originTerminal: e.target.value.toUpperCase()})} className="w-full bg-white p-2 rounded-lg border border-beige-dark font-bold text-cocoa outline-none text-center text-sm uppercase" placeholder="T2"/>
                                 </div>
                             </div>
                             <div className="text-center text-gray-300 font-bold text-xs">⬇</div>
-                            <div className="flex gap-2">
-                                <div className="flex-[1]">
-                                    <label className="text-[9px] font-bold text-gray-400 ml-1">代碼 (如 ZRH)</label>
-                                    <AutoWrapInput autoComplete="off" value={editingFlight.dest} onChange={e => setEditingFlight({...editingFlight, dest: e.target.value.toUpperCase()})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark font-black text-cocoa uppercase mb-1 text-center" placeholder="ZRH"/>
+                            <div className="grid grid-cols-12 gap-2">
+                                <div className="col-span-3">
+                                    <label className="text-[9px] font-bold text-gray-400 ml-1 block truncate">代碼 (ZRH)</label>
+                                    <AutoWrapInput autoComplete="off" value={editingFlight.dest} onChange={e => setEditingFlight({...editingFlight, dest: e.target.value.toUpperCase()})} className="w-full bg-beige/50 p-2 rounded-lg border border-beige-dark font-black text-cocoa uppercase text-center text-sm" placeholder="ZRH"/>
                                 </div>
-                                <div className="flex-[2]">
-                                    <label className="text-[9px] font-bold text-gray-400 ml-1">抵達城市</label>
-                                    <AutoWrapInput autoComplete="off" value={editingFlight.destCity} onChange={e => setEditingFlight({...editingFlight, destCity: e.target.value})} className="w-full bg-white p-2 rounded-lg border border-beige-dark font-bold text-cocoa outline-none text-sm" placeholder="例如：蘇黎世"/>
+                                <div className="col-span-6">
+                                    <label className="text-[9px] font-bold text-gray-400 ml-1 block truncate">抵達機場名稱</label>
+                                    <AutoWrapInput autoComplete="off" value={editingFlight.destCity} onChange={e => setEditingFlight({...editingFlight, destCity: e.target.value})} className="w-full bg-white p-2 rounded-lg border border-beige-dark font-bold text-cocoa outline-none text-sm" placeholder="例如：蘇黎世國際機場"/>
+                                </div>
+                                <div className="col-span-3">
+                                    <label className="text-[9px] font-bold text-gray-400 ml-1 block truncate">航廈 (可選)</label>
+                                    <AutoWrapInput autoComplete="off" value={editingFlight.destTerminal || ''} onChange={e => setEditingFlight({...editingFlight, destTerminal: e.target.value.toUpperCase()})} className="w-full bg-white p-2 rounded-lg border border-beige-dark font-bold text-cocoa outline-none text-center text-sm uppercase" placeholder="T1"/>
                                 </div>
                             </div>
                         </div>
+
+                        {editingFlight.tripType === 'roundtrip' && (
+                            <div className="space-y-3 pt-3 border-t-2 border-dashed border-orange-200">
+                                <div className="flex items-center justify-between px-1">
+                                    <span className="text-[11px] font-black text-orange-700">回程航班</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setEditingFlight({
+                                            ...editingFlight,
+                                            returnAirline: editingFlight.airline || '',
+                                            returnOrigin: editingFlight.dest || '',
+                                            returnOriginCity: editingFlight.destCity || '',
+                                            returnOriginTerminal: editingFlight.destTerminal || '',
+                                            returnDest: editingFlight.origin || '',
+                                            returnDestCity: editingFlight.originCity || '',
+                                            returnDestTerminal: editingFlight.originTerminal || '',
+                                        })}
+                                        className="text-[10px] font-bold text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 px-2 py-1 rounded-lg transition-colors"
+                                    >
+                                        帶入去程反向
+                                    </button>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <AutoWrapInput
+                                        autoComplete="off"
+                                        value={editingFlight.returnAirline || ''}
+                                        onChange={e => setEditingFlight({...editingFlight, returnAirline: e.target.value})}
+                                        className="w-full bg-white p-3 rounded-xl border-2 border-orange-200/80 outline-none font-bold text-cocoa text-sm"
+                                        placeholder={editingFlight.airline ? `同去程 (${editingFlight.airline})` : '回程航空公司 (留空同去程)'}
+                                    />
+                                    <AutoWrapInput
+                                        autoComplete="off"
+                                        value={editingFlight.returnCode || ''}
+                                        onChange={e => setEditingFlight({...editingFlight, returnCode: e.target.value.toUpperCase()})}
+                                        className="w-full bg-white p-3 rounded-xl border-2 border-orange-200/80 outline-none font-black text-cocoa uppercase text-sm"
+                                        placeholder="回程航班號 (如 EK366)"
+                                    />
+                                </div>
+                                <DateTimePickerField
+                                    label="回程出發 (Return Departure)"
+                                    value={editingFlight.returnDate || ''}
+                                    onChange={val => setEditingFlight({...editingFlight, returnDate: val})}
+                                    themeColor="orange"
+                                    icon={ArrowRightLeft}
+                                />
+                                <DateTimePickerField
+                                    label="回程抵達 (Return Arrival)"
+                                    value={editingFlight.returnArrivalDate || ''}
+                                    onChange={val => setEditingFlight({...editingFlight, returnArrivalDate: val})}
+                                    themeColor="orange"
+                                    icon={Clock}
+                                />
+                                <div className="bg-orange-50/40 p-3 rounded-2xl border-2 border-orange-200/80 space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                            <Plane size={14} className="text-orange-500 rotate-[225deg]"/>
+                                            <span className="text-xs font-bold text-orange-800">回程航線資訊</span>
+                                        </div>
+                                        <span className="text-[9px] font-bold text-orange-600/80">留空預設反轉去程</span>
+                                    </div>
+                                    <div className="grid grid-cols-12 gap-2">
+                                        <div className="col-span-3">
+                                            <label className="text-[9px] font-bold text-orange-700/80 ml-1 block truncate">代碼 ({editingFlight.dest || 'ZRH'})</label>
+                                            <AutoWrapInput
+                                                autoComplete="off"
+                                                value={editingFlight.returnOrigin || ''}
+                                                onChange={e => setEditingFlight({...editingFlight, returnOrigin: e.target.value.toUpperCase()})}
+                                                className="w-full bg-white p-2 rounded-lg border border-orange-200 font-black text-cocoa uppercase text-center text-sm"
+                                                placeholder={editingFlight.dest || 'ZRH'}
+                                            />
+                                        </div>
+                                        <div className="col-span-6">
+                                            <label className="text-[9px] font-bold text-orange-700/80 ml-1 block truncate">回程出發機場名稱</label>
+                                            <AutoWrapInput
+                                                autoComplete="off"
+                                                value={editingFlight.returnOriginCity || ''}
+                                                onChange={e => setEditingFlight({...editingFlight, returnOriginCity: e.target.value})}
+                                                className="w-full bg-white p-2 rounded-lg border border-orange-200 font-bold text-cocoa outline-none text-sm"
+                                                placeholder={editingFlight.destCity || '例如：蘇黎世國際機場'}
+                                            />
+                                        </div>
+                                        <div className="col-span-3">
+                                            <label className="text-[9px] font-bold text-orange-700/80 ml-1 block truncate">航廈 (可選)</label>
+                                            <AutoWrapInput
+                                                autoComplete="off"
+                                                value={editingFlight.returnOriginTerminal || ''}
+                                                onChange={e => setEditingFlight({...editingFlight, returnOriginTerminal: e.target.value.toUpperCase()})}
+                                                className="w-full bg-white p-2 rounded-lg border border-orange-200 font-bold text-cocoa outline-none text-center text-sm uppercase"
+                                                placeholder={editingFlight.destTerminal || 'T1'}
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="text-center text-orange-300 font-bold text-xs">⬇</div>
+                                    <div className="grid grid-cols-12 gap-2">
+                                        <div className="col-span-3">
+                                            <label className="text-[9px] font-bold text-orange-700/80 ml-1 block truncate">代碼 ({editingFlight.origin || 'TPE'})</label>
+                                            <AutoWrapInput
+                                                autoComplete="off"
+                                                value={editingFlight.returnDest || ''}
+                                                onChange={e => setEditingFlight({...editingFlight, returnDest: e.target.value.toUpperCase()})}
+                                                className="w-full bg-white p-2 rounded-lg border border-orange-200 font-black text-cocoa uppercase text-center text-sm"
+                                                placeholder={editingFlight.origin || 'TPE'}
+                                            />
+                                        </div>
+                                        <div className="col-span-6">
+                                            <label className="text-[9px] font-bold text-orange-700/80 ml-1 block truncate">回程抵達機場名稱</label>
+                                            <AutoWrapInput
+                                                autoComplete="off"
+                                                value={editingFlight.returnDestCity || ''}
+                                                onChange={e => setEditingFlight({...editingFlight, returnDestCity: e.target.value})}
+                                                className="w-full bg-white p-2 rounded-lg border border-orange-200 font-bold text-cocoa outline-none text-sm"
+                                                placeholder={editingFlight.originCity || '例如：桃園國際機場'}
+                                            />
+                                        </div>
+                                        <div className="col-span-3">
+                                            <label className="text-[9px] font-bold text-orange-700/80 ml-1 block truncate">航廈 (可選)</label>
+                                            <AutoWrapInput
+                                                autoComplete="off"
+                                                value={editingFlight.returnDestTerminal || ''}
+                                                onChange={e => setEditingFlight({...editingFlight, returnDestTerminal: e.target.value.toUpperCase()})}
+                                                className="w-full bg-white p-2 rounded-lg border border-orange-200 font-bold text-cocoa outline-none text-center text-sm uppercase"
+                                                placeholder={editingFlight.originTerminal || 'T2'}
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
 
                         {/* 去程轉機資訊 */}
                         <div className="bg-amber-50/60 p-3 rounded-2xl border border-amber-200/80 space-y-2">
@@ -1121,7 +1309,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                     onChange={(checked) => setEditingFlight({
                                         ...editingFlight, 
                                         hasTransit: checked,
-                                        ...(!checked ? { transitAirport: '', transitCity: '', transitArrivalTime: '', transitDepartureTime: '', transitDuration: '', transitFlightCode: '', firstLegDuration: '', secondLegDuration: '' } : {})
+                                        ...(!checked ? { transitAirport: '', transitCity: '', transitTerminal: '', transitArrivalTime: '', transitDepartureTime: '', transitDuration: '', transitFlightCode: '', firstLegDuration: '', secondLegDuration: '' } : {})
                                     })} 
                                     label={editingFlight.hasTransit || !!editingFlight.transitAirport ? "有轉機" : "直飛/無轉機"} 
                                     colorClass="bg-amber-400" 
@@ -1130,14 +1318,18 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
 
                             {(editingFlight.hasTransit || !!editingFlight.transitAirport || !!editingFlight.transitCity) && (
                                 <div className="space-y-2 pt-2 border-t border-amber-200/60">
-                                    <div className="grid grid-cols-2 gap-2">
-                                        <div>
-                                            <label className="text-[9px] font-bold text-amber-800 ml-1 block mb-0.5">轉機機場代碼 (如 DXB)</label>
-                                            <AutoWrapInput autoComplete="off" value={editingFlight.transitAirport || ''} onChange={e => setEditingFlight({...editingFlight, transitAirport: e.target.value.toUpperCase()})} className="w-full bg-white p-2 rounded-lg border border-amber-200 font-black text-cocoa uppercase text-sm outline-none" placeholder="DXB"/>
+                                    <div className="grid grid-cols-12 gap-2">
+                                        <div className="col-span-3">
+                                            <label className="text-[9px] font-bold text-amber-800 ml-1 block mb-0.5 truncate">代碼 (DXB)</label>
+                                            <AutoWrapInput autoComplete="off" value={editingFlight.transitAirport || ''} onChange={e => setEditingFlight({...editingFlight, transitAirport: e.target.value.toUpperCase()})} className="w-full bg-white p-2 rounded-lg border border-amber-200 font-black text-cocoa uppercase text-center text-sm outline-none" placeholder="DXB"/>
                                         </div>
-                                        <div>
-                                            <label className="text-[9px] font-bold text-amber-800 ml-1 block mb-0.5">轉機城市 (如 杜拜)</label>
-                                            <AutoWrapInput autoComplete="off" value={editingFlight.transitCity || ''} onChange={e => setEditingFlight({...editingFlight, transitCity: e.target.value})} className="w-full bg-white p-2 rounded-lg border border-amber-200 font-bold text-cocoa text-sm outline-none" placeholder="杜拜"/>
+                                        <div className="col-span-6">
+                                            <label className="text-[9px] font-bold text-amber-800 ml-1 block mb-0.5 truncate">轉機機場名稱</label>
+                                            <AutoWrapInput autoComplete="off" value={editingFlight.transitCity || ''} onChange={e => setEditingFlight({...editingFlight, transitCity: e.target.value})} className="w-full bg-white p-2 rounded-lg border border-amber-200 font-bold text-cocoa text-sm outline-none" placeholder="例如：杜拜國際機場"/>
+                                        </div>
+                                        <div className="col-span-3">
+                                            <label className="text-[9px] font-bold text-amber-800 ml-1 block mb-0.5 truncate">航廈 (可選)</label>
+                                            <AutoWrapInput autoComplete="off" value={editingFlight.transitTerminal || ''} onChange={e => setEditingFlight({...editingFlight, transitTerminal: e.target.value.toUpperCase()})} className="w-full bg-white p-2 rounded-lg border border-amber-200 font-bold text-cocoa text-center text-sm uppercase outline-none" placeholder="T3"/>
                                         </div>
                                     </div>
                                     <div className="grid grid-cols-2 gap-2">
@@ -1191,7 +1383,7 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                                         onChange={(checked) => setEditingFlight({
                                             ...editingFlight, 
                                             hasReturnTransit: checked,
-                                            ...(!checked ? { returnTransitAirport: '', returnTransitCity: '', returnTransitArrivalTime: '', returnTransitDepartureTime: '', returnTransitDuration: '', returnTransitFlightCode: '', returnFirstLegDuration: '', returnSecondLegDuration: '' } : {})
+                                            ...(!checked ? { returnTransitAirport: '', returnTransitCity: '', returnTransitTerminal: '', returnTransitArrivalTime: '', returnTransitDepartureTime: '', returnTransitDuration: '', returnTransitFlightCode: '', returnFirstLegDuration: '', returnSecondLegDuration: '' } : {})
                                         })} 
                                         label={editingFlight.hasReturnTransit || !!editingFlight.returnTransitAirport ? "有轉機" : "直飛/無轉機"} 
                                         colorClass="bg-amber-400" 
@@ -1200,14 +1392,18 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
 
                                 {(editingFlight.hasReturnTransit || !!editingFlight.returnTransitAirport || !!editingFlight.returnTransitCity) && (
                                     <div className="space-y-2 pt-2 border-t border-amber-200/60">
-                                        <div className="grid grid-cols-2 gap-2">
-                                            <div>
-                                                <label className="text-[9px] font-bold text-amber-800 ml-1 block mb-0.5">回程轉機機場 (如 DXB)</label>
-                                                <AutoWrapInput autoComplete="off" value={editingFlight.returnTransitAirport || ''} onChange={e => setEditingFlight({...editingFlight, returnTransitAirport: e.target.value.toUpperCase()})} className="w-full bg-white p-2 rounded-lg border border-amber-200 font-black text-cocoa uppercase text-sm outline-none" placeholder="DXB"/>
+                                        <div className="grid grid-cols-12 gap-2">
+                                            <div className="col-span-3">
+                                                <label className="text-[9px] font-bold text-amber-800 ml-1 block mb-0.5 truncate">代碼 (DXB)</label>
+                                                <AutoWrapInput autoComplete="off" value={editingFlight.returnTransitAirport || ''} onChange={e => setEditingFlight({...editingFlight, returnTransitAirport: e.target.value.toUpperCase()})} className="w-full bg-white p-2 rounded-lg border border-amber-200 font-black text-cocoa uppercase text-center text-sm outline-none" placeholder="DXB"/>
                                             </div>
-                                            <div>
-                                                <label className="text-[9px] font-bold text-amber-800 ml-1 block mb-0.5">回程轉機城市</label>
-                                                <AutoWrapInput autoComplete="off" value={editingFlight.returnTransitCity || ''} onChange={e => setEditingFlight({...editingFlight, returnTransitCity: e.target.value})} className="w-full bg-white p-2 rounded-lg border border-amber-200 font-bold text-cocoa text-sm outline-none" placeholder="杜拜"/>
+                                            <div className="col-span-6">
+                                                <label className="text-[9px] font-bold text-amber-800 ml-1 block mb-0.5 truncate">回程轉機機場名稱</label>
+                                                <AutoWrapInput autoComplete="off" value={editingFlight.returnTransitCity || ''} onChange={e => setEditingFlight({...editingFlight, returnTransitCity: e.target.value})} className="w-full bg-white p-2 rounded-lg border border-amber-200 font-bold text-cocoa text-sm outline-none" placeholder="例如：杜拜國際機場"/>
+                                            </div>
+                                            <div className="col-span-3">
+                                                <label className="text-[9px] font-bold text-amber-800 ml-1 block mb-0.5 truncate">航廈 (可選)</label>
+                                                <AutoWrapInput autoComplete="off" value={editingFlight.returnTransitTerminal || ''} onChange={e => setEditingFlight({...editingFlight, returnTransitTerminal: e.target.value.toUpperCase()})} className="w-full bg-white p-2 rounded-lg border border-amber-200 font-bold text-cocoa text-center text-sm uppercase outline-none" placeholder="T3"/>
                                             </div>
                                         </div>
                                         <div className="grid grid-cols-2 gap-2">
@@ -1508,18 +1704,24 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                             {editingAcc.id && accommodations.find(a => String(a.id) === String(editingAcc.id)) && (
                                 <button onClick={async () => {
                                     if (isSaving) return;
+                                    const refCount = countReferencesToSource({
+                                        scheduleItems,
+                                        src: 'booking',
+                                        col: 'accommodations',
+                                        fromId: editingAcc.id,
+                                    });
+                                    if (refCount > 0) {
+                                        setPendingReferencedDelete({
+                                            col: 'accommodations',
+                                            id: editingAcc.id,
+                                            label: getBookingDisplayLabel('accommodations', editingAcc),
+                                            refCount,
+                                            closeModalAfter: true,
+                                        });
+                                        return;
+                                    }
                                     if (window.confirm('確定刪除此住宿紀錄？')) {
-                                        setIsSaving(true);
-                                        setSaveError(null);
-                                        try {
-                                            await onDeleteAccommodation(editingAcc.id);
-                                            setShowAccModal(false);
-                                        } catch (err: any) {
-                                            console.error('刪除住宿失敗:', err);
-                                            setSaveError(err?.message || '刪除失敗，請稍後再試。');
-                                        } finally {
-                                            setIsSaving(false);
-                                        }
+                                        await executeBookingDelete('accommodations', editingAcc.id, true);
                                     }
                                 }} disabled={isSaving} type="button" className={`px-5 py-3 rounded-2xl bg-red-50 text-red-400 font-bold border-2 border-red-100 flex items-center justify-center gap-2 hover:bg-red-100 transition-colors text-sm ${isSaving ? 'opacity-50 cursor-not-allowed' : ''}`}>
                                     <Trash2 size={16}/> 刪除
@@ -1681,6 +1883,25 @@ export const BookingsView: React.FC<BookingsViewProps> = ({
                 onClose={() => setLocalLightbox(null)}
             />
         )}
+
+        <DeleteItemConfirmModal
+            isOpen={pendingReferencedDelete !== null}
+            onClose={() => setPendingReferencedDelete(null)}
+            onConfirm={async () => {
+                if (!pendingReferencedDelete) return;
+                const target = pendingReferencedDelete;
+                setPendingReferencedDelete(null);
+                await executeBookingDelete(target.col, target.id, target.closeModalAfter);
+            }}
+            title={pendingReferencedDelete?.label || '此預訂資料'}
+            warningMessage={
+                pendingReferencedDelete
+                    ? `有 ${pendingReferencedDelete.refCount} 張行程卡共用了這份資料的照片，刪除後那些卡片會失去這些照片。`
+                    : undefined
+            }
+            confirmLabel="仍要刪除"
+            zIndex="z-[200]"
+        />
     </div>
   );
 };
