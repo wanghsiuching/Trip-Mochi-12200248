@@ -738,4 +738,40 @@ describe('buildDayChain (18b)', () => {
     expect(segS1ToEnd.toId).toBe(endNodeId);
     expect(segS1ToEnd.estimate.lineStyle).toBe('solid');
   });
+
+  it('renders a transport segment saved as a straight line (pts: []) when toId matches, and hides it on mismatch', () => {
+    const flight = makeItem({
+      id: 'fl-tpe-zrh',
+      title: '桃園國際機場',
+      type: 'flight',
+      gps: { lat: '25.079651', lng: '121.234217' },
+      routeToNext: { toId: 'tr-zrh', pts: [] },
+    });
+    const train = makeItem({
+      id: 'tr-zrh',
+      title: 'Zürich Flughafen',
+      type: 'transport',
+      transitDetails: makeTransitLegs('train'),
+      gps: { lat: '47.450400', lng: '8.562400' },
+      gpsEnd: { lat: '47.547400', lng: '7.589600' },
+      // Mismatched toId should NOT be treated as connected
+      routeToNext: { toId: 'wrong-id', pts: [] },
+    });
+
+    const chain = buildDayChain({
+      date: DATE,
+      start: null,
+      allDaySorted: [flight, train],
+    });
+
+    const segFlight = getSegmentByFromId(chain, 'fl-tpe-zrh')!;
+    expect(segFlight.hasCustomRoute).toBe(false);
+    expect(segFlight.customRoute).toBeNull();
+    expect(segFlight.isExplicitlyConnected).toBe(true);
+    expect(shouldRenderSegmentLine(segFlight)).toBe(true);
+
+    const segTrainAB = getSegmentByFromId(chain, 'tr-zrh')!;
+    expect(segTrainAB.isExplicitlyConnected).toBe(false);
+    expect(shouldRenderSegmentLine(segTrainAB)).toBe(false);
+  });
 });

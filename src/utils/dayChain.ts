@@ -88,6 +88,7 @@ export interface DayChainSegment {
   straightDistanceKm: number;
   customRoute: RouteLatLng[] | null;
   hasCustomRoute: boolean;
+  isExplicitlyConnected: boolean;
   hasStaleRoute: boolean;
   staleRouteToId: string | null;
   staleRouteReason: 'transport-inserted' | 'target-changed' | null;
@@ -294,6 +295,15 @@ export function buildDayChain(params: {
       customRoute = resolveRouteForSegment(from.item, { id: to.id });
     }
 
+    const isExplicitlyConnected =
+      Boolean(customRoute) ||
+      Boolean(
+        storedRoute &&
+          typeof storedRoute.toId === 'string' &&
+          String(storedRoute.toId) === String(to.id) &&
+          sanitizeRoutePoints(storedRoute.pts) !== null
+      );
+
     let hasStaleRoute = false;
     let staleRouteToId: string | null = null;
     let staleRouteReason: DayChainSegment['staleRouteReason'] = null;
@@ -355,6 +365,7 @@ export function buildDayChain(params: {
       straightDistanceKm,
       customRoute,
       hasCustomRoute: Boolean(customRoute),
+      isExplicitlyConnected,
       hasStaleRoute,
       staleRouteToId,
       staleRouteReason,
@@ -428,8 +439,14 @@ export function isTransportSegment(
  * Transport / dashed transit segments are hidden until the user draws a custom route.
  */
 export function shouldRenderSegmentLine(
-  seg: Pick<DayChainSegment, 'fromKind' | 'toKind' | 'estimate' | 'hasCustomRoute' | 'customRoute'>
+  seg: Pick<
+    DayChainSegment,
+    'fromKind' | 'toKind' | 'estimate' | 'hasCustomRoute' | 'customRoute' | 'isExplicitlyConnected'
+  >
 ): boolean {
+  if (seg.isExplicitlyConnected) {
+    return true;
+  }
   if (seg.hasCustomRoute && Array.isArray(seg.customRoute) && seg.customRoute.length > 0) {
     return true;
   }

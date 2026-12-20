@@ -69,6 +69,8 @@ import {
 } from '../src/utils/dayStart';
 import {
   buildDayChain,
+  DayChain,
+  DayChainNode,
   DayChainNodeKind,
   DayChainSegment,
   getChainNodeById,
@@ -77,6 +79,20 @@ import {
   isTransportSegment,
   shouldRenderSegmentLine,
 } from '../src/utils/dayChain';
+import {
+  clusterPins,
+  ClusterPinKind,
+  computeSpiderfyOffsets,
+  DEFAULT_CLUSTER_RADIUS_PX,
+} from '../src/utils/mapCluster';
+import {
+  hideAll as hideAllDates,
+  showAll as showAllDates,
+  showOnly as showOnlyDate,
+  toggleColorGroup as toggleDatesColorGroup,
+  toggleDate as toggleSingleDate,
+} from '../src/utils/overviewLayers';
+import { OverviewFilterDay, OverviewLayerFilter } from './map/OverviewLayerFilter';
 import {
   createInitialDayStartDraft,
   DayStartModal,
@@ -144,6 +160,41 @@ interface OverviewStation extends LocatedDayStation {
   dayNum: number;
   monthDay: string;
   dayColor: string;
+}
+
+interface OverviewClusterPin {
+  key: string;
+  lat: number;
+  lng: number;
+  date: string;
+  kind: ClusterPinKind;
+  dayNum: number;
+  monthDay: string;
+  dayColor: string;
+  node: DayChainNode;
+}
+
+/**
+ * Shared day chain builder used by BOTH the Overview Map and the Daily Map
+ * so both views apply identical node/segment ordering and route resolution rules.
+ */
+function buildChainForDate(params: {
+  date: string;
+  dayObj: TripDay | undefined | null;
+  scheduleItems: ScheduleItem[];
+  daySummary: ReturnType<typeof extractDayStations>;
+}): DayChain {
+  const stationDayNumberById = new Map<string, number>();
+  for (const s of params.daySummary.stations) {
+    stationDayNumberById.set(String(s.item.id), s.dayNumber);
+  }
+  const start = resolveDayStart(params.dayObj, params.date, params.scheduleItems);
+  return buildDayChain({
+    date: params.date,
+    start,
+    allDaySorted: params.daySummary.allDaySorted,
+    stationDayNumberById,
+  });
 }
 
 interface MapErrorBoundaryProps {
@@ -298,6 +349,7 @@ function createStartPinElement(options: {
   source: 'auto-stay' | 'stay' | 'custom';
   borderColor: string;
   ariaLabel: string;
+  compact?: boolean;
   onSelect: () => void;
 }): HTMLButtonElement {
   const btn = document.createElement('button');
@@ -305,6 +357,83 @@ function createStartPinElement(options: {
   btn.className = 'mochi-map-start-pin-btn';
   btn.setAttribute('aria-label', options.ariaLabel);
   btn.title = options.ariaLabel;
+
+  if (options.compact) {
+    btn.style.width = '36px';
+    btn.style.height = '36px';
+    btn.style.padding = '0';
+    btn.style.borderRadius = '9999px';
+    btn.style.display = 'flex';
+    btn.style.alignItems = 'center';
+    btn.style.justifyContent = 'center';
+    btn.style.border = 'none';
+    btn.style.backgroundColor = 'transparent';
+    btn.style.cursor = 'pointer';
+
+    const circle = document.createElement('span');
+    circle.style.width = '26px';
+    circle.style.height = '26px';
+    circle.style.borderRadius = '9999px';
+    circle.style.display = 'flex';
+    circle.style.alignItems = 'center';
+    circle.style.justifyContent = 'center';
+    circle.style.border = `2px solid ${options.borderColor}`;
+    circle.style.backgroundColor = '#FFFDF6';
+    circle.style.boxShadow = '0 2px 6px rgba(74, 48, 36, 0.28)';
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '13');
+    svg.setAttribute('height', '13');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', options.borderColor);
+    svg.setAttribute('stroke-width', '2.5');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+
+    if (options.source === 'custom') {
+      const p1 = document.createElementNS(svgNS, 'path');
+      p1.setAttribute('d', 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z');
+      const l1 = document.createElementNS(svgNS, 'line');
+      l1.setAttribute('x1', '4');
+      l1.setAttribute('x2', '4');
+      l1.setAttribute('y1', '22');
+      l1.setAttribute('y2', '15');
+      svg.appendChild(p1);
+      svg.appendChild(l1);
+    } else {
+      const p1 = document.createElementNS(svgNS, 'path');
+      p1.setAttribute('d', 'M3 10.5 12 3l9 7.5');
+      const p2 = document.createElementNS(svgNS, 'path');
+      p2.setAttribute('d', 'M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5');
+      const p3 = document.createElementNS(svgNS, 'path');
+      p3.setAttribute('d', 'M9.5 21v-6h5v6');
+      svg.appendChild(p1);
+      svg.appendChild(p2);
+      svg.appendChild(p3);
+    }
+
+    circle.appendChild(svg);
+    btn.appendChild(circle);
+
+    btn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+    });
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      options.onSelect();
+    });
+    btn.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        options.onSelect();
+      }
+    });
+    return btn;
+  }
 
   btn.style.height = '34px';
   btn.style.padding = '0 10px 0 8px';
@@ -389,6 +518,7 @@ function createTransitPinElement(options: {
   emoji: string;
   label?: string;
   ariaLabel: string;
+  compact?: boolean;
   onSelect: () => void;
 }): HTMLButtonElement {
   const btn = document.createElement('button');
@@ -396,6 +526,51 @@ function createTransitPinElement(options: {
   btn.className = 'mochi-map-transit-pin-btn';
   btn.setAttribute('aria-label', options.ariaLabel);
   btn.title = options.ariaLabel;
+
+  if (options.compact) {
+    btn.style.width = '36px';
+    btn.style.height = '36px';
+    btn.style.padding = '0';
+    btn.style.borderRadius = '9999px';
+    btn.style.display = 'flex';
+    btn.style.alignItems = 'center';
+    btn.style.justifyContent = 'center';
+    btn.style.border = 'none';
+    btn.style.backgroundColor = 'transparent';
+    btn.style.cursor = 'pointer';
+
+    const circle = document.createElement('span');
+    circle.style.width = '26px';
+    circle.style.height = '26px';
+    circle.style.borderRadius = '9999px';
+    circle.style.display = 'flex';
+    circle.style.alignItems = 'center';
+    circle.style.justifyContent = 'center';
+    circle.style.border = '2px solid #FFFFFF';
+    circle.style.backgroundColor = '#3B82A6';
+    circle.style.color = '#FFFFFF';
+    circle.style.fontSize = '12px';
+    circle.style.lineHeight = '1';
+    circle.style.boxShadow = '0 2px 6px rgba(30, 82, 120, 0.32)';
+    circle.textContent = options.emoji;
+    btn.appendChild(circle);
+
+    btn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+    });
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      options.onSelect();
+    });
+    btn.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        options.onSelect();
+      }
+    });
+    return btn;
+  }
 
   btn.style.height = '30px';
   btn.style.padding = options.label ? '0 8px 0 6px' : '0';
@@ -453,6 +628,126 @@ function createTransitPinElement(options: {
   return btn;
 }
 
+function createClusterBubbleElement(options: {
+  count: number;
+  bgColor: string;
+  ariaLabel: string;
+  onSelect: () => void;
+}): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'mochi-map-cluster-btn';
+  btn.setAttribute('aria-label', options.ariaLabel);
+  btn.title = options.ariaLabel;
+
+  btn.style.width = '36px';
+  btn.style.height = '36px';
+  btn.style.padding = '0';
+  btn.style.borderRadius = '9999px';
+  btn.style.display = 'flex';
+  btn.style.alignItems = 'center';
+  btn.style.justifyContent = 'center';
+  btn.style.border = 'none';
+  btn.style.backgroundColor = 'transparent';
+  btn.style.cursor = 'pointer';
+
+  const circle = document.createElement('span');
+  circle.style.width = '34px';
+  circle.style.height = '34px';
+  circle.style.borderRadius = '9999px';
+  circle.style.display = 'flex';
+  circle.style.alignItems = 'center';
+  circle.style.justifyContent = 'center';
+  circle.style.backgroundColor = options.bgColor;
+  circle.style.border = '2.5px solid #FFFFFF';
+  circle.style.color = '#FFFFFF';
+  circle.style.fontWeight = '900';
+  circle.style.fontSize = options.count >= 100 ? '11px' : '12px';
+  circle.style.fontFamily = "'Zen Maru Gothic', sans-serif";
+  circle.style.lineHeight = '1';
+  circle.style.boxShadow = '0 3px 10px rgba(74, 48, 36, 0.34)';
+  circle.textContent = String(options.count);
+  btn.appendChild(circle);
+
+  btn.addEventListener('mousedown', (ev) => {
+    ev.preventDefault();
+  });
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    options.onSelect();
+  });
+  btn.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      options.onSelect();
+    }
+  });
+
+  return btn;
+}
+
+function createDimmedDotElement(options: {
+  bgColor: string;
+  ariaLabel: string;
+  onSelect: () => void;
+}): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'mochi-map-dimmed-dot-btn';
+  btn.setAttribute('aria-label', options.ariaLabel);
+  btn.title = options.ariaLabel;
+
+  btn.style.width = '24px';
+  btn.style.height = '24px';
+  btn.style.padding = '0';
+  btn.style.borderRadius = '9999px';
+  btn.style.display = 'flex';
+  btn.style.alignItems = 'center';
+  btn.style.justifyContent = 'center';
+  btn.style.border = 'none';
+  btn.style.backgroundColor = 'transparent';
+  btn.style.cursor = 'pointer';
+
+  const dot = document.createElement('span');
+  dot.style.width = '10px';
+  dot.style.height = '10px';
+  dot.style.borderRadius = '9999px';
+  dot.style.backgroundColor = options.bgColor;
+  dot.style.border = '1.5px solid #FFFFFF';
+  dot.style.opacity = '0.85';
+  dot.style.boxShadow = '0 1px 3px rgba(74, 48, 36, 0.25)';
+  btn.appendChild(dot);
+
+  btn.addEventListener('mousedown', (ev) => {
+    ev.preventDefault();
+  });
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    options.onSelect();
+  });
+  btn.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      options.onSelect();
+    }
+  });
+
+  return btn;
+}
+
+function createOverviewPopupNode(text: string): HTMLDivElement {
+  const el = document.createElement('div');
+  el.style.fontFamily = "'Zen Maru Gothic', sans-serif";
+  el.style.fontSize = '12px';
+  el.style.fontWeight = '800';
+  el.style.color = '#4A3024';
+  el.style.whiteSpace = 'nowrap';
+  el.textContent = text;
+  return el;
+}
+
 interface RouteSegmentStripProps {
   seg: DayChainSegment;
   isReadOnly: boolean;
@@ -475,7 +770,8 @@ const RouteSegmentStrip: React.FC<RouteSegmentStripProps> = ({
   onRequestRestoreStraight,
 }) => {
   const isTransportSeg = isTransportSegment(seg);
-  const isUnlinkedTransport = isTransportSeg && !seg.hasCustomRoute;
+  const isConnected = seg.hasCustomRoute || seg.isExplicitlyConnected;
+  const isUnlinkedTransport = isTransportSeg && !isConnected;
   return (
   <div className="pl-6 pr-2 py-1.5 space-y-1.5 text-[11px] font-bold text-[#6A5648]">
     <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -520,9 +816,9 @@ const RouteSegmentStrip: React.FC<RouteSegmentStripProps> = ({
                 <circle cx="12.5" cy="4" r="1.5" />
                 <path d="M5 11.2C7.5 10 6 5.5 11 4.5" />
               </svg>
-              <span>{seg.hasCustomRoute ? '編輯路線' : isTransportSeg ? '畫出路線' : '手繪路線'}</span>
+              <span>{isConnected ? '編輯路線' : isTransportSeg ? '畫出路線' : '手繪路線'}</span>
             </button>
-            {seg.hasCustomRoute && (
+            {isConnected && (
               <button
                 type="button"
                 disabled={isSavingRoute || isRestoringStraight}
@@ -1703,13 +1999,17 @@ export const MapView: React.FC<MapViewProps> = ({
 }) => {
   const isCoarsePointer = useIsCoarsePointer();
 
-  // Overview state
+  // Overview state (layer toggles, focus, zoom & spiderfy are transient React state only)
   const [isOverviewExpanded, setIsOverviewExpanded] = useState(true);
   const [overviewSelected, setOverviewSelected] = useState<{
     date: string;
     itemId: string;
   } | null>(null);
   const [overviewTileWarning, setOverviewTileWarning] = useState(false);
+  const [hiddenDates, setHiddenDates] = useState<Set<string>>(() => new Set());
+  const [focusDate, setFocusDate] = useState<string | null>(null);
+  const [overviewZoom, setOverviewZoom] = useState<number>(12);
+  const [spiderfiedClusterKey, setSpiderfiedClusterKey] = useState<string | null>(null);
 
   // Daily map & selection state
   const [selectedStationId, setSelectedStationId] = useState<string | null>(null);
@@ -1887,50 +2187,81 @@ export const MapView: React.FC<MapViewProps> = ({
     [activeDayObj, activeDateStr, scheduleItems]
   );
 
-  const dayChain = useMemo(
-    () =>
-      buildDayChain({
+  // Precompute unified day chains for Overview (same buildChainForDate helper as Daily Map)
+  const overviewDayChains = useMemo(() => {
+    return perDaySummaries.map((dayBlock) => ({
+      dateEntry: dayBlock.dateEntry,
+      dayIndex: dayBlock.dayIndex,
+      dayColor: dayBlock.dayColor,
+      chain: buildChainForDate({
+        date: dayBlock.dateEntry.date,
+        dayObj: dayBlock.dateEntry,
+        scheduleItems,
+        daySummary: dayBlock.summary,
+      }),
+    }));
+  }, [perDaySummaries, scheduleItems]);
+
+  const overviewFilterDays = useMemo<OverviewFilterDay[]>(() => {
+    return overviewDayChains.map((d) => ({
+      date: d.dateEntry.date,
+      dayNum: d.dateEntry.dayNum,
+      monthDay: d.dateEntry.monthDay,
+      color: d.dayColor,
+      hasNodes: d.chain.nodes.length > 0,
+    }));
+  }, [overviewDayChains]);
+
+  const overviewHasAnyNodes = useMemo(
+    () => overviewDayChains.some((d) => d.chain.nodes.length > 0),
+    [overviewDayChains]
+  );
+
+  const overviewVisibleDayChains = useMemo(
+    () => overviewDayChains.filter((d) => !hiddenDates.has(d.dateEntry.date)),
+    [overviewDayChains, hiddenDates]
+  );
+
+  const overviewVisibleStations = useMemo(
+    () => overviewStations.filter((s) => !hiddenDates.has(s.item.date)),
+    [overviewStations, hiddenDates]
+  );
+
+  const overviewAllNodesHidden =
+    overviewHasAnyNodes &&
+    !overviewVisibleDayChains.some((d) => d.chain.nodes.length > 0);
+
+  const overviewVisibleDayCount = useMemo(
+    () => overviewVisibleDayChains.filter((d) => d.chain.nodes.length > 0).length,
+    [overviewVisibleDayChains]
+  );
+
+  const overviewVisibleStationCount = overviewVisibleStations.length;
+
+  const dayChain = useMemo(() => {
+    if (!activeDayBlock) {
+      return buildDayChain({
         date: activeDateStr,
         start: activeDayStart,
         allDaySorted,
         stationDayNumberById,
-      }),
-    [activeDateStr, activeDayStart, allDaySorted, stationDayNumberById]
-  );
-
-  // Temporary dev-mode diagnostic log for Issue A (runs only in effect, never during render)
-  useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    console.log(
-      '[MapView DIAG] date=%s nodes:',
-      activeDateStr,
-      dayChain.nodes.map((n) => ({
-        id: n.id,
-        kind: n.kind,
-        dayNumber: n.dayNumber,
-        type: n.kind === 'start' ? 'start' : n.item.type,
-        title: n.title,
-        lat: n.coords.latStr,
-        lng: n.coords.lngStr,
-      }))
-    );
-    console.log(
-      '[MapView DIAG] date=%s segments:',
-      activeDateStr,
-      dayChain.segments.map((s) => ({
-        fromId: s.fromId,
-        toId: s.toId,
-        fromLabel: s.fromLabel,
-        toLabel: s.toLabel,
-        distanceKm: Number(s.distanceKm.toFixed(3)),
-        straightDistanceKm: Number(s.straightDistanceKm.toFixed(3)),
-        hasCustomRoute: s.hasCustomRoute,
-        hasStaleRoute: s.hasStaleRoute,
-        staleRouteToId: s.staleRouteToId,
-        isAbnormalDistance: s.isAbnormalDistance,
-      }))
-    );
-  }, [activeDateStr, dayChain]);
+      });
+    }
+    return buildChainForDate({
+      date: activeDateStr,
+      dayObj: activeDayObj,
+      scheduleItems,
+      daySummary: activeDayBlock.summary,
+    });
+  }, [
+    activeDayBlock,
+    activeDateStr,
+    activeDayObj,
+    activeDayStart,
+    allDaySorted,
+    stationDayNumberById,
+    scheduleItems,
+  ]);
 
   const hasAnyCustomRoute = dayChain.hasAnyCustomRoute;
   const totalDistanceKm = dayChain.totalDistanceKm;
@@ -2109,25 +2440,28 @@ export const MapView: React.FC<MapViewProps> = ({
     (map: L.Map) => {
       const animate = !getPrefersReducedMotion();
       runOverviewProgrammaticMove(map, () => {
-        if (overviewStations.length === 0) {
-          map.setView(DEFAULT_CENTER, 3, { animate });
+        // Fit ONLY visible station nodes (spot/food/stay); exclude start & transport nodes
+        if (overviewVisibleStations.length === 0) {
+          if (overviewStations.length === 0) {
+            map.setView(DEFAULT_CENTER, 3, { animate });
+          }
           return;
         }
-        if (overviewStations.length === 1) {
+        if (overviewVisibleStations.length === 1) {
           map.setView(
-            [overviewStations[0].coords.lat, overviewStations[0].coords.lng],
+            [overviewVisibleStations[0].coords.lat, overviewVisibleStations[0].coords.lng],
             14,
             { animate }
           );
           return;
         }
         const bounds = L.latLngBounds(
-          overviewStations.map((s) => [s.coords.lat, s.coords.lng] as [number, number])
+          overviewVisibleStations.map((s) => [s.coords.lat, s.coords.lng] as [number, number])
         );
         map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15, animate });
       });
     },
-    [overviewStations, runOverviewProgrammaticMove]
+    [overviewVisibleStations, overviewStations.length, runOverviewProgrammaticMove]
   );
 
   const fitDailyBounds = useCallback(
@@ -2169,10 +2503,10 @@ export const MapView: React.FC<MapViewProps> = ({
 
   const overviewCoordSignature = useMemo(
     () =>
-      overviewStations
-        .map((s) => `${s.item.id}:${s.coords.latStr},${s.coords.lngStr}`)
+      overviewVisibleStations
+        .map((s) => `${s.item.date}:${s.item.id}:${s.coords.latStr},${s.coords.lngStr}`)
         .join('|'),
-    [overviewStations]
+    [overviewVisibleStations]
   );
   const overviewCoordSignatureRef = useRef(overviewCoordSignature);
   overviewCoordSignatureRef.current = overviewCoordSignature;
@@ -2199,6 +2533,63 @@ export const MapView: React.FC<MapViewProps> = ({
   const activeDateStrRef = useRef(activeDateStr);
   activeDateStrRef.current = activeDateStr;
 
+  // Clear overviewSelected / focusDate if their date becomes hidden
+  useEffect(() => {
+    if (overviewSelected && hiddenDates.has(overviewSelected.date)) {
+      setOverviewSelected(null);
+    }
+    if (focusDate && hiddenDates.has(focusDate)) {
+      setFocusDate(null);
+    }
+  }, [hiddenDates, overviewSelected, focusDate]);
+
+  // Overview layer control handlers
+  const handleToggleOverviewDate = useCallback((date: string) => {
+    setSpiderfiedClusterKey(null);
+    setHiddenDates((prev) => toggleSingleDate(prev, date));
+  }, []);
+
+  const handleToggleOverviewColorGroup = useCallback((groupDates: string[]) => {
+    setSpiderfiedClusterKey(null);
+    setHiddenDates((prev) => toggleDatesColorGroup(prev, groupDates));
+  }, []);
+
+  const handleShowAllOverview = useCallback(() => {
+    setSpiderfiedClusterKey(null);
+    const reset = showAllDates();
+    setHiddenDates(reset.hiddenDates);
+    setFocusDate(reset.focusDate);
+  }, []);
+
+  const handleHideAllOverview = useCallback(() => {
+    setSpiderfiedClusterKey(null);
+    setOverviewSelected(null);
+    setFocusDate(null);
+    setHiddenDates(hideAllDates(overviewDayChains.map((d) => d.dateEntry.date)));
+  }, [overviewDayChains]);
+
+  const handleShowOnlyOverview = useCallback(
+    (date: string) => {
+      if (!date) return;
+      setSpiderfiedClusterKey(null);
+      setFocusDate(null);
+      setHiddenDates(showOnlyDate(overviewDayChains.map((d) => d.dateEntry.date), date));
+    },
+    [overviewDayChains]
+  );
+
+  const handleToggleFocusOverview = useCallback((date: string) => {
+    if (!date) return;
+    setSpiderfiedClusterKey(null);
+    setHiddenDates((prev) => {
+      if (!prev.has(date)) return prev;
+      const next = new Set(prev);
+      next.delete(date);
+      return next;
+    });
+    setFocusDate((prev) => (prev === date ? null : date));
+  }, []);
+
   // Initialize Overview Leaflet map
   useEffect(() => {
     if (!isOverviewExpanded) return;
@@ -2215,11 +2606,22 @@ export const MapView: React.FC<MapViewProps> = ({
 
       map.on('dragstart', () => {
         overviewUserMovedRef.current = true;
+        setSpiderfiedClusterKey(null);
       });
       map.on('zoomstart', () => {
+        setSpiderfiedClusterKey(null);
         if (!overviewProgrammaticMoveRef.current) {
           overviewUserMovedRef.current = true;
         }
+      });
+      // Recompute clusters only on zoomend (never on move/pan)
+      map.on('zoomend', () => {
+        if (map) {
+          setOverviewZoom(map.getZoom());
+        }
+      });
+      map.on('click', () => {
+        setSpiderfiedClusterKey(null);
       });
 
       const tileLayer = L.tileLayer(OSM_TILE_URL, {
@@ -2246,6 +2648,7 @@ export const MapView: React.FC<MapViewProps> = ({
       overviewUserMovedRef.current = false;
       prevOverviewSigRef.current = overviewCoordSignatureRef.current;
       fitOverviewBoundsRef.current(map);
+      setOverviewZoom(map.getZoom());
 
       let ro: ResizeObserver | null = null;
       if (typeof ResizeObserver !== 'undefined') {
@@ -2271,7 +2674,7 @@ export const MapView: React.FC<MapViewProps> = ({
     }
   }, [isOverviewExpanded]);
 
-  // Sync Overview markers & day-internal polylines (NEVER cross-day lines)
+  // Sync Overview polylines, dimmed focus dots, clusters, spiderfy & markers
   useEffect(() => {
     const map = overviewMapRef.current;
     const group = overviewLayerGroupRef.current;
@@ -2279,61 +2682,92 @@ export const MapView: React.FC<MapViewProps> = ({
 
     group.clearLayers();
 
-    // Draw day-internal polylines only
-    for (const dayBlock of perDaySummaries) {
-      const locs = dayBlock.summary.locatedStations;
-      if (locs.length < 2) continue;
-      for (let i = 0; i < locs.length - 1; i++) {
-        const from = locs[i];
-        const to = locs[i + 1];
-        const customRoute = resolveRouteForSegment(from.item, to.item);
-        const segDistKm = customRoute
-          ? routeLengthKm(from.coords, customRoute, to.coords)
-          : haversineDistanceKm(from.coords, to.coords);
-        const between = findBetweenScheduleItems(
-          dayBlock.summary.allDaySorted,
-          String(from.item.id),
-          String(to.item.id)
-        );
-        const est = estimateSegmentTravel(segDistKm, between, {
-          pathIsReal: Boolean(customRoute),
-        });
-        // Do not auto-draw dashed transit lines unless the user explicitly drew a custom route
-        if (!customRoute && est.lineStyle === 'dashed') continue;
-        const latlngs: [number, number][] = customRoute
-          ? [
-              [from.coords.lat, from.coords.lng],
-              ...customRoute.map((p) => [p.lat, p.lng] as [number, number]),
-              [to.coords.lat, to.coords.lng],
-            ]
-          : [
-              [from.coords.lat, from.coords.lng],
-              [to.coords.lat, to.coords.lng],
-            ];
-        L.polyline(latlngs, {
-          color: dayBlock.dayColor,
-          weight: 3.5,
-          opacity: 0.85,
-          dashArray: est.lineStyle === 'dashed' ? '7 6' : undefined,
-        }).addTo(group);
-      }
-    }
+    const currentZoom = map.getZoom();
+    const isMaxZoom = currentZoom >= map.getMaxZoom();
 
-    // Draw markers with day-internal station numbers
-    for (const st of overviewStations) {
-      const isSelected =
-        overviewSelected?.date === st.item.date &&
-        String(overviewSelected.itemId) === String(st.item.id);
-      const pinEl = createPinElement({
-        numberText: String(st.dayNumber),
-        bgColor: st.dayColor,
-        isSelected,
-        ariaLabel: `Day ${st.dayNum} 第 ${st.dayNumber} 站：${st.item.title}`,
+    const renderFullPin = (
+      pin: OverviewClusterPin,
+      lat: number,
+      lng: number,
+      options: { isSelected?: boolean; zIndexOffset?: number } = {}
+    ) => {
+      const { node, dayNum, dayColor, date } = pin;
+      const isSelected = Boolean(options.isSelected);
+
+      if (node.kind === 'station') {
+        const pinEl = createPinElement({
+          numberText: String(node.dayNumber),
+          bgColor: dayColor,
+          isSelected,
+          ariaLabel: `Day ${dayNum} 第 ${node.dayNumber} 站：${node.title}`,
+          onSelect: () => {
+            setOverviewSelected({
+              date,
+              itemId: String(node.id),
+            });
+          },
+        });
+        const icon = L.divIcon({
+          html: pinEl,
+          className: 'bg-transparent border-0',
+          iconSize: [36, 36],
+          iconAnchor: [18, 18],
+        });
+        L.marker([lat, lng], {
+          icon,
+          zIndexOffset: options.zIndexOffset ?? (isSelected ? 400 : 100),
+        }).addTo(group);
+        return;
+      }
+
+      if (node.kind === 'start') {
+        const tooltipText = `Day ${dayNum} · ${node.title}`;
+        let markerRef: L.Marker | null = null;
+        const pinEl = createStartPinElement({
+          source: node.start.source,
+          borderColor: dayColor,
+          ariaLabel: `Day ${dayNum} 出發點：${node.title}`,
+          compact: true,
+          onSelect: () => {
+            markerRef?.openPopup();
+          },
+        });
+        const icon = L.divIcon({
+          html: pinEl,
+          className: 'bg-transparent border-0',
+          iconSize: [36, 36],
+          iconAnchor: [18, 18],
+        });
+        markerRef = L.marker([lat, lng], {
+          icon,
+          zIndexOffset: options.zIndexOffset ?? 100,
+        })
+          .bindPopup(createOverviewPopupNode(tooltipText), {
+            closeButton: false,
+            autoPan: false,
+            offset: [0, -12],
+          })
+          .addTo(group);
+        return;
+      }
+
+      // Transport pin (A and/or B endpoint)
+      const emoji = node.item.type === 'flight' ? '✈️' : node.transitInfo.emoji;
+      const endpointSuffix = node.hasPairedEndpoint
+        ? node.endpoint === 'start'
+          ? '（A）'
+          : '（B）'
+        : node.endpoint === 'end'
+          ? '（終點 B）'
+          : '';
+      const tooltipText = `Day ${dayNum} · ${node.title}${endpointSuffix}`;
+      let markerRef: L.Marker | null = null;
+      const pinEl = createTransitPinElement({
+        emoji,
+        ariaLabel: `Day ${dayNum} 交通：${node.title}${endpointSuffix}`,
+        compact: true,
         onSelect: () => {
-          setOverviewSelected({
-            date: st.item.date,
-            itemId: String(st.item.id),
-          });
+          markerRef?.openPopup();
         },
       });
       const icon = L.divIcon({
@@ -2342,14 +2776,220 @@ export const MapView: React.FC<MapViewProps> = ({
         iconSize: [36, 36],
         iconAnchor: [18, 18],
       });
-      L.marker([st.coords.lat, st.coords.lng], {
+      markerRef = L.marker([lat, lng], {
         icon,
-        zIndexOffset: isSelected ? 400 : 100,
+        zIndexOffset: options.zIndexOffset ?? 100,
+      })
+        .bindPopup(createOverviewPopupNode(tooltipText), {
+          closeButton: false,
+          autoPan: false,
+          offset: [0, -12],
+        })
+        .addTo(group);
+    };
+
+    const dimmedPins: OverviewClusterPin[] = [];
+    const selectedPins: OverviewClusterPin[] = [];
+    const clusterablePins: OverviewClusterPin[] = [];
+
+    // 1. Draw polylines from the shared DayChain (strictly by fromId/toId via seg.from/seg.to)
+    for (const dayBlock of overviewVisibleDayChains) {
+      const date = dayBlock.dateEntry.date;
+      const isDimmed = focusDate !== null && date !== focusDate;
+
+      for (const seg of dayBlock.chain.segments) {
+        if (!shouldRenderSegmentLine(seg)) continue;
+        const latlngs: [number, number][] = seg.customRoute
+          ? [
+              [seg.from.coords.lat, seg.from.coords.lng],
+              ...seg.customRoute.map((p) => [p.lat, p.lng] as [number, number]),
+              [seg.to.coords.lat, seg.to.coords.lng],
+            ]
+          : [
+              [seg.from.coords.lat, seg.from.coords.lng],
+              [seg.to.coords.lat, seg.to.coords.lng],
+            ];
+        L.polyline(latlngs, {
+          color: dayBlock.dayColor,
+          weight: isDimmed ? 2 : 3.5,
+          opacity: isDimmed ? 0.25 : 0.85,
+          dashArray: seg.estimate.lineStyle === 'dashed' ? '7 6' : undefined,
+          interactive: false,
+        }).addTo(group);
+      }
+
+      // 2. Partition nodes in deterministic order (by day, then chain node order)
+      for (const node of dayBlock.chain.nodes) {
+        const entry: OverviewClusterPin = {
+          key: `${date}:${node.kind}:${node.id}`,
+          lat: node.coords.lat,
+          lng: node.coords.lng,
+          date,
+          kind: node.kind,
+          dayNum: dayBlock.dateEntry.dayNum,
+          monthDay: dayBlock.dateEntry.monthDay,
+          dayColor: dayBlock.dayColor,
+          node,
+        };
+
+        if (isDimmed) {
+          dimmedPins.push(entry);
+        } else if (
+          node.kind === 'station' &&
+          overviewSelected?.date === date &&
+          String(overviewSelected.itemId) === String(node.id)
+        ) {
+          selectedPins.push(entry);
+        } else {
+          clusterablePins.push(entry);
+        }
+      }
+    }
+
+    // 3. Draw dimmed focus dots (never clustered, low z-index, clickable to switch focus)
+    for (const dp of dimmedPins) {
+      const dotEl = createDimmedDotElement({
+        bgColor: dp.dayColor,
+        ariaLabel: `聚焦 Day ${dp.dayNum}（${dp.monthDay}）：${dp.node.title}`,
+        onSelect: () => {
+          setSpiderfiedClusterKey(null);
+          setFocusDate(dp.date);
+        },
+      });
+      const icon = L.divIcon({
+        html: dotEl,
+        className: 'bg-transparent border-0',
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+      });
+      L.marker([dp.lat, dp.lng], {
+        icon,
+        zIndexOffset: 20,
       }).addTo(group);
     }
-  }, [isOverviewExpanded, perDaySummaries, overviewStations, overviewSelected]);
 
-  // Refit Overview map ONLY when coordinate signature genuinely changes AND user hasn't manually moved the map
+    // 4. Cluster full pins using world-pixel coordinates at current zoom
+    const clusters = clusterPins(
+      clusterablePins,
+      (lat, lng) => {
+        const pt = map.project([lat, lng], currentZoom);
+        return { x: pt.x, y: pt.y };
+      },
+      DEFAULT_CLUSTER_RADIUS_PX,
+      { isMaxZoom }
+    );
+
+    const dayColorByDate = new Map<string, string>();
+    for (const d of overviewVisibleDayChains) {
+      dayColorByDate.set(d.dateEntry.date, d.dayColor);
+    }
+
+    // 5. Render singleton pins, cluster bubbles, and spiderfied group
+    for (const cluster of clusters) {
+      if (cluster.members.length === 1) {
+        const m = cluster.members[0];
+        renderFullPin(m, m.lat, m.lng);
+        continue;
+      }
+
+      if (spiderfiedClusterKey === cluster.key) {
+        const offsets = computeSpiderfyOffsets(cluster.members.length, 40);
+        const centerPt = map.project([cluster.lat, cluster.lng], currentZoom);
+
+        cluster.members.forEach((member, idx) => {
+          const offset = offsets[idx];
+          const fanned = map.unproject(
+            L.point(centerPt.x + offset.dx, centerPt.y + offset.dy),
+            currentZoom
+          );
+          L.polyline(
+            [
+              [cluster.lat, cluster.lng],
+              [fanned.lat, fanned.lng],
+            ],
+            {
+              color: '#6A5648',
+              weight: 1.5,
+              opacity: 0.55,
+              interactive: false,
+            }
+          ).addTo(group);
+          renderFullPin(member, fanned.lat, fanned.lng, { zIndexOffset: 350 });
+        });
+
+        // Subtle center anchor button to collapse spiderfy
+        const anchorBtn = createDimmedDotElement({
+          bgColor: cluster.isSameDay
+            ? dayColorByDate.get(cluster.dayDates[0]) || '#4A3024'
+            : '#4A3024',
+          ariaLabel: '收合展開的圖釘',
+          onSelect: () => setSpiderfiedClusterKey(null),
+        });
+        L.marker([cluster.lat, cluster.lng], {
+          icon: L.divIcon({
+            html: anchorBtn,
+            className: 'bg-transparent border-0',
+            iconSize: [24, 24],
+            iconAnchor: [12, 12],
+          }),
+          zIndexOffset: 320,
+        }).addTo(group);
+        continue;
+      }
+
+      const bubbleBg = cluster.isSameDay
+        ? dayColorByDate.get(cluster.dayDates[0]) || '#4A3024'
+        : '#4A3024';
+      const bubbleEl = createClusterBubbleElement({
+        count: cluster.members.length,
+        bgColor: bubbleBg,
+        ariaLabel: `群組內有 ${cluster.members.length} 個圖釘，點擊展開`,
+        onSelect: () => {
+          map.closePopup();
+          if (cluster.isIdentical || isMaxZoom) {
+            setSpiderfiedClusterKey((prev) =>
+              prev === cluster.key ? null : cluster.key
+            );
+            return;
+          }
+          const bounds = L.latLngBounds(
+            cluster.members.map((m) => [m.lat, m.lng] as [number, number])
+          );
+          runOverviewProgrammaticMove(map, () => {
+            map.fitBounds(bounds, {
+              padding: [60, 60],
+              maxZoom: 18,
+              animate: !getPrefersReducedMotion(),
+            });
+          });
+        },
+      });
+      L.marker([cluster.lat, cluster.lng], {
+        icon: L.divIcon({
+          html: bubbleEl,
+          className: 'bg-transparent border-0',
+          iconSize: [36, 36],
+          iconAnchor: [18, 18],
+        }),
+        zIndexOffset: 200,
+      }).addTo(group);
+    }
+
+    // 6. Render currently selected pin standalone (never absorbed into a cluster)
+    for (const sp of selectedPins) {
+      renderFullPin(sp, sp.lat, sp.lng, { isSelected: true, zIndexOffset: 400 });
+    }
+  }, [
+    isOverviewExpanded,
+    overviewVisibleDayChains,
+    focusDate,
+    overviewSelected,
+    spiderfiedClusterKey,
+    overviewZoom,
+    runOverviewProgrammaticMove,
+  ]);
+
+  // Refit Overview map ONLY when visible station signature changes AND user hasn't manually moved the map
   useEffect(() => {
     const map = overviewMapRef.current;
     if (!map || !isOverviewExpanded) return;
@@ -3134,7 +3774,7 @@ export const MapView: React.FC<MapViewProps> = ({
 
     const pts = draftPointsRef.current;
     const payload =
-      pts.length === 0
+      pts.length === 0 && !seg.isTransport
         ? null
         : {
             toId: seg.toId,
@@ -3351,6 +3991,13 @@ export const MapView: React.FC<MapViewProps> = ({
             <h2 className="text-sm sm:text-base font-black text-[#4A3024] leading-tight truncate">
               全程總覽地圖
             </h2>
+            {isOverviewExpanded && overviewHasAnyNodes && (
+              <span className="text-[11px] font-bold text-[#6A5648] tabular-nums shrink-0 hidden sm:inline">
+                {overviewAllNodesHidden
+                  ? '0 天 · 0 站'
+                  : `${overviewVisibleDayCount} 天 · ${overviewVisibleStationCount} 站`}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {isOverviewExpanded && (
@@ -3386,52 +4033,78 @@ export const MapView: React.FC<MapViewProps> = ({
 
         {isOverviewExpanded && (
           <div className="space-y-2.5">
-            <MapErrorBoundary fallbackTitle="全程總覽地圖暫時無法顯示">
-              <div className="relative h-[270px] sm:h-[320px] rounded-3xl border-2 border-[#E0E5D5] shadow-hard-sm overflow-hidden bg-[#F7F4EB] isolate z-0">
-                <div ref={overviewMapContainerRef} className="w-full h-full z-0" />
+            <div className="flex flex-col-reverse sm:flex-row gap-2 min-w-0">
+              <div className="flex-1 min-w-0">
+                <MapErrorBoundary fallbackTitle="全程總覽地圖暫時無法顯示">
+                  <div className="relative h-[270px] sm:h-[320px] rounded-3xl border-2 border-[#E0E5D5] shadow-hard-sm overflow-hidden bg-[#F7F4EB] isolate z-0">
+                    <div ref={overviewMapContainerRef} className="w-full h-full z-0" />
 
-                {/* Tile error warning banner */}
-                {overviewTileWarning && (
-                  <div
-                    role="status"
-                    className="absolute top-2.5 left-2.5 right-3 z-[400] rounded-xl bg-[#FFF3D6]/95 border border-[#EAD098] px-2.5 py-1.5 text-[11px] font-bold text-[#7A4E00] flex items-center gap-1.5 shadow-sm"
-                  >
-                    <AlertTriangle size={13} className="shrink-0" />
-                    <span>底圖暫時無法載入，清單與座標仍可使用。</span>
+                    {/* Tile error warning banner */}
+                    {overviewTileWarning && (
+                      <div
+                        role="status"
+                        className="absolute top-2.5 left-2.5 right-3 z-[400] rounded-xl bg-[#FFF3D6]/95 border border-[#EAD098] px-2.5 py-1.5 text-[11px] font-bold text-[#7A4E00] flex items-center gap-1.5 shadow-sm"
+                      >
+                        <AlertTriangle size={13} className="shrink-0" />
+                        <span>底圖暫時無法載入，清單與座標仍可使用。</span>
+                      </div>
+                    )}
+
+                    {/* Empty trip state overlay */}
+                    {!overviewHasAnyNodes && (
+                      <div className="absolute inset-0 z-[350] bg-[#FAF5EA]/88 backdrop-blur-[1px] flex flex-col items-center justify-center text-center px-5">
+                        <MochiAvatar
+                          variant="search"
+                          interactive={false}
+                          size={52}
+                          ariaLabel="尚無已定位景點的 Mochi"
+                        />
+                        <p className="text-xs sm:text-sm font-black text-[#4A3024] mt-1">
+                          尚未標記任何景點座標
+                        </p>
+                        <p className="text-[11px] font-bold text-[#6A5648] mt-0.5 max-w-xs">
+                          往下切換日期並從「尚未定位」補上座標後，這裡就會呈現整趟旅程的路線分佈。
+                        </p>
+                      </div>
+                    )}
+
+                    {/* All layers hidden overlay */}
+                    {overviewAllNodesHidden && (
+                      <div className="absolute inset-0 z-[350] bg-[#FAF5EA]/88 backdrop-blur-[1px] flex flex-col items-center justify-center text-center px-5">
+                        <p className="text-xs sm:text-sm font-black text-[#4A3024]">
+                          目前沒有顯示任何日期，請在圖層選單中開啟
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Permanent clickable OSM Attribution */}
+                    <div className="absolute bottom-1.5 right-1.5 z-[400] bg-white/90 px-2 py-0.5 rounded-md border border-[#E0E5D5] text-[10px] font-bold text-[#4A3024] shadow-2xs">
+                      <a
+                        href={OSM_COPYRIGHT_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:underline"
+                      >
+                        © OpenStreetMap contributors
+                      </a>
+                    </div>
                   </div>
-                )}
-
-                {/* Empty trip state overlay */}
-                {overviewStations.length === 0 && (
-                  <div className="absolute inset-0 z-[350] bg-[#FAF5EA]/88 backdrop-blur-[1px] flex flex-col items-center justify-center text-center px-5">
-                    <MochiAvatar
-                      variant="search"
-                      interactive={false}
-                      size={52}
-                      ariaLabel="尚無已定位景點的 Mochi"
-                    />
-                    <p className="text-xs sm:text-sm font-black text-[#4A3024] mt-1">
-                      尚未標記任何景點座標
-                    </p>
-                    <p className="text-[11px] font-bold text-[#6A5648] mt-0.5 max-w-xs">
-                      往下切換日期並從「尚未定位」補上座標後，這裡就會呈現整趟旅程的路線分佈。
-                    </p>
-                  </div>
-                )}
-
-                {/* Permanent clickable OSM Attribution */}
-                <div className="absolute bottom-1.5 right-1.5 z-[400] bg-white/90 px-2 py-0.5 rounded-md border border-[#E0E5D5] text-[10px] font-bold text-[#4A3024] shadow-2xs">
-                  <a
-                    href={OSM_COPYRIGHT_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="hover:underline"
-                  >
-                    © OpenStreetMap contributors
-                  </a>
-                </div>
+                </MapErrorBoundary>
               </div>
-            </MapErrorBoundary>
+
+              <OverviewLayerFilter
+                days={overviewFilterDays}
+                hiddenDates={hiddenDates}
+                focusDate={focusDate}
+                selectedDate={selectedDate}
+                onToggleDate={handleToggleOverviewDate}
+                onToggleColorGroup={handleToggleOverviewColorGroup}
+                onShowAll={handleShowAllOverview}
+                onHideAll={handleHideAllOverview}
+                onShowOnly={handleShowOnlyOverview}
+                onToggleFocus={handleToggleFocusOverview}
+              />
+            </div>
 
             {/* Overview Clicked Station Info Card */}
             {overviewStationDetail && (
@@ -3615,9 +4288,9 @@ export const MapView: React.FC<MapViewProps> = ({
               {drawingSegment.isTransport && draftPointCount === 0 && (
                 <p
                   role="status"
-                  className="text-[11px] font-bold text-[#7A4E00] bg-[#FFF3D6] border border-[#EAD098] rounded-xl px-2.5 py-1.5 leading-snug"
+                  className="text-[11px] font-bold text-[#2D4A3A] bg-[#E4EDE5] border border-[#9DB8A3] rounded-xl px-2.5 py-1.5 leading-snug"
                 >
-                  交通路線需至少點地圖加入 1 個轉折點才會顯示；若直接按儲存將不會保留此段連線。
+                  直接按儲存會保留直線連線；若想彎折請點地圖加節點。
                 </p>
               )}
               {drawLimitWarning && (
@@ -4572,10 +5245,12 @@ export const MapView: React.FC<MapViewProps> = ({
                         </p>
                       )}
 
-                      {segOut?.hasCustomRoute && (
+                      {segOut && (segOut.hasCustomRoute || segOut.isExplicitlyConnected) && (
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#E4EDE5] text-[#47634F] border border-[#9DB8A3]">
-                            已手繪路線（{segOut.segmentLabel}）
+                            {segOut.hasCustomRoute
+                              ? `已手繪路線（${segOut.segmentLabel}）`
+                              : `已連線直線（${segOut.segmentLabel}）`}
                           </span>
                         </div>
                       )}
@@ -4613,7 +5288,7 @@ export const MapView: React.FC<MapViewProps> = ({
                                   <path d="M5 11.2C7.5 10 6 5.5 11 4.5" />
                                 </svg>
                                 <span>
-                                  {segOut.hasCustomRoute
+                                  {segOut.hasCustomRoute || segOut.isExplicitlyConnected
                                     ? coords && endCoords
                                       ? '編輯 A → B'
                                       : '編輯路線'
@@ -4622,7 +5297,7 @@ export const MapView: React.FC<MapViewProps> = ({
                                       : '畫出路線'}
                                 </span>
                               </button>
-                              {segOut.hasCustomRoute && (
+                              {(segOut.hasCustomRoute || segOut.isExplicitlyConnected) && (
                                 <button
                                   type="button"
                                   disabled={isSavingRoute || isRestoringStraight}

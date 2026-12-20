@@ -277,7 +277,7 @@ export function buildUpdatedDayMapStartRoute(
 ): DayMapStart | null {
   const sanitized = route ? sanitizeRoutePoints(route.pts) : null;
   const validRoute =
-    route && sanitized && sanitized.length > 0
+    route && sanitized !== null && typeof route.toId === 'string' && route.toId.trim()
       ? { toId: String(route.toId), pts: sanitized }
       : undefined;
 

@@ -38,7 +38,7 @@ export function applyDayMapStartUpdates(
         const copy: DayMapStart = { ...next };
         if (copy.routeToFirst) {
           const cleanPts = sanitizeRoutePoints(copy.routeToFirst.pts);
-          if (!cleanPts || cleanPts.length === 0 || !copy.routeToFirst.toId) {
+          if (!cleanPts || !copy.routeToFirst.toId) {
             delete copy.routeToFirst;
           } else {
             copy.routeToFirst = { toId: String(copy.routeToFirst.toId), pts: cleanPts };
@@ -390,7 +390,7 @@ export const useTripData = (
       if (!toId || !cleanPts) {
         throw new Error('手繪路線格式無效，無法儲存');
       }
-      nextValue = cleanPts.length === 0 ? null : { toId, pts: cleanPts };
+      nextValue = { toId, pts: cleanPts };
     }
 
     // 樂觀更新前端狀態，失敗時僅還原本次更新的欄位，避免覆蓋另一條路線（A→B / B→下一站）
