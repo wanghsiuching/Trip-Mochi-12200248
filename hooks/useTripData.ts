@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
-import { TripDay, ScheduleItem, PocketItem, TripLimits } from '../types';
+import { DayMapStart, TripDay, ScheduleItem, PocketItem, TripLimits } from '../types';
 import { canAddTripDay, formatTripErrorMessage, isTripReadOnly, TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 import {
   addDaysToIsoDate,
@@ -21,6 +21,51 @@ import {
 import { randomId } from '../utils/secureRandom';
 import { sanitizeRoutePoints } from '../utils/routePath';
 import { buildEditedItem } from '../utils/mergeEditedItem';
+import { stripStartRoute } from '../src/utils/dayStart';
+
+export function applyDayMapStartUpdates(
+  tripDays: TripDay[],
+  targetDate: string,
+  next: DayMapStart | null,
+  applyToDates?: string[]
+): TripDay[] {
+  const applySet = new Set(
+    (applyToDates || []).filter((d) => typeof d === 'string' && d && d !== targetDate)
+  );
+  const sanitizedNext = next
+    ? (() => {
+        const copy: DayMapStart = { ...next };
+        if (copy.routeToFirst) {
+          const cleanPts = sanitizeRoutePoints(copy.routeToFirst.pts);
+          if (!cleanPts || cleanPts.length === 0 || !copy.routeToFirst.toId) {
+            delete copy.routeToFirst;
+          } else {
+            copy.routeToFirst = { toId: String(copy.routeToFirst.toId), pts: cleanPts };
+          }
+        }
+        return copy;
+      })()
+    : null;
+  const copyForOtherDays = sanitizedNext ? stripStartRoute(sanitizedNext) : null;
+
+  return tripDays.map((day) => {
+    if (day.date === targetDate) {
+      if (!sanitizedNext) {
+        const { mapStart: _removed, ...rest } = day;
+        return rest;
+      }
+      return { ...day, mapStart: sanitizedNext };
+    }
+    if (applySet.has(day.date)) {
+      if (!copyForOtherDays) {
+        const { mapStart: _removed, ...rest } = day;
+        return rest;
+      }
+      return { ...day, mapStart: { ...copyForOtherDays } };
+    }
+    return day;
+  });
+}
 
 export type PlanResult<T> =
   | ({ ok: true } & T)
@@ -348,6 +393,36 @@ export const useTripData = (
     }
   };
 
+  /**
+   * 更新或清除特定日期的「僅地圖出發點」（可選擇同步套用到其他天，僅複製來源、不複製 routeToFirst）
+   */
+  const handleUpdateDayMapStart = async (
+    date: string,
+    next: DayMapStart | null,
+    applyToDates?: string[]
+  ): Promise<void> => {
+    if (!ensureEditable()) {
+      throw new Error(TRIP_READONLY_NOTICE);
+    }
+
+    const exists = tripDays.some(d => d.date === date);
+    if (!exists) {
+      throw new Error('找不到該日期，請重新整理後再試');
+    }
+
+    const prevDays = tripDays;
+    const updatedDays = applyDayMapStartUpdates(prevDays, date, next, applyToDates);
+
+    setTripDays(updatedDays);
+    try {
+      await updateTripField(currentTripId, 'tripDays', updatedDays);
+    } catch (err) {
+      console.error('Failed to persist day mapStart to Firestore:', err);
+      setTripDays(prevDays);
+      throw err;
+    }
+  };
+
   const confirmDeleteItem = (itemToDelete: string | null, onDeleted?: () => void) => {
     if (!itemToDelete) return;
     if (!ensureEditable()) return;
@@ -576,6 +651,7 @@ export const useTripData = (
     handleUpdateDayDetails,
     handleSwapLogic,
     handleUpdateItemLocation,
-    handleUpdateItemRoute
+    handleUpdateItemRoute,
+    handleUpdateDayMapStart
   };
 };

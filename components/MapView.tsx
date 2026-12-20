@@ -17,6 +17,8 @@ import {
   Crosshair,
   Edit3,
   ExternalLink,
+  Flag,
+  Home,
   Link2,
   MapPin,
   Navigation,
@@ -27,7 +29,7 @@ import {
   Utensils,
   X,
 } from 'lucide-react';
-import { ScheduleItem, TripDay, UniversalTransportType } from '../types';
+import { DayMapStart, ScheduleItem, TripDay, UniversalTransportType } from '../types';
 import {
   buildGoogleMapsDirectionsUrl,
   buildGoogleMapsPlaceUrl,
@@ -60,6 +62,25 @@ import {
   routeLengthKm,
   RouteLatLng,
 } from '../utils/routePath';
+import {
+  buildUpdatedDayMapStartRoute,
+  resolveDayStart,
+} from '../src/utils/dayStart';
+import {
+  buildDayChain,
+  DayChainNodeKind,
+  DayChainSegment,
+  getChainNodeById,
+  getIncomingSegmentByToId,
+  getSegmentByFromId,
+  isTransportSegment,
+  shouldRenderSegmentLine,
+} from '../src/utils/dayChain';
+import {
+  createInitialDayStartDraft,
+  DayStartModal,
+  DayStartModalDraft,
+} from './modals/DayStartModal';
 import { MochiAvatar } from './MochiAvatar';
 
 export interface MapDateEntry extends TripDay {
@@ -82,6 +103,11 @@ export interface MapViewProps {
     itemId: string,
     route: { toId: string; pts: Array<{ lat: number; lng: number }> } | null
   ) => Promise<void>;
+  onUpdateDayMapStart?: (
+    date: string,
+    next: DayMapStart | null,
+    applyToDates?: string[]
+  ) => Promise<void>;
   onCreateStation?: (itemData: Omit<ScheduleItem, 'id'>) => Promise<void>;
   isReadOnly?: boolean;
 }
@@ -93,22 +119,12 @@ const DEFAULT_CENTER: [number, number] = [25.033964, 121.564468];
 
 type LocatedDayStation = DayStationEntry & { coords: ValidCoords };
 
-interface StationSegmentMeta {
-  from: LocatedDayStation;
-  to: LocatedDayStation;
-  distanceKm: number;
-  estimate: SegmentTravelEstimate;
-  customRoute: RouteLatLng[] | null;
-  hasCustomRoute: boolean;
-}
-
 interface DrawingSegmentTarget {
+  fromKind: DayChainNodeKind;
   fromId: string;
   toId: string;
-  fromNumber: number;
-  toNumber: number;
-  fromTitle: string;
-  toTitle: string;
+  fromLabel: string;
+  toLabel: string;
   fromCoords: ValidCoords;
   toCoords: ValidCoords;
   dayColor: string;
@@ -229,6 +245,11 @@ function createPinElement(options: {
   span.textContent = options.numberText;
   btn.appendChild(span);
 
+  // Prevent browser focus-scrolling when clicking map marker buttons inside overflow-hidden Leaflet containers
+  btn.addEventListener('mousedown', (ev) => {
+    ev.preventDefault();
+  });
+
   btn.addEventListener('click', (ev) => {
     ev.stopPropagation();
     options.onSelect();
@@ -264,36 +285,80 @@ function createPickPreviewElement(): HTMLDivElement {
   return wrap;
 }
 
-function createTransitPinElement(options: {
-  emoji: string;
+function createStartPinElement(options: {
+  source: 'auto-stay' | 'stay' | 'custom';
+  borderColor: string;
   ariaLabel: string;
   onSelect: () => void;
 }): HTMLButtonElement {
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.className = 'mochi-map-transit-pin-btn';
+  btn.className = 'mochi-map-start-pin-btn';
   btn.setAttribute('aria-label', options.ariaLabel);
   btn.title = options.ariaLabel;
 
-  btn.style.width = '34px';
   btn.style.height = '34px';
-  btn.style.borderRadius = '12px';
-  btn.style.display = 'flex';
+  btn.style.padding = '0 10px 0 8px';
+  btn.style.borderRadius = '9999px';
+  btn.style.display = 'inline-flex';
   btn.style.alignItems = 'center';
   btn.style.justifyContent = 'center';
-  btn.style.border = '2.5px solid #FFFFFF';
-  btn.style.backgroundColor = '#3B82A6';
-  btn.style.color = '#FFFFFF';
-  btn.style.fontSize = '15px';
+  btn.style.gap = '4px';
+  btn.style.whiteSpace = 'nowrap';
+  btn.style.border = `2.5px solid ${options.borderColor}`;
+  btn.style.backgroundColor = '#FFFDF6';
+  btn.style.color = '#4A3024';
+  btn.style.fontWeight = '900';
+  btn.style.fontSize = '11px';
+  btn.style.fontFamily = "'Zen Maru Gothic', sans-serif";
   btn.style.lineHeight = '1';
   btn.style.cursor = 'pointer';
-  btn.style.padding = '0';
-  btn.style.boxShadow = '0 3px 8px rgba(30, 82, 120, 0.3)';
-  btn.style.transition = getPrefersReducedMotion() ? 'none' : 'transform 140ms ease';
+  btn.style.boxShadow = '0 3px 10px rgba(74, 48, 36, 0.28)';
+  btn.style.transition = getPrefersReducedMotion() ? 'none' : 'transform 140ms ease, box-shadow 140ms ease';
 
-  const span = document.createElement('span');
-  span.textContent = options.emoji;
-  btn.appendChild(span);
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', options.borderColor);
+  svg.setAttribute('stroke-width', '2.5');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+
+  if (options.source === 'custom') {
+    const p1 = document.createElementNS(svgNS, 'path');
+    p1.setAttribute('d', 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z');
+    const l1 = document.createElementNS(svgNS, 'line');
+    l1.setAttribute('x1', '4');
+    l1.setAttribute('x2', '4');
+    l1.setAttribute('y1', '22');
+    l1.setAttribute('y2', '15');
+    svg.appendChild(p1);
+    svg.appendChild(l1);
+  } else {
+    const p1 = document.createElementNS(svgNS, 'path');
+    p1.setAttribute('d', 'M3 10.5 12 3l9 7.5');
+    const p2 = document.createElementNS(svgNS, 'path');
+    p2.setAttribute('d', 'M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5');
+    const p3 = document.createElementNS(svgNS, 'path');
+    p3.setAttribute('d', 'M9.5 21v-6h5v6');
+    svg.appendChild(p1);
+    svg.appendChild(p2);
+    svg.appendChild(p3);
+  }
+
+  const label = document.createElement('span');
+  label.textContent = '出發';
+
+  btn.appendChild(svg);
+  btn.appendChild(label);
+
+  btn.addEventListener('mousedown', (ev) => {
+    ev.preventDefault();
+  });
 
   btn.addEventListener('click', (ev) => {
     ev.stopPropagation();
@@ -310,6 +375,196 @@ function createTransitPinElement(options: {
 
   return btn;
 }
+
+function createTransitPinElement(options: {
+  emoji: string;
+  label?: string;
+  ariaLabel: string;
+  onSelect: () => void;
+}): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'mochi-map-transit-pin-btn';
+  btn.setAttribute('aria-label', options.ariaLabel);
+  btn.title = options.ariaLabel;
+
+  btn.style.height = '30px';
+  btn.style.padding = options.label ? '0 8px 0 6px' : '0';
+  btn.style.minWidth = '30px';
+  btn.style.maxWidth = '112px';
+  btn.style.borderRadius = '9999px';
+  btn.style.display = 'inline-flex';
+  btn.style.alignItems = 'center';
+  btn.style.justifyContent = 'center';
+  btn.style.gap = '3px';
+  btn.style.border = '2px solid #FFFFFF';
+  btn.style.backgroundColor = '#3B82A6';
+  btn.style.color = '#FFFFFF';
+  btn.style.fontSize = '11px';
+  btn.style.fontWeight = '800';
+  btn.style.fontFamily = "'Zen Maru Gothic', sans-serif";
+  btn.style.lineHeight = '1';
+  btn.style.cursor = 'pointer';
+  btn.style.whiteSpace = 'nowrap';
+  btn.style.overflow = 'hidden';
+  btn.style.boxShadow = '0 3px 8px rgba(30, 82, 120, 0.3)';
+  btn.style.transition = getPrefersReducedMotion() ? 'none' : 'transform 140ms ease';
+
+  const iconSpan = document.createElement('span');
+  iconSpan.style.fontSize = '13px';
+  iconSpan.style.flexShrink = '0';
+  iconSpan.textContent = options.emoji;
+  btn.appendChild(iconSpan);
+
+  if (options.label) {
+    const labelSpan = document.createElement('span');
+    labelSpan.style.overflow = 'hidden';
+    labelSpan.style.textOverflow = 'ellipsis';
+    labelSpan.textContent = options.label;
+    btn.appendChild(labelSpan);
+  }
+
+  btn.addEventListener('mousedown', (ev) => {
+    ev.preventDefault();
+  });
+
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    options.onSelect();
+  });
+
+  btn.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      options.onSelect();
+    }
+  });
+
+  return btn;
+}
+
+interface RouteSegmentStripProps {
+  seg: DayChainSegment;
+  isReadOnly: boolean;
+  canDraw: boolean;
+  isDrawingThis: boolean;
+  isSavingRoute: boolean;
+  isRestoringStraight: boolean;
+  onStartDraw: (seg: DayChainSegment) => void;
+  onRequestRestoreStraight: (seg: DayChainSegment) => void;
+}
+
+const RouteSegmentStrip: React.FC<RouteSegmentStripProps> = ({
+  seg,
+  isReadOnly,
+  canDraw,
+  isDrawingThis,
+  isSavingRoute,
+  isRestoringStraight,
+  onStartDraw,
+  onRequestRestoreStraight,
+}) => {
+  const isTransportSeg = isTransportSegment(seg);
+  const isUnlinkedTransport = isTransportSeg && !seg.hasCustomRoute;
+  return (
+  <div className="pl-6 pr-2 py-1.5 space-y-1.5 text-[11px] font-bold text-[#6A5648]">
+    <div className="flex items-center justify-between gap-2 flex-wrap">
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        <span
+          aria-hidden="true"
+          className={`h-5 w-0 border-l-2 shrink-0 ${
+            isUnlinkedTransport
+              ? 'border-dashed border-[#C7B8A5]'
+              : seg.estimate.lineStyle === 'dashed'
+              ? 'border-dashed border-[#3B82A6]'
+              : 'border-solid border-[#47634F]'
+          }`}
+        />
+        <span className="leading-snug break-words">
+          {seg.estimate.emoji} {seg.estimate.label} ·{' '}
+          {seg.hasCustomRoute
+            ? `約 ${seg.distanceKm.toFixed(1)} km（依手繪路線）`
+            : formatStraightDistanceLabel(seg.distanceKm)}{' '}
+          ·{' '}
+          {formatTravelDuration(seg.estimate.minutes, seg.estimate.isEstimated)}
+          {isUnlinkedTransport && (
+            <span className="ml-1 text-[#9A8B7E] font-bold">· 尚未連線</span>
+          )}
+        </span>
+      </div>
+      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+        {!isReadOnly && canDraw && (
+          <>
+            <button
+              type="button"
+              disabled={isSavingRoute}
+              onClick={() => onStartDraw(seg)}
+              className={`px-2 py-1 rounded-lg border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 ${
+                isDrawingThis
+                  ? 'bg-[#47634F] text-white border-[#47634F]'
+                  : 'bg-[#FFFDF6] text-[#47634F] border-[#9DB8A3] hover:bg-[#E4EDE5]'
+              }`}
+            >
+              <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="3.5" cy="12" r="1.5" />
+                <circle cx="12.5" cy="4" r="1.5" />
+                <path d="M5 11.2C7.5 10 6 5.5 11 4.5" />
+              </svg>
+              <span>{seg.hasCustomRoute ? '編輯路線' : isTransportSeg ? '畫出路線' : '手繪路線'}</span>
+            </button>
+            {seg.hasCustomRoute && (
+              <button
+                type="button"
+                disabled={isSavingRoute || isRestoringStraight}
+                onClick={() => onRequestRestoreStraight(seg)}
+                className="px-2 py-1 rounded-lg border border-[#E0E5D5] bg-white hover:bg-[#FAF5EA] text-[11px] font-black text-[#6A5648] cursor-pointer transition-colors disabled:opacity-50"
+              >
+                {isTransportSeg ? '清除路線' : '恢復直線'}
+              </button>
+            )}
+          </>
+        )}
+        <a
+          href={buildGoogleMapsDirectionsUrl(
+            seg.from.coords,
+            seg.to.coords,
+            seg.estimate.googleMode
+          )}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="px-1.5 py-1 text-[11px] font-black text-[#47634F] hover:underline shrink-0"
+        >
+          導航
+        </a>
+      </div>
+    </div>
+
+    {seg.hasStaleRoute && (
+      <p
+        role="status"
+        className="ml-2 text-[10px] font-bold text-[#7A4E00] bg-[#FFF3D6] border border-[#EAD098] rounded-xl px-2.5 py-1 leading-snug"
+      >
+        {seg.staleRouteReason === 'transport-inserted'
+          ? '這段原本有手繪路線，因為中間加入了交通節點需重新畫'
+          : '這段原本有手繪路線，因節點順序變更需重新畫'}
+      </p>
+    )}
+
+    {seg.isAbnormalDistance && (
+      <p
+        role="status"
+        className="ml-2 text-[10px] font-bold text-[#8A2A2A] bg-[#FBF2F2] border border-[#E5B8B8] rounded-xl px-2.5 py-1 leading-snug flex items-start gap-1"
+      >
+        <AlertTriangle size={12} className="shrink-0 mt-0.5" />
+        <span>
+          此段直線約 {Math.round(seg.straightDistanceKm)} km，與前後站相距異常遠，請確認「{seg.toLabel}」的座標
+        </span>
+      </p>
+    )}
+  </div>
+  );
+};
 
 function createDrawNodeElement(dayColor: string, isSelected: boolean): HTMLDivElement {
   const hitArea = document.createElement('div');
@@ -411,6 +666,12 @@ interface CoordinateEditorPanelProps {
   onClose?: () => void;
 }
 
+function looksLikeCombinedCoordText(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  return /[,，\s]|https?:|geo:/i.test(trimmed);
+}
+
 const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
   item,
   isPicking,
@@ -473,10 +734,57 @@ const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
     setSwappedSuggestion(parsed.swappedSuggestion || null);
   };
 
+  const handleCoordPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData?.getData('text') || '';
+    if (!looksLikeCombinedCoordText(pasted)) return;
+    const parsed = parseGpsInput(pasted);
+    if (parsed.ok) {
+      e.preventDefault();
+      setLatInput(parsed.lat);
+      setLngInput(parsed.lng);
+      setErrorMsg(null);
+      setSwappedSuggestion(null);
+      return;
+    }
+    if (parsed.swappedSuggestion) {
+      e.preventDefault();
+      setErrorMsg(parsed.reason);
+      setSwappedSuggestion(parsed.swappedSuggestion);
+    }
+  };
+
+  const handleCoordFieldChange = (field: 'lat' | 'lng', value: string) => {
+    setErrorMsg(null);
+    setSwappedSuggestion(null);
+    if (looksLikeCombinedCoordText(value)) {
+      const parsed = parseGpsInput(value);
+      if (parsed.ok) {
+        setLatInput(parsed.lat);
+        setLngInput(parsed.lng);
+        return;
+      }
+    }
+    if (field === 'lat') setLatInput(value);
+    else setLngInput(value);
+  };
+
   const handleSaveManual = async () => {
-    const rawLat = Number(latInput.trim());
-    const rawLng = Number(lngInput.trim());
-    if (!latInput.trim() || !lngInput.trim()) {
+    const latTrim = latInput.trim();
+    const lngTrim = lngInput.trim();
+    // Fallback: if user typed/pasted a combined "lat, lng" pair into a single box
+    if (looksLikeCombinedCoordText(latTrim) || looksLikeCombinedCoordText(lngTrim)) {
+      const combined = looksLikeCombinedCoordText(latTrim) ? latTrim : lngTrim;
+      const parsed = parseGpsInput(combined);
+      if (parsed.ok) {
+        setLatInput(parsed.lat);
+        setLngInput(parsed.lng);
+        await commitCoords(parsed.lat, parsed.lng);
+        return;
+      }
+    }
+    const rawLat = Number(latTrim);
+    const rawLng = Number(lngTrim);
+    if (!latTrim || !lngTrim) {
       setErrorMsg('請同時輸入緯度與經度');
       setSwappedSuggestion(null);
       return;
@@ -502,11 +810,19 @@ const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
             type="text"
             value={pasteInput}
             onChange={(e) => {
-              setPasteInput(e.target.value);
+              const val = e.target.value;
+              setPasteInput(val);
               setErrorMsg(null);
               setSwappedSuggestion(null);
+              if (looksLikeCombinedCoordText(val)) {
+                const parsed = parseGpsInput(val);
+                if (parsed.ok) {
+                  setLatInput(parsed.lat);
+                  setLngInput(parsed.lng);
+                }
+              }
             }}
-            placeholder="貼上分享網址、長網址或 35.658581, 139.745433"
+            placeholder="貼上分享網址、長網址或 22.672280, 120.279348"
             className="flex-1 min-w-0 min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
           />
           <button
@@ -523,19 +839,16 @@ const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
       {/* Method 2: Manual lat/lng */}
       <div>
         <label className="block text-[11px] font-black text-[#6A5648] mb-1">
-          方法二：手動輸入緯度、經度
+          方法二：手動輸入或直接貼上「緯度, 經度」（會自動拆成兩格）
         </label>
         <div className="flex items-stretch gap-1.5 flex-wrap sm:flex-nowrap">
           <input
             type="text"
             inputMode="decimal"
             value={latInput}
-            onChange={(e) => {
-              setLatInput(e.target.value);
-              setErrorMsg(null);
-              setSwappedSuggestion(null);
-            }}
-            placeholder="緯度 Lat"
+            onPaste={handleCoordPaste}
+            onChange={(e) => handleCoordFieldChange('lat', e.target.value)}
+            placeholder="緯度 Lat（可直接貼上 緯度, 經度）"
             aria-label="緯度"
             className="flex-1 min-w-[96px] min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold tabular-nums text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
           />
@@ -543,11 +856,8 @@ const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
             type="text"
             inputMode="decimal"
             value={lngInput}
-            onChange={(e) => {
-              setLngInput(e.target.value);
-              setErrorMsg(null);
-              setSwappedSuggestion(null);
-            }}
+            onPaste={handleCoordPaste}
+            onChange={(e) => handleCoordFieldChange('lng', e.target.value)}
             placeholder="經度 Lng"
             aria-label="經度"
             className="flex-1 min-w-[96px] min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold tabular-nums text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
@@ -732,19 +1042,66 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
     setSwappedSuggestion(parsed.swappedSuggestion || null);
   };
 
+  const handleCoordPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData?.getData('text') || '';
+    if (!looksLikeCombinedCoordText(pasted)) return;
+    const parsed = parseGpsInput(pasted);
+    if (parsed.ok) {
+      e.preventDefault();
+      onChangeLat(parsed.lat);
+      onChangeLng(parsed.lng);
+      setPasteInput('');
+      setErrorMsg(null);
+      setSwappedSuggestion(null);
+      return;
+    }
+    if (parsed.swappedSuggestion) {
+      e.preventDefault();
+      setErrorMsg(parsed.reason);
+      setSwappedSuggestion(parsed.swappedSuggestion);
+    }
+  };
+
+  const handleCoordFieldChange = (field: 'lat' | 'lng', value: string) => {
+    setErrorMsg(null);
+    setSwappedSuggestion(null);
+    if (looksLikeCombinedCoordText(value)) {
+      const parsed = parseGpsInput(value);
+      if (parsed.ok) {
+        onChangeLat(parsed.lat);
+        onChangeLng(parsed.lng);
+        setPasteInput('');
+        return;
+      }
+    }
+    if (field === 'lat') onChangeLat(value);
+    else onChangeLng(value);
+  };
+
   const resolveOptionalGps = ():
     | { ok: true; gps?: { lat: string; lng: string } }
     | { ok: false } => {
-    const hasLat = latInput.trim() !== '';
-    const hasLng = lngInput.trim() !== '';
+    const latTrim = latInput.trim();
+    const lngTrim = lngInput.trim();
+    const hasLat = latTrim !== '';
+    const hasLng = lngTrim !== '';
 
     if (hasLat || hasLng) {
+      if (looksLikeCombinedCoordText(latTrim) || looksLikeCombinedCoordText(lngTrim)) {
+        const combined = looksLikeCombinedCoordText(latTrim) ? latTrim : lngTrim;
+        const parsed = parseGpsInput(combined);
+        if (parsed.ok) {
+          onChangeLat(parsed.lat);
+          onChangeLng(parsed.lng);
+          return { ok: true, gps: { lat: parsed.lat, lng: parsed.lng } };
+        }
+      }
       if (!hasLat || !hasLng) {
         setErrorMsg('若要設定座標，請同時填寫緯度與經度');
         setSwappedSuggestion(null);
         return { ok: false };
       }
-      const check = validateLatLng(Number(latInput.trim()), Number(lngInput.trim()));
+      const check = validateLatLng(Number(latTrim), Number(lngTrim));
       if (!check.ok) {
         setErrorMsg(check.reason);
         setSwappedSuggestion(check.swappedSuggestion || null);
@@ -1199,12 +1556,22 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
           <input
             type="text"
             value={pasteInput}
+            onPaste={handleCoordPaste}
             onChange={(e) => {
-              setPasteInput(e.target.value);
+              const val = e.target.value;
+              setPasteInput(val);
               setErrorMsg(null);
               setSwappedSuggestion(null);
+              if (looksLikeCombinedCoordText(val)) {
+                const parsed = parseGpsInput(val);
+                if (parsed.ok) {
+                  onChangeLat(parsed.lat);
+                  onChangeLng(parsed.lng);
+                  setPasteInput('');
+                }
+              }
             }}
-            placeholder="貼上分享網址、長網址或 35.658581, 139.745433"
+            placeholder="貼上分享網址、長網址或 22.672280, 120.279348"
             className="flex-1 min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
           />
           <button
@@ -1222,12 +1589,9 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
             type="text"
             inputMode="decimal"
             value={latInput}
-            onChange={(e) => {
-              onChangeLat(e.target.value);
-              setErrorMsg(null);
-              setSwappedSuggestion(null);
-            }}
-            placeholder="緯度 Lat（選填）"
+            onPaste={handleCoordPaste}
+            onChange={(e) => handleCoordFieldChange('lat', e.target.value)}
+            placeholder="緯度 Lat（可直接貼上 緯度, 經度）"
             aria-label="新站點緯度"
             className="min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold tabular-nums text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
           />
@@ -1235,11 +1599,8 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
             type="text"
             inputMode="decimal"
             value={lngInput}
-            onChange={(e) => {
-              onChangeLng(e.target.value);
-              setErrorMsg(null);
-              setSwappedSuggestion(null);
-            }}
+            onPaste={handleCoordPaste}
+            onChange={(e) => handleCoordFieldChange('lng', e.target.value)}
             placeholder="經度 Lng（選填）"
             aria-label="新站點經度"
             className="min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#E0E5D5] bg-white text-xs font-bold tabular-nums text-[#4A3024] placeholder:text-[#9A8D7F] outline-none focus:border-[#47634F]"
@@ -1311,6 +1672,7 @@ const NewCustomStationPanel: React.FC<NewCustomStationPanelProps> = ({
 };
 
 export const MapView: React.FC<MapViewProps> = ({
+  tripDays,
   dates,
   scheduleItems,
   selectedDate,
@@ -1318,6 +1680,7 @@ export const MapView: React.FC<MapViewProps> = ({
   onOpenDaySchedule,
   onUpdateItemLocation,
   onUpdateItemRoute,
+  onUpdateDayMapStart,
   onCreateStation,
   isReadOnly = false,
 }) => {
@@ -1337,6 +1700,11 @@ export const MapView: React.FC<MapViewProps> = ({
   const [expandedUnlocatedId, setExpandedUnlocatedId] = useState<string | null>(null);
   const [pickingItemId, setPickingItemId] = useState<string | null>(null);
   const [isPickingForNewStation, setIsPickingForNewStation] = useState(false);
+  const [isPickingForStart, setIsPickingForStart] = useState(false);
+  const [isDayStartModalOpen, setIsDayStartModalOpen] = useState(false);
+  const [dayStartDraft, setDayStartDraft] = useState<DayStartModalDraft>(() =>
+    createInitialDayStartDraft(selectedDate, undefined, [])
+  );
   const [isAddStationOpen, setIsAddStationOpen] = useState(false);
   const [createInitialType, setCreateInitialType] = useState<MapCreateItemType>('spot');
   const [newStationLat, setNewStationLat] = useState('');
@@ -1381,8 +1749,10 @@ export const MapView: React.FC<MapViewProps> = ({
   const [drawSaveError, setDrawSaveError] = useState<string | null>(null);
   const [isSavingRoute, setIsSavingRoute] = useState(false);
   const [pendingRestoreStraight, setPendingRestoreStraight] = useState<{
+    kind: DayChainNodeKind;
     itemId: string;
     label: string;
+    isTransport?: boolean;
   } | null>(null);
   const [isRestoringStraight, setIsRestoringStraight] = useState(false);
   const [restoreStraightError, setRestoreStraightError] = useState<string | null>(null);
@@ -1475,51 +1845,81 @@ export const MapView: React.FC<MapViewProps> = ({
     [dayTransitItems]
   );
 
-  const segments = useMemo<StationSegmentMeta[]>(() => {
-    const list: StationSegmentMeta[] = [];
-    for (let i = 0; i < locatedStations.length - 1; i++) {
-      const from = locatedStations[i];
-      const to = locatedStations[i + 1];
-      const customRoute = resolveRouteForSegment(from.item, to.item);
-      const distanceKm = customRoute
-        ? routeLengthKm(from.coords, customRoute, to.coords)
-        : haversineDistanceKm(from.coords, to.coords);
-      const between = findBetweenScheduleItems(
-        allDaySorted,
-        String(from.item.id),
-        String(to.item.id)
-      );
-      const estimate = estimateSegmentTravel(distanceKm, between, {
-        pathIsReal: Boolean(customRoute),
-      });
-      list.push({
-        from,
-        to,
-        distanceKm,
-        estimate,
-        customRoute,
-        hasCustomRoute: Boolean(customRoute),
-      });
+  const stationDayNumberById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of dayStations) {
+      map.set(String(s.item.id), s.dayNumber);
     }
-    return list;
-  }, [locatedStations, allDaySorted]);
+    return map;
+  }, [dayStations]);
 
-  const hasAnyCustomRoute = useMemo(
-    () => segments.some((seg) => seg.hasCustomRoute),
-    [segments]
+  const activeDayObj = useMemo<TripDay | null>(() => {
+    return (
+      activeDayBlock?.dateEntry ||
+      tripDays.find((d) => d.date === activeDateStr) ||
+      null
+    );
+  }, [activeDayBlock, tripDays, activeDateStr]);
+
+  const activeDayStart = useMemo(
+    () => resolveDayStart(activeDayObj, activeDateStr, scheduleItems),
+    [activeDayObj, activeDateStr, scheduleItems]
   );
 
-  const totalDistanceKm = useMemo(
-    () => segments.reduce((sum, seg) => sum + seg.distanceKm, 0),
-    [segments]
+  const dayChain = useMemo(
+    () =>
+      buildDayChain({
+        date: activeDateStr,
+        start: activeDayStart,
+        allDaySorted,
+        stationDayNumberById,
+      }),
+    [activeDateStr, activeDayStart, allDaySorted, stationDayNumberById]
   );
+
+  // Temporary dev-mode diagnostic log for Issue A (runs only in effect, never during render)
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    console.log(
+      '[MapView DIAG] date=%s nodes:',
+      activeDateStr,
+      dayChain.nodes.map((n) => ({
+        id: n.id,
+        kind: n.kind,
+        dayNumber: n.dayNumber,
+        type: n.kind === 'start' ? 'start' : n.item.type,
+        title: n.title,
+        lat: n.coords.latStr,
+        lng: n.coords.lngStr,
+      }))
+    );
+    console.log(
+      '[MapView DIAG] date=%s segments:',
+      activeDateStr,
+      dayChain.segments.map((s) => ({
+        fromId: s.fromId,
+        toId: s.toId,
+        fromLabel: s.fromLabel,
+        toLabel: s.toLabel,
+        distanceKm: Number(s.distanceKm.toFixed(3)),
+        straightDistanceKm: Number(s.straightDistanceKm.toFixed(3)),
+        hasCustomRoute: s.hasCustomRoute,
+        hasStaleRoute: s.hasStaleRoute,
+        staleRouteToId: s.staleRouteToId,
+        isAbnormalDistance: s.isAbnormalDistance,
+      }))
+    );
+  }, [activeDateStr, dayChain]);
+
+  const hasAnyCustomRoute = dayChain.hasAnyCustomRoute;
+  const totalDistanceKm = dayChain.totalDistanceKm;
 
   // Dominant travel mode for full-day route navigation
   const fullDayTravelMode = useMemo<'walking' | 'driving' | 'transit'>(() => {
-    if (segments.some((s) => s.estimate.googleMode === 'driving')) return 'driving';
-    if (segments.every((s) => s.estimate.googleMode === 'walking')) return 'walking';
+    if (dayChain.segments.some((s) => s.estimate.googleMode === 'driving')) return 'driving';
+    if (dayChain.segments.every((s) => s.estimate.googleMode === 'walking')) return 'walking';
     return 'walking';
-  }, [segments]);
+  }, [dayChain.segments]);
 
   const fullDayNavSegments = useMemo(() => {
     return buildRouteNavigationSegments(
@@ -1559,6 +1959,8 @@ export const MapView: React.FC<MapViewProps> = ({
   useEffect(() => {
     setPickingItemId(null);
     setIsPickingForNewStation(false);
+    setIsPickingForStart(false);
+    setIsDayStartModalOpen(false);
     setIsAddStationOpen(false);
     setNewStationLat('');
     setNewStationLng('');
@@ -1614,7 +2016,10 @@ export const MapView: React.FC<MapViewProps> = ({
   }, [pickingItemId, isReadOnly, allDaySorted]);
 
   const isDrawingActive = !isReadOnly && Boolean(drawingSegment);
-  const isPickModeActive = !isReadOnly && !isDrawingActive && (Boolean(pickingItem) || isPickingForNewStation);
+  const isPickModeActive =
+    !isReadOnly &&
+    !isDrawingActive &&
+    (Boolean(pickingItem) || isPickingForNewStation || isPickingForStart);
 
   const overviewStationDetail = useMemo(() => {
     if (!overviewSelected) return null;
@@ -1707,10 +2112,13 @@ export const MapView: React.FC<MapViewProps> = ({
   const fitDailyBounds = useCallback(
     (map: L.Map) => {
       const animate = !getPrefersReducedMotion();
-      const targetCoords: ValidCoords[] =
+      const baseCoords: ValidCoords[] =
         locatedStations.length > 0
           ? locatedStations.map((s) => s.coords)
           : locatedTransitItems.map((t) => t.coords);
+      const targetCoords: ValidCoords[] = activeDayStart
+        ? [activeDayStart.coords, ...baseCoords]
+        : baseCoords;
 
       runDailyProgrammaticMove(map, () => {
         if (targetCoords.length === 0) {
@@ -1732,6 +2140,7 @@ export const MapView: React.FC<MapViewProps> = ({
       });
     },
     [
+      activeDayStart,
       locatedStations,
       locatedTransitItems,
       fallbackMapCenter,
@@ -1757,12 +2166,14 @@ export const MapView: React.FC<MapViewProps> = ({
 
   const dailyCoordSignature = useMemo(
     () =>
-      `${activeDateStr}|${locatedStations
+      `${activeDateStr}|${
+        activeDayStart ? `S:${activeDayStart.coords.latStr},${activeDayStart.coords.lngStr}` : ''
+      }|${locatedStations
         .map((s) => `${s.item.id}:${s.coords.latStr},${s.coords.lngStr}`)
         .join('|')}|${locatedTransitItems
         .map((t) => `${t.item.id}:${t.coords.latStr},${t.coords.lngStr}`)
         .join('|')}`,
-    [activeDateStr, locatedStations, locatedTransitItems]
+    [activeDateStr, activeDayStart, locatedStations, locatedTransitItems]
   );
   const dailyCoordSignatureRef = useRef(dailyCoordSignature);
   dailyCoordSignatureRef.current = dailyCoordSignature;
@@ -1868,6 +2279,8 @@ export const MapView: React.FC<MapViewProps> = ({
         const est = estimateSegmentTravel(segDistKm, between, {
           pathIsReal: Boolean(customRoute),
         });
+        // Do not auto-draw dashed transit lines unless the user explicitly drew a custom route
+        if (!customRoute && est.lineStyle === 'dashed') continue;
         const latlngs: [number, number][] = customRoute
           ? [
               [from.coords.lat, from.coords.lng],
@@ -2271,18 +2684,15 @@ export const MapView: React.FC<MapViewProps> = ({
     };
   }, [isDrawingActive, drawingSegment?.fromId, drawingSegment?.toId, handleInsertPointAt]);
 
-  // Cancel drawing automatically if target stations disappear or lose coords due to external update
+  // Cancel drawing automatically if target segment disappears or next node changes due to external update
   useEffect(() => {
     if (!drawingSegment) return;
-    const stillValid = segments.some(
-      (s) =>
-        String(s.from.item.id) === drawingSegment.fromId &&
-        String(s.to.item.id) === drawingSegment.toId
-    );
+    const currentSeg = getSegmentByFromId(dayChain, drawingSegment.fromId);
+    const stillValid = Boolean(currentSeg && currentSeg.toId === drawingSegment.toId);
     if (!stillValid || isReadOnly) {
       cancelDrawingMode();
     }
-  }, [drawingSegment, segments, isReadOnly, cancelDrawingMode]);
+  }, [drawingSegment, dayChain, isReadOnly, cancelDrawingMode]);
 
   // Esc cancels manual drawing mode (when not saving or inside straight-restore confirm modal)
   useEffect(() => {
@@ -2324,13 +2734,15 @@ export const MapView: React.FC<MapViewProps> = ({
 
     group.clearLayers();
 
-    // Adjacent segments (skip saved line for segment currently being manually edited)
-    for (const seg of segments) {
+    // Draw strictly adjacent chain segments (keyed by fromId/toId; never draws past last node)
+    for (const seg of dayChain.segments) {
       const isEditingThisSeg =
         drawingSegment &&
-        String(seg.from.item.id) === drawingSegment.fromId &&
-        String(seg.to.item.id) === drawingSegment.toId;
+        drawingSegment.fromId === seg.fromId &&
+        drawingSegment.toId === seg.toId;
       if (isEditingThisSeg) continue;
+      // Do not auto-draw transport/dashed segments unless the user explicitly connected them
+      if (!shouldRenderSegmentLine(seg)) continue;
 
       const latlngs: [number, number][] = seg.customRoute
         ? [
@@ -2351,42 +2763,72 @@ export const MapView: React.FC<MapViewProps> = ({
       }).addTo(group);
     }
 
-    // Station markers
-    for (const st of locatedStations) {
-      const isSelected = String(st.item.id) === String(selectedStationId);
-      const pinEl = createPinElement({
-        numberText: String(st.dayNumber),
-        bgColor: isSelected ? '#4A3024' : activeDayColor,
-        isSelected,
-        ariaLabel: `第 ${st.dayNumber} 站：${st.item.title}`,
-        onSelect: () => {
-          if (isDrawingActiveRef.current) return;
-          const id = String(st.item.id);
-          setSelectedStationId(id);
-          scrollToStationCard(id);
-        },
-      });
-      const icon = L.divIcon({
-        html: pinEl,
-        className: 'bg-transparent border-0',
-        iconSize: [38, 38],
-        iconAnchor: [19, 19],
-      });
-      L.marker([st.coords.lat, st.coords.lng], {
-        icon,
-        zIndexOffset: isSelected ? 500 : 120,
-      }).addTo(group);
-    }
+    // Draw markers for every node in the unified daily chain
+    for (const node of dayChain.nodes) {
+      if (node.kind === 'start') {
+        const startPinEl = createStartPinElement({
+          source: node.start.source,
+          borderColor: activeDayColor,
+          ariaLabel: `出發點：${node.title}`,
+          onSelect: () => {
+            if (isDrawingActiveRef.current) return;
+            const cardEl = document.getElementById('map-start-card');
+            cardEl?.scrollIntoView({
+              behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
+              block: 'nearest',
+            });
+          },
+        });
+        const startIcon = L.divIcon({
+          html: startPinEl,
+          className: 'bg-transparent border-0',
+          iconSize: [74, 34],
+          iconAnchor: [37, 17],
+        });
+        L.marker([node.coords.lat, node.coords.lng], {
+          icon: startIcon,
+          zIndexOffset: 160,
+        }).addTo(group);
+        continue;
+      }
 
-    // Optional located transit pins (non-numbered)
-    for (const tr of locatedTransitItems) {
-      const id = String(tr.item.id);
+      if (node.kind === 'station') {
+        const isSelected = node.id === String(selectedStationId);
+        const pinEl = createPinElement({
+          numberText: String(node.dayNumber),
+          bgColor: isSelected ? '#4A3024' : activeDayColor,
+          isSelected,
+          ariaLabel: `第 ${node.dayNumber} 站：${node.title}`,
+          onSelect: () => {
+            if (isDrawingActiveRef.current) return;
+            setSelectedStationId(node.id);
+            scrollToStationCard(node.id);
+          },
+        });
+        const icon = L.divIcon({
+          html: pinEl,
+          className: 'bg-transparent border-0',
+          iconSize: [38, 38],
+          iconAnchor: [19, 19],
+        });
+        L.marker([node.coords.lat, node.coords.lng], {
+          icon,
+          zIndexOffset: isSelected ? 500 : 120,
+        }).addTo(group);
+        continue;
+      }
+
+      // Located transport node (non-numbered pill pin with icon + short label)
+      const shortLabel = node.title.trim().length > 6 ? `${node.title.trim().slice(0, 6)}…` : node.title.trim();
       const pinEl = createTransitPinElement({
-        emoji: tr.item.type === 'flight' ? '✈️' : tr.transitInfo.emoji,
-        ariaLabel: `${tr.transitInfo.label}：${tr.item.title}`,
+        emoji: node.item.type === 'flight' ? '✈️' : node.transitInfo.emoji,
+        label: shortLabel,
+        ariaLabel: `${node.transitInfo.label}：${node.title}`,
         onSelect: () => {
           if (isDrawingActiveRef.current) return;
-          const cardEl = document.getElementById(`map-transit-card-${id}`);
+          const cardEl =
+            document.getElementById(`map-chain-card-${node.id}`) ||
+            document.getElementById(`map-transit-card-${node.id}`);
           cardEl?.scrollIntoView({
             behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
             block: 'nearest',
@@ -2396,19 +2838,17 @@ export const MapView: React.FC<MapViewProps> = ({
       const icon = L.divIcon({
         html: pinEl,
         className: 'bg-transparent border-0',
-        iconSize: [34, 34],
-        iconAnchor: [17, 17],
+        iconSize: [84, 30],
+        iconAnchor: [42, 15],
       });
-      L.marker([tr.coords.lat, tr.coords.lng], {
+      L.marker([node.coords.lat, node.coords.lng], {
         icon,
-        zIndexOffset: 90,
+        zIndexOffset: 110,
       }).addTo(group);
     }
   }, [
-    segments,
+    dayChain,
     drawingSegment,
-    locatedStations,
-    locatedTransitItems,
     selectedStationId,
     activeDayColor,
     scrollToStationCard,
@@ -2439,21 +2879,39 @@ export const MapView: React.FC<MapViewProps> = ({
     }
   }, []);
 
-  const jumpToDailyMap = useCallback((coords: ValidCoords, stationId?: string) => {
-    if (stationId) {
-      setSelectedStationId(stationId);
-    }
-    const animate = !getPrefersReducedMotion();
-    const map = dailyMapRef.current;
-    if (map) {
-      dailyUserMovedRef.current = true;
-      map.setView([coords.lat, coords.lng], Math.max(map.getZoom(), 15), { animate });
+  const scrollDailyMapIntoViewIfNeeded = useCallback(() => {
+    const mapEl = dailyMapContainerRef.current;
+    if (!mapEl) return;
+    const rect = mapEl.getBoundingClientRect();
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (vh <= 0) return;
+    const visibleTop = Math.max(rect.top, 0);
+    const visibleBottom = Math.min(rect.bottom, vh);
+    const visibleHeight = Math.max(0, visibleBottom - visibleTop);
+    if (visibleHeight >= Math.min(rect.height * 0.6, 220)) {
+      return;
     }
     dailyWorkspaceRef.current?.scrollIntoView({
-      behavior: animate ? 'smooth' : 'auto',
+      behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
       block: 'start',
     });
   }, []);
+
+  const jumpToDailyMap = useCallback(
+    (coords: ValidCoords, stationId?: string) => {
+      if (stationId) {
+        setSelectedStationId(stationId);
+      }
+      const animate = !getPrefersReducedMotion();
+      const map = dailyMapRef.current;
+      if (map) {
+        dailyUserMovedRef.current = true;
+        map.setView([coords.lat, coords.lng], Math.max(map.getZoom(), 15), { animate });
+      }
+      scrollDailyMapIntoViewIfNeeded();
+    },
+    [scrollDailyMapIntoViewIfNeeded]
+  );
 
   const handleStationCardClick = useCallback(
     (entry: DayStationEntry & { coords: ValidCoords }, e: React.MouseEvent<HTMLButtonElement>) => {
@@ -2489,39 +2947,58 @@ export const MapView: React.FC<MapViewProps> = ({
     [jumpToDailyMap]
   );
 
+  const handleOpenDayStartModal = useCallback(() => {
+    if (isReadOnly) return;
+    setDayStartDraft(
+      createInitialDayStartDraft(activeDateStr, activeDayObj?.mapStart, scheduleItems)
+    );
+    setIsDayStartModalOpen(true);
+  }, [isReadOnly, activeDateStr, activeDayObj?.mapStart, scheduleItems]);
+
+  const handleRequestPickForStart = useCallback(() => {
+    if (isReadOnly || isDrawingActiveRef.current) return;
+    setIsDayStartModalOpen(false);
+    setPickingItemId(null);
+    setIsPickingForNewStation(false);
+    setIsPickingForStart(true);
+    setPickedCoords(null);
+    setPickSaveError(null);
+    scrollDailyMapIntoViewIfNeeded();
+  }, [isReadOnly, scrollDailyMapIntoViewIfNeeded]);
+
   const handleStartPickOnMap = useCallback(
     (item: ScheduleItem) => {
       if (isReadOnly || isDrawingActiveRef.current) return;
       setIsPickingForNewStation(false);
+      setIsPickingForStart(false);
       setPickingItemId(String(item.id));
       setPickedCoords(null);
       setPickSaveError(null);
-      dailyWorkspaceRef.current?.scrollIntoView({
-        behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
-        block: 'start',
-      });
+      scrollDailyMapIntoViewIfNeeded();
     },
-    [isReadOnly]
+    [isReadOnly, scrollDailyMapIntoViewIfNeeded]
   );
 
   const handleStartPickForNewStation = useCallback(() => {
     if (isReadOnly || isDrawingActiveRef.current) return;
     setPickingItemId(null);
+    setIsPickingForStart(false);
     setIsPickingForNewStation(true);
     setPickedCoords(null);
     setPickSaveError(null);
-    dailyWorkspaceRef.current?.scrollIntoView({
-      behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
-      block: 'start',
-    });
-  }, [isReadOnly]);
+    scrollDailyMapIntoViewIfNeeded();
+  }, [isReadOnly, scrollDailyMapIntoViewIfNeeded]);
 
-  const handleStartDrawingSegment = useCallback(
-    (seg: StationSegmentMeta) => {
-      if (isReadOnly || !onUpdateItemRoute) return;
+  const handleStartDrawingChainSegment = useCallback(
+    (seg: DayChainSegment) => {
+      if (isReadOnly) return;
+      if (seg.fromKind === 'start' && !onUpdateDayMapStart) return;
+      if (seg.fromKind !== 'start' && !onUpdateItemRoute) return;
+
       // End coordinate pick mode before entering manual route drawing mode
       setPickingItemId(null);
       setIsPickingForNewStation(false);
+      setIsPickingForStart(false);
       setPickedCoords(null);
       setPickSaveError(null);
 
@@ -2539,24 +3016,36 @@ export const MapView: React.FC<MapViewProps> = ({
       setIsSavingRoute(false);
 
       setDrawingSegment({
-        fromId: String(seg.from.item.id),
-        toId: String(seg.to.item.id),
-        fromNumber: seg.from.dayNumber,
-        toNumber: seg.to.dayNumber,
-        fromTitle: seg.from.item.title,
-        toTitle: seg.to.item.title,
+        fromKind: seg.fromKind,
+        fromId: seg.fromId,
+        toId: seg.toId,
+        fromLabel: seg.fromLabel,
+        toLabel: seg.toLabel,
         fromCoords: seg.from.coords,
         toCoords: seg.to.coords,
         dayColor: activeDayColor,
       });
 
-      dailyWorkspaceRef.current?.scrollIntoView({
-        behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
-        block: 'start',
-      });
+      scrollDailyMapIntoViewIfNeeded();
     },
-    [isReadOnly, onUpdateItemRoute, activeDayColor]
+    [
+      isReadOnly,
+      onUpdateItemRoute,
+      onUpdateDayMapStart,
+      activeDayColor,
+      scrollDailyMapIntoViewIfNeeded,
+    ]
   );
+
+  const handleRequestRestoreStraight = useCallback((seg: DayChainSegment) => {
+    setRestoreStraightError(null);
+    setPendingRestoreStraight({
+      kind: seg.fromKind,
+      itemId: seg.fromId,
+      label: seg.segmentLabel,
+      isTransport: isTransportSegment(seg),
+    });
+  }, []);
 
   const handleDrawUndo = useCallback(() => {
     if (isSavingRouteRef.current) return;
@@ -2606,7 +3095,13 @@ export const MapView: React.FC<MapViewProps> = ({
 
   const handleDrawSave = useCallback(async () => {
     const seg = drawingSegmentRef.current;
-    if (!seg || !onUpdateItemRoute || isSavingRouteRef.current) return;
+    if (!seg || isSavingRouteRef.current) return;
+    if (seg.fromKind === 'start') {
+      if (!onUpdateDayMapStart || !activeDayStart) return;
+    } else if (!onUpdateItemRoute) {
+      return;
+    }
+
     const pts = draftPointsRef.current;
     const payload =
       pts.length === 0
@@ -2622,22 +3117,57 @@ export const MapView: React.FC<MapViewProps> = ({
     setIsSavingRoute(true);
     setDrawSaveError(null);
     try {
-      await onUpdateItemRoute(seg.fromId, payload);
+      if (seg.fromKind === 'start' && onUpdateDayMapStart && activeDayStart) {
+        const nextMapStart = buildUpdatedDayMapStartRoute(
+          activeDayObj?.mapStart,
+          activeDayStart,
+          payload
+        );
+        if (nextMapStart) {
+          await onUpdateDayMapStart(activeDateStr, nextMapStart);
+        }
+      } else if (onUpdateItemRoute) {
+        await onUpdateItemRoute(seg.fromId, payload);
+      }
       cancelDrawingMode();
     } catch (err: any) {
       setDrawSaveError(err?.message || '儲存路線失敗，請稍後再試');
     } finally {
       setIsSavingRoute(false);
     }
-  }, [onUpdateItemRoute, cancelDrawingMode]);
+  }, [
+    onUpdateItemRoute,
+    onUpdateDayMapStart,
+    activeDayStart,
+    activeDayObj?.mapStart,
+    activeDateStr,
+    cancelDrawingMode,
+  ]);
 
   const handleConfirmRestoreStraight = useCallback(async () => {
-    if (!pendingRestoreStraight || !onUpdateItemRoute || isRestoringStraight) return;
-    const targetId = pendingRestoreStraight.itemId;
+    if (!pendingRestoreStraight || isRestoringStraight) return;
+    const { kind, itemId: targetId } = pendingRestoreStraight;
+    if (kind === 'start') {
+      if (!onUpdateDayMapStart || !activeDayStart) return;
+    } else if (!onUpdateItemRoute) {
+      return;
+    }
+
     setIsRestoringStraight(true);
     setRestoreStraightError(null);
     try {
-      await onUpdateItemRoute(targetId, null);
+      if (kind === 'start' && onUpdateDayMapStart && activeDayStart) {
+        const nextMapStart = buildUpdatedDayMapStartRoute(
+          activeDayObj?.mapStart,
+          activeDayStart,
+          null
+        );
+        if (nextMapStart) {
+          await onUpdateDayMapStart(activeDateStr, nextMapStart);
+        }
+      } else if (onUpdateItemRoute) {
+        await onUpdateItemRoute(targetId, null);
+      }
       if (drawingSegmentRef.current?.fromId === targetId) {
         cancelDrawingMode();
       }
@@ -2647,7 +3177,16 @@ export const MapView: React.FC<MapViewProps> = ({
     } finally {
       setIsRestoringStraight(false);
     }
-  }, [pendingRestoreStraight, onUpdateItemRoute, isRestoringStraight, cancelDrawingMode]);
+  }, [
+    pendingRestoreStraight,
+    onUpdateItemRoute,
+    onUpdateDayMapStart,
+    activeDayStart,
+    activeDayObj?.mapStart,
+    activeDateStr,
+    isRestoringStraight,
+    cancelDrawingMode,
+  ]);
 
   const handleOpenCreatePanel = useCallback(
     (targetType: MapCreateItemType = 'spot') => {
@@ -2670,6 +3209,20 @@ export const MapView: React.FC<MapViewProps> = ({
 
   const handleConfirmPickedCoords = async () => {
     if (!pickedCoords || isReadOnly) return;
+
+    if (isPickingForStart) {
+      setDayStartDraft((prev) => ({
+        ...prev,
+        mode: 'custom',
+        customLat: pickedCoords.lat,
+        customLng: pickedCoords.lng,
+      }));
+      setIsPickingForStart(false);
+      setPickedCoords(null);
+      setPickSaveError(null);
+      setIsDayStartModalOpen(true);
+      return;
+    }
 
     if (isPickingForNewStation) {
       setNewStationLat(pickedCoords.lat);
@@ -2741,10 +3294,9 @@ export const MapView: React.FC<MapViewProps> = ({
     scrollToStationCard(String(nextEntry.item.id));
   };
 
-  const nextSegmentForSelected =
-    selectedLocatedIndex >= 0 && selectedLocatedIndex < locatedStations.length - 1
-      ? segments[selectedLocatedIndex]
-      : null;
+  const nextSegmentForSelected = selectedStation
+    ? getSegmentByFromId(dayChain, String(selectedStation.item.id))
+    : null;
 
   return (
     <div className="px-3 sm:px-5 pt-2 pb-28 space-y-5">
@@ -3016,7 +3568,7 @@ export const MapView: React.FC<MapViewProps> = ({
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <p className="text-xs font-black text-[#4A3024] break-words">
-                  第 {drawingSegment.fromNumber} 站 → 第 {drawingSegment.toNumber} 站
+                  {drawingSegment.fromLabel} → {drawingSegment.toLabel}
                   <span className="text-[#6A5648] font-bold ml-1.5 tabular-nums">
                     （{draftPointCount} / {MAX_ROUTE_POINTS} 節點）
                   </span>
@@ -3046,7 +3598,9 @@ export const MapView: React.FC<MapViewProps> = ({
               <div className="flex items-start justify-between gap-2 flex-wrap">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-black text-[#4A3024] break-words">
-                    {isPickingForNewStation
+                    {isPickingForStart
+                      ? '點選地圖設定「當日出發點」位置'
+                      : isPickingForNewStation
                       ? '點選地圖設定「新自定義站」位置'
                       : `點選地圖設定「${pickingItem?.title || ''}」位置`}
                   </p>
@@ -3066,7 +3620,7 @@ export const MapView: React.FC<MapViewProps> = ({
                     >
                       <Check size={14} strokeWidth={3} />
                       <span>
-                        {isPickingForNewStation
+                        {isPickingForNewStation || isPickingForStart
                           ? '套用此座標'
                           : isConfirmingPick
                           ? '儲存中...'
@@ -3078,10 +3632,15 @@ export const MapView: React.FC<MapViewProps> = ({
                     type="button"
                     disabled={isConfirmingPick}
                     onClick={() => {
+                      const reopenStart = isPickingForStart;
                       setPickingItemId(null);
                       setIsPickingForNewStation(false);
+                      setIsPickingForStart(false);
                       setPickedCoords(null);
                       setPickSaveError(null);
+                      if (reopenStart) {
+                        setIsDayStartModalOpen(true);
+                      }
                     }}
                     className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white border border-[#E0E5D5] text-[#4A3024] text-xs font-black hover:bg-[#FAF5EA] cursor-pointer"
                   >
@@ -3111,7 +3670,10 @@ export const MapView: React.FC<MapViewProps> = ({
               )}
 
               {/* Daily Empty State Overlay (dismisses when pick-on-map is active!) */}
-              {locatedStations.length === 0 && locatedTransitItems.length === 0 && !isPickModeActive && (
+              {locatedStations.length === 0 &&
+                locatedTransitItems.length === 0 &&
+                !activeDayStart &&
+                !isPickModeActive && (
                 <div className="absolute inset-0 z-[350] bg-[#FAF5EA]/88 backdrop-blur-[1px] flex flex-col items-center justify-center text-center px-6">
                   <MochiAvatar
                     variant="sleepy"
@@ -3289,9 +3851,9 @@ export const MapView: React.FC<MapViewProps> = ({
               </span>
             </div>
 
-            {locatedStations.length >= 2 && (
+            {dayChain.segments.length >= 1 && (
               <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#6A5648] pt-2 border-t border-dashed border-[#E4DCC8] flex-wrap">
-                <span>{hasAnyCustomRoute ? '全日總距離（含手繪路線）' : '各站直線總距離'}</span>
+                <span>{hasAnyCustomRoute ? '全日總距離（含手繪路線）' : '各節點直線總距離'}</span>
                 <span className="font-black text-[#4A3024] tabular-nums">
                   {hasAnyCustomRoute
                     ? `約 ${totalDistanceKm.toFixed(1)} km`
@@ -3500,30 +4062,213 @@ export const MapView: React.FC<MapViewProps> = ({
             </section>
           )}
 
-          {/* 5. 當日已定位景點清單 + 站間段標籤 */}
+          {/* 5. 當日已定位路線清單（出發點／各站／已定位交通卡統一節點鏈） */}
           <section aria-label="當日景點清單" className="space-y-2.5">
             <h3 className="text-xs font-black text-[#6A5648] px-1">
-              當日已定位路線（{locatedStations.length} 站）
+              當日已定位路線（{dayChain.stationCount} 站＋{dayChain.transportCount} 項交通）
             </h3>
 
-            {locatedStations.length === 0 ? (
+            {!activeDayStart && !isReadOnly && onUpdateDayMapStart && (
+              <button
+                type="button"
+                onClick={handleOpenDayStartModal}
+                className="w-full rounded-2xl border-2 border-dashed border-[#E0E5D5] hover:border-[#9DB8A3] bg-white/75 hover:bg-[#FFFDF6] px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold text-[#6A5648] cursor-pointer transition-colors"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Home size={13} className="text-[#47634F]" />
+                  <span>
+                    {activeDayObj?.mapStart?.mode === 'none'
+                      ? '已關閉當日出發點（僅地圖）'
+                      : '設定當日出發點（僅地圖）'}
+                  </span>
+                </span>
+                <span className="text-[11px] font-black text-[#47634F]">設定</span>
+              </button>
+            )}
+
+            {dayChain.nodes.length === 0 ? (
               <div className="rounded-3xl border-2 border-dashed border-[#E0E5D5] bg-white/80 p-5 text-center text-xs font-bold text-[#6A5648]">
-                目前此日期沒有已定位的站點。
+                目前此日期沒有已定位的站點或交通。
               </div>
             ) : (
               <div className="space-y-1">
-                {locatedStations.map((entry, idx) => {
-                  const id = String(entry.item.id);
-                  const isSelected = String(selectedStationId) === id;
-                  const segAfter = idx < segments.length ? segments[idx] : null;
-                  const meta = getCategoryBadgeMeta(entry.item.type);
+                {dayChain.nodes.map((node) => {
+                  const segAfter = getSegmentByFromId(dayChain, node.id);
+                  const canDrawSeg =
+                    segAfter !== null &&
+                    (segAfter.fromKind === 'start'
+                      ? Boolean(onUpdateDayMapStart)
+                      : Boolean(onUpdateItemRoute));
+                  const isDrawingThisSeg = Boolean(
+                    segAfter &&
+                      drawingSegment?.fromId === segAfter.fromId &&
+                      drawingSegment?.toId === segAfter.toId
+                  );
+
+                  if (node.kind === 'start') {
+                    return (
+                      <React.Fragment key={node.id}>
+                        <div
+                          id="map-start-card"
+                          className="rounded-2xl border-2 bg-[#FFFDF6] p-3 scroll-mt-6"
+                          style={{ borderColor: activeDayColor }}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => jumpToDailyMap(node.coords)}
+                              className="flex items-start gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                              title="跳轉到地圖上的出發點"
+                            >
+                              <span
+                                className="w-7 h-7 rounded-full bg-white border-2 flex items-center justify-center shrink-0 mt-0.5"
+                                style={{ borderColor: activeDayColor, color: activeDayColor }}
+                              >
+                                {node.start.source === 'custom' ? (
+                                  <Flag size={13} strokeWidth={2.5} />
+                                ) : (
+                                  <Home size={13} strokeWidth={2.5} />
+                                )}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                                  <span
+                                    className="text-[10px] font-black px-2 py-0.5 rounded-full border text-white"
+                                    style={{ backgroundColor: activeDayColor, borderColor: activeDayColor }}
+                                  >
+                                    出發
+                                  </span>
+                                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full border bg-[#FAF5EA] text-[#6A5648] border-[#E0E5D5]">
+                                    {node.start.source === 'auto-stay'
+                                      ? '自動住宿'
+                                      : node.start.source === 'stay'
+                                      ? '指定住宿'
+                                      : '自訂地點'}
+                                  </span>
+                                  <span className="text-[10px] font-bold text-[#6A5648]">僅地圖</span>
+                                </div>
+                                <p className="text-sm font-black text-[#4A3024] break-words">
+                                  {node.title}
+                                </p>
+                                {node.subtitle && (
+                                  <p className="text-[11px] font-bold text-[#6A5648] break-words mt-0.5">
+                                    {node.subtitle}
+                                  </p>
+                                )}
+                              </div>
+                            </button>
+                            {!isReadOnly && onUpdateDayMapStart && (
+                              <button
+                                type="button"
+                                onClick={handleOpenDayStartModal}
+                                className="min-h-[30px] px-2.5 py-1 rounded-xl bg-white border border-[#E0E5D5] hover:border-[#9DB8A3] text-[11px] font-black text-[#4A3024] shrink-0 cursor-pointer transition-colors"
+                              >
+                                變更
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {segAfter && (
+                          <RouteSegmentStrip
+                            seg={segAfter}
+                            isReadOnly={isReadOnly}
+                            canDraw={canDrawSeg}
+                            isDrawingThis={isDrawingThisSeg}
+                            isSavingRoute={isSavingRoute}
+                            isRestoringStraight={isRestoringStraight}
+                            onStartDraw={handleStartDrawingChainSegment}
+                            onRequestRestoreStraight={handleRequestRestoreStraight}
+                          />
+                        )}
+                      </React.Fragment>
+                    );
+                  }
+
+                  if (node.kind === 'transport') {
+                    const firstLeg = node.item.transitDetails?.legs?.[0];
+                    const routeLabel =
+                      node.item.type === 'flight'
+                        ? [node.item.flightDetails?.departureAirport, node.item.flightDetails?.arrivalAirport]
+                            .filter(Boolean)
+                            .join(' → ')
+                        : firstLeg && (firstLeg.fromStation || firstLeg.toStation)
+                          ? [firstLeg.fromStation, firstLeg.toStation].filter(Boolean).join(' → ')
+                          : '';
+                    return (
+                      <React.Fragment key={node.id}>
+                        <button
+                          id={`map-chain-card-${node.id}`}
+                          type="button"
+                          onClick={() => jumpToDailyMap(node.coords)}
+                          title="跳轉到地圖上的交通節點"
+                          className="w-full text-left rounded-2xl border-2 border-[#C6E0F4] hover:border-[#3B82A6] bg-[#EEF6FC]/85 px-3 py-2 transition-colors cursor-pointer scroll-mt-6"
+                        >
+                          <div className="flex items-start gap-2.5">
+                            <span
+                              className="w-7 h-7 rounded-xl bg-[#3B82A6] text-white text-xs flex items-center justify-center shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            >
+                              {node.item.type === 'flight' ? (
+                                <Plane size={13} strokeWidth={2.5} />
+                              ) : (
+                                node.transitInfo.emoji
+                              )}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                                {node.item.time && (
+                                  <span className="text-[11px] font-black text-[#1E5278] tabular-nums">
+                                    {node.item.time}
+                                  </span>
+                                )}
+                                <span className="text-[10px] font-black px-2 py-0.5 rounded-full border border-[#A7D0EC] bg-white text-[#1E5278]">
+                                  {node.transitInfo.label}
+                                </span>
+                              </div>
+                              <p className="text-xs font-black text-[#4A3024] break-words">
+                                {node.title}
+                              </p>
+                              {routeLabel && (
+                                <p className="text-[10px] font-bold text-[#1E5278] break-words mt-0.5">
+                                  {routeLabel}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+
+                        {segAfter && (
+                          <RouteSegmentStrip
+                            seg={segAfter}
+                            isReadOnly={isReadOnly}
+                            canDraw={canDrawSeg}
+                            isDrawingThis={isDrawingThisSeg}
+                            isSavingRoute={isSavingRoute}
+                            isRestoringStraight={isRestoringStraight}
+                            onStartDraw={handleStartDrawingChainSegment}
+                            onRequestRestoreStraight={handleRequestRestoreStraight}
+                          />
+                        )}
+                      </React.Fragment>
+                    );
+                  }
+
+                  // Station node (spot / food / stay)
+                  const stationEntry: LocatedDayStation = {
+                    item: node.item,
+                    dayNumber: node.dayNumber,
+                    coords: node.coords,
+                  };
+                  const isSelected = String(selectedStationId) === node.id;
+                  const meta = getCategoryBadgeMeta(node.item.type);
                   return (
-                    <React.Fragment key={id}>
+                    <React.Fragment key={node.id}>
                       <button
-                        id={`map-station-card-${id}`}
+                        id={`map-station-card-${node.id}`}
                         type="button"
-                        onClick={(e) => handleStationCardClick(entry, e)}
-                        onDoubleClick={() => handleStationCardDoubleClick(entry)}
+                        onClick={(e) => handleStationCardClick(stationEntry, e)}
+                        onDoubleClick={() => handleStationCardDoubleClick(stationEntry)}
                         title="點選兩下可跳轉至地圖查看"
                         className={`w-full text-left rounded-2xl border-2 p-3 transition-all cursor-pointer scroll-mt-6 touch-manipulation ${
                           isSelected
@@ -3538,13 +4283,13 @@ export const MapView: React.FC<MapViewProps> = ({
                               backgroundColor: isSelected ? '#4A3024' : activeDayColor,
                             }}
                           >
-                            {entry.dayNumber}
+                            {node.dayNumber}
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
-                              {entry.item.time && (
+                              {node.item.time && (
                                 <span className="text-[11px] font-black text-[#47634F] tabular-nums">
-                                  {entry.item.time}
+                                  {node.item.time}
                                 </span>
                               )}
                               <span
@@ -3554,94 +4299,28 @@ export const MapView: React.FC<MapViewProps> = ({
                               </span>
                             </div>
                             <p className="text-sm font-black text-[#4A3024] break-words">
-                              {entry.item.title}
+                              {node.title}
                             </p>
-                            {entry.item.location && entry.item.location !== '未指定地點' && (
+                            {node.item.location && node.item.location !== '未指定地點' && (
                               <p className="text-[11px] font-bold text-[#6A5648] break-words mt-0.5">
-                                {entry.item.location}
+                                {node.item.location}
                               </p>
                             )}
                           </div>
                         </div>
                       </button>
 
-                      {/* Between-station transit & distance strip */}
                       {segAfter && (
-                        <div className="pl-6 pr-2 py-1.5 flex items-center justify-between gap-2 flex-wrap text-[11px] font-bold text-[#6A5648]">
-                          <div className="flex items-center gap-2 min-w-0 flex-1">
-                            <span
-                              aria-hidden="true"
-                              className={`h-5 w-0 border-l-2 shrink-0 ${
-                                segAfter.estimate.lineStyle === 'dashed'
-                                  ? 'border-dashed border-[#3B82A6]'
-                                  : 'border-solid border-[#47634F]'
-                              }`}
-                            />
-                            <span className="leading-snug break-words">
-                              {segAfter.estimate.emoji} {segAfter.estimate.label} ·{' '}
-                              {segAfter.hasCustomRoute
-                                ? `約 ${segAfter.distanceKm.toFixed(1)} km（依手繪路線）`
-                                : formatStraightDistanceLabel(segAfter.distanceKm)}{' '}
-                              ·{' '}
-                              {formatTravelDuration(
-                                segAfter.estimate.minutes,
-                                segAfter.estimate.isEstimated
-                              )}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                            {!isReadOnly && onUpdateItemRoute && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={isSavingRoute}
-                                  onClick={() => handleStartDrawingSegment(segAfter)}
-                                  className={`px-2 py-1 rounded-lg border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 ${
-                                    drawingSegment?.fromId === String(segAfter.from.item.id) &&
-                                    drawingSegment?.toId === String(segAfter.to.item.id)
-                                      ? 'bg-[#47634F] text-white border-[#47634F]'
-                                      : 'bg-[#FFFDF6] text-[#47634F] border-[#9DB8A3] hover:bg-[#E4EDE5]'
-                                  }`}
-                                >
-                                  <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <circle cx="3.5" cy="12" r="1.5" />
-                                    <circle cx="12.5" cy="4" r="1.5" />
-                                    <path d="M5 11.2C7.5 10 6 5.5 11 4.5" />
-                                  </svg>
-                                  <span>{segAfter.hasCustomRoute ? '編輯路線' : '手繪路線'}</span>
-                                </button>
-                                {segAfter.hasCustomRoute && (
-                                  <button
-                                    type="button"
-                                    disabled={isSavingRoute || isRestoringStraight}
-                                    onClick={() => {
-                                      setRestoreStraightError(null);
-                                      setPendingRestoreStraight({
-                                        itemId: String(segAfter.from.item.id),
-                                        label: `第 ${segAfter.from.dayNumber} 站 → 第 ${segAfter.to.dayNumber} 站`,
-                                      });
-                                    }}
-                                    className="px-2 py-1 rounded-lg border border-[#E0E5D5] bg-white hover:bg-[#FAF5EA] text-[11px] font-black text-[#6A5648] cursor-pointer transition-colors disabled:opacity-50"
-                                  >
-                                    恢復直線
-                                  </button>
-                                )}
-                              </>
-                            )}
-                            <a
-                              href={buildGoogleMapsDirectionsUrl(
-                                segAfter.from.coords,
-                                segAfter.to.coords,
-                                segAfter.estimate.googleMode
-                              )}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-1.5 py-1 text-[11px] font-black text-[#47634F] hover:underline shrink-0"
-                            >
-                              導航
-                            </a>
-                          </div>
-                        </div>
+                        <RouteSegmentStrip
+                          seg={segAfter}
+                          isReadOnly={isReadOnly}
+                          canDraw={canDrawSeg}
+                          isDrawingThis={isDrawingThisSeg}
+                          isSavingRoute={isSavingRoute}
+                          isRestoringStraight={isRestoringStraight}
+                          onStartDraw={handleStartDrawingChainSegment}
+                          onRequestRestoreStraight={handleRequestRestoreStraight}
+                        />
                       )}
                     </React.Fragment>
                   );
@@ -3669,6 +4348,16 @@ export const MapView: React.FC<MapViewProps> = ({
                   const transitInfo = resolveSegmentTransit([item]);
                   const coords = getValidItemCoords(item);
                   const isEditingTransitCoords = editingCoordsItemId === id;
+                  const segOut = coords ? getSegmentByFromId(dayChain, id) : null;
+                  const segIn = coords ? getIncomingSegmentByToId(dayChain, id) : null;
+                  const isInChain = coords ? getChainNodeById(dayChain, id) !== null : false;
+                  const disabledReason = !coords
+                    ? '補上座標後才能畫線'
+                    : isInChain && !segOut
+                      ? '這是今天的最後一個節點，沒有下一段'
+                      : !isInChain
+                        ? '尚未加入當日路線節點'
+                        : null;
                   const firstLeg = item.transitDetails?.legs?.[0];
                   const routeLabel =
                     item.type === 'flight'
@@ -3722,14 +4411,89 @@ export const MapView: React.FC<MapViewProps> = ({
                           座標：{coords.latStr}, {coords.lngStr}
                         </p>
                       )}
+                      {segIn && (
+                        <p className="text-[11px] font-bold text-[#6A5648] tabular-nums">
+                          從上一節點（{segIn.fromLabel}）到此：
+                          {segIn.hasCustomRoute
+                            ? `約 ${segIn.distanceKm.toFixed(1)} km（依手繪路線）`
+                            : formatStraightDistanceLabel(segIn.distanceKm)}
+                        </p>
+                      )}
                       {item.notes && item.notes.trim() && (
                         <p className="text-[11px] font-bold text-[#6A5648] break-words">
                           {item.notes}
                         </p>
                       )}
 
+                      {segOut?.hasCustomRoute && (
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#E4EDE5] text-[#47634F] border border-[#9DB8A3]">
+                            已手繪路線（{segOut.segmentLabel}）
+                          </span>
+                        </div>
+                      )}
+                      {segOut?.hasStaleRoute && (
+                        <p className="text-[10px] font-bold text-[#7A4E00] bg-[#FFF3D6] border border-[#EAD098] rounded-xl px-2.5 py-1 leading-snug">
+                          {segOut.staleRouteReason === 'transport-inserted'
+                            ? '這段原本有手繪路線，因為中間加入了交通節點需重新畫'
+                            : '這段原本有手繪路線，因節點順序變更需重新畫'}
+                        </p>
+                      )}
+                      {!isReadOnly && disabledReason && (
+                        <p className="text-[10px] font-bold text-[#6A5648] leading-snug">
+                          {disabledReason}
+                        </p>
+                      )}
+
                       {(coords || !isReadOnly) && (
                         <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                          {!isReadOnly &&
+                            (segOut && onUpdateItemRoute ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isSavingRoute}
+                                  onClick={() => handleStartDrawingChainSegment(segOut)}
+                                  className={`min-h-[32px] px-2.5 py-1 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 ${
+                                    drawingSegment?.fromId === segOut.fromId &&
+                                    drawingSegment?.toId === segOut.toId
+                                      ? 'bg-[#47634F] text-white border-[#47634F]'
+                                      : 'bg-[#FFFDF6] text-[#47634F] border-[#9DB8A3] hover:bg-[#E4EDE5]'
+                                  }`}
+                                >
+                                  <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <circle cx="3.5" cy="12" r="1.5" />
+                                    <circle cx="12.5" cy="4" r="1.5" />
+                                    <path d="M5 11.2C7.5 10 6 5.5 11 4.5" />
+                                  </svg>
+                                  <span>{segOut.hasCustomRoute ? '編輯路線' : '畫出路線'}</span>
+                                </button>
+                                {segOut.hasCustomRoute && (
+                                  <button
+                                    type="button"
+                                    disabled={isSavingRoute || isRestoringStraight}
+                                    onClick={() => handleRequestRestoreStraight(segOut)}
+                                    className="min-h-[32px] px-2.5 py-1 rounded-xl border border-[#E0E5D5] bg-white hover:bg-[#FAF5EA] text-[11px] font-black text-[#6A5648] cursor-pointer transition-colors disabled:opacity-50"
+                                  >
+                                    清除路線
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled
+                                title={disabledReason || '無法畫出路線'}
+                                className="min-h-[32px] px-2.5 py-1 rounded-xl border border-[#E0E5D5] bg-[#FAF8F2] text-[11px] font-black text-[#9A8B7E] inline-flex items-center gap-1 cursor-not-allowed opacity-80"
+                              >
+                                <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <circle cx="3.5" cy="12" r="1.5" />
+                                  <circle cx="12.5" cy="4" r="1.5" />
+                                  <path d="M5 11.2C7.5 10 6 5.5 11 4.5" />
+                                </svg>
+                                <span>畫出路線</span>
+                              </button>
+                            ))}
                           {coords && (
                             <>
                               <button
@@ -3889,7 +4653,7 @@ export const MapView: React.FC<MapViewProps> = ({
               >
                 <div className="flex justify-between items-center pb-3 border-b-2 border-beige-dark flex-shrink-0">
                   <h3 id="restore-straight-title" className="text-xl font-black text-cocoa">
-                    恢復直線路線
+                    {pendingRestoreStraight.isTransport ? '清除手繪路線' : '恢復直線路線'}
                   </h3>
                   <button
                     type="button"
@@ -3903,9 +4667,11 @@ export const MapView: React.FC<MapViewProps> = ({
                 </div>
 
                 <div className="my-auto py-5 text-center space-y-2">
-                  <h4 className="text-lg font-black text-cocoa">確定要恢復為直線？</h4>
+                  <h4 className="text-lg font-black text-cocoa">
+                    {pendingRestoreStraight.isTransport ? '確定要清除這段路線？' : '確定要恢復為直線？'}
+                  </h4>
                   <p className="text-[#6A5648] font-bold text-sm leading-relaxed">
-                    將會清除 <span className="text-[#47634F] font-black">{pendingRestoreStraight.label}</span> 的手繪路線節點。
+                    將會清除 <span className="text-[#47634F] font-black">{pendingRestoreStraight.label}</span> 的手繪路線節點{pendingRestoreStraight.isTransport ? '，清除後不會自動畫直線。' : '。'}
                   </p>
                   {restoreStraightError && (
                     <p
@@ -3932,7 +4698,13 @@ export const MapView: React.FC<MapViewProps> = ({
                     onClick={handleConfirmRestoreStraight}
                     className="flex-1 min-h-[44px] py-3 rounded-2xl font-black text-white bg-[#47634F] hover:bg-[#3A5241] shadow-hard-sm border-2 border-[#3A5241] active:translate-y-1 active:shadow-none transition-all cursor-pointer disabled:opacity-50"
                   >
-                    {isRestoringStraight ? '恢復中...' : '確認恢復'}
+                    {isRestoringStraight
+                      ? pendingRestoreStraight.isTransport
+                        ? '清除中...'
+                        : '恢復中...'
+                      : pendingRestoreStraight.isTransport
+                      ? '確認清除'
+                      : '確認恢復'}
                   </button>
                 </div>
               </div>
@@ -3942,6 +4714,30 @@ export const MapView: React.FC<MapViewProps> = ({
             ? createPortal(modalNode, document.body)
             : modalNode;
         })()}
+
+      {/* Day map-only start point configuration modal */}
+      <DayStartModal
+        isOpen={isDayStartModalOpen}
+        date={activeDateStr}
+        dayLabel={`Day ${activeDayBlock?.dateEntry.dayNum || 1} · ${activeDayBlock?.dateEntry.monthDay || activeDateStr}`}
+        currentMapStart={activeDayObj?.mapStart}
+        allDates={dates.map((d) => ({
+          date: d.date,
+          dayNum: d.dayNum,
+          monthDay: d.monthDay,
+          location: d.location,
+        }))}
+        scheduleItems={scheduleItems}
+        isReadOnly={isReadOnly}
+        draft={dayStartDraft}
+        onChangeDraft={setDayStartDraft}
+        onRequestPickOnMap={handleRequestPickForStart}
+        onSave={async (next, applyToDates) => {
+          if (!onUpdateDayMapStart) return;
+          await onUpdateDayMapStart(activeDateStr, next, applyToDates);
+        }}
+        onClose={() => setIsDayStartModalOpen(false)}
+      />
     </div>
   );
 };

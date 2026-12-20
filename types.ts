@@ -121,6 +121,14 @@ export interface Member {
   fruit?: string; // Random fruit icon
 }
 
+export interface DayMapStart {
+  mode: 'stay' | 'custom' | 'none';
+  stayItemId?: string;
+  name?: string;
+  gps?: { lat: string; lng: string };
+  routeToFirst?: { toId: string; pts: Array<{ lat: number; lng: number }> };
+}
+
 export interface TripDay {
   date: string; // YYYY-MM-DD
   location: string;
@@ -128,6 +136,7 @@ export interface TripDay {
   tip?: string; // 每日旅遊小提醒 / TIP 摘要內容
   tipTitle?: string; // 每日 TIP 標題 (例如 "高山防寒與少女峰換票須知")
   tipPhotos?: string[]; // 每日 TIP 附帶的照片 (支援多張，可放大檢視)
+  mapStart?: DayMapStart; // 僅地圖顯示的每日出發點（非行程卡）
 }
 
 export interface TripTipItem {

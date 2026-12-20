@@ -188,7 +188,8 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
     handleUpdateDayDetails: handleUpdateTripDayDetails,
     handleSwapLogic: handleSwapTripDaysLogic,
     handleUpdateItemLocation,
-    handleUpdateItemRoute
+    handleUpdateItemRoute,
+    handleUpdateDayMapStart
   } = useTripData(currentTripId, currentTripMeta?.limits, showLimitNotice, pocketItems, setPocketItems);
 
   const memberRenameSyncRef = useRef<MemberRenameSyncContext | null>(null);
@@ -2862,6 +2863,7 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                 onOpenDaySchedule={() => setActiveTab('schedule')}
                 onUpdateItemLocation={handleUpdateItemLocation}
                 onUpdateItemRoute={handleUpdateItemRoute}
+                onUpdateDayMapStart={handleUpdateDayMapStart}
                 onCreateStation={handleCreateStationFromMap}
                 isReadOnly={isReadOnly}
               />

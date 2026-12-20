@@ -68,6 +68,11 @@ describe('parseGpsInput', () => {
     expect(res).toEqual({ ok: true, lat: '47.050000', lng: '8.300000' });
   });
 
+  it('parses high-precision Google Maps copied coordinates', () => {
+    const res = parseGpsInput('22.672280042828127, 120.27934771821229');
+    expect(res).toEqual({ ok: true, lat: '22.672280', lng: '120.279348' });
+  });
+
   it('rejects maps.app.goo.gl and goo.gl/maps short URLs with explicit guidance', () => {
     const res = parseGpsInput('https://maps.app.goo.gl/abc123XYZ');
     expect(res.ok).toBe(false);
