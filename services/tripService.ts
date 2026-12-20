@@ -788,6 +788,55 @@ export const saveScheduleItem = async (tripId: string, item: ScheduleItem): Prom
 };
 
 /**
+ * Updates specific top-level fields on a schedule item document without overwriting sibling fields
+ * (e.g., prevents saving routeToNextFromEnd from wiping routeToNext or gps/gpsEnd).
+ * Passing `null` or `undefined` deletes that field via Firestore `deleteField()`.
+ */
+export const patchScheduleItemFields = async (
+  tripId: string,
+  itemId: string,
+  fields: Partial<Record<keyof ScheduleItem, unknown>>
+): Promise<void> => {
+  if (!tripId || !itemId || !fields || typeof fields !== 'object') return;
+  const entries = Object.entries(fields);
+  if (entries.length === 0) return;
+
+  return queueWrite(async () => {
+    try {
+      const itemRef = doc(db, 'trips', tripId, 'scheduleItems', String(itemId));
+      const payload: Record<string, any> = {};
+      for (const [key, value] of entries) {
+        if (value === null || value === undefined) {
+          payload[key] = deleteField();
+        } else {
+          payload[key] = cleanData(value);
+        }
+      }
+      try {
+        await updateDoc(itemRef, payload);
+      } catch (updateErr: any) {
+        if (updateErr?.code === 'not-found') {
+          const mergePayload: Record<string, any> = {};
+          for (const [key, value] of entries) {
+            if (value !== null && value !== undefined) {
+              mergePayload[key] = cleanData(value);
+            }
+          }
+          if (Object.keys(mergePayload).length > 0) {
+            await setDoc(itemRef, mergePayload, { merge: true });
+          }
+        } else {
+          throw updateErr;
+        }
+      }
+    } catch (err) {
+      console.error("Failed to patch schedule item fields:", err);
+      throw new Error(formatTripErrorMessage(err, '更新行程項目失敗'));
+    }
+  });
+};
+
+/**
  * Deletes a single schedule item from subcollection
  */
 export const deleteScheduleItem = async (tripId: string, itemId: string): Promise<void> => {

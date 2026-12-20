@@ -258,7 +258,9 @@ export interface ScheduleItem {
   type: ItemType;
   location: string;
   gps?: { lat: string; lng: string };
+  gpsEnd?: { lat: string; lng: string };
   routeToNext?: { toId: string; pts: Array<{ lat: number; lng: number }> };
+  routeToNextFromEnd?: { toId: string; pts: Array<{ lat: number; lng: number }> };
   notes?: string;
   checkIn?: string;
   checkOut?: string;

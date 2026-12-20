@@ -7,6 +7,7 @@ import {
   extractDayStations,
   extractShortMapsUrl,
   findBetweenScheduleItems,
+  getValidItemEndCoords,
   haversineDistanceKm,
   parseGpsInput,
   sanitizeGoogleMapUrl,
@@ -335,5 +336,24 @@ describe('extractDayStations & URL helpers', () => {
     ).toBe(
       'https://www.google.com/maps/dir/?api=1&origin=47.050000%2C8.300000&destination=47.060000%2C8.310000&travelmode=walking'
     );
+  });
+
+  it('validates gpsEnd coordinates via getValidItemEndCoords', () => {
+    expect(getValidItemEndCoords(makeItem({ type: 'transport' }))).toBeNull();
+    expect(
+      getValidItemEndCoords(
+        makeItem({ type: 'transport', gpsEnd: { lat: '91', lng: '8.3' } })
+      )
+    ).toBeNull();
+    expect(
+      getValidItemEndCoords(
+        makeItem({ type: 'transport', gpsEnd: { lat: '47.547412', lng: '7.589577' } })
+      )
+    ).toEqual({
+      lat: 47.547412,
+      lng: 7.589577,
+      latStr: '47.547412',
+      lngStr: '7.589577',
+    });
   });
 });

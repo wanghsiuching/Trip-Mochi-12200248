@@ -3,6 +3,7 @@ import {
   estimateSegmentTravel,
   findBetweenScheduleItems,
   getValidItemCoords,
+  getValidItemEndCoords,
   haversineDistanceKm,
   isStationItem,
   resolveSegmentTransit,
@@ -46,8 +47,21 @@ export interface DayChainStationNode {
   dayNumber: number; // 1-based station number (spot/food/stay only)
 }
 
+export const TRANSPORT_END_ID_SUFFIX = '__end';
+
+export function makeTransportEndNodeId(itemId: string): string {
+  return `${itemId}${TRANSPORT_END_ID_SUFFIX}`;
+}
+
+export function isTransportEndNodeId(nodeId: string): boolean {
+  return typeof nodeId === 'string' && nodeId.endsWith(TRANSPORT_END_ID_SUFFIX);
+}
+
 export interface DayChainTransportNode {
   id: string;
+  itemId: string;
+  endpoint: 'start' | 'end';
+  hasPairedEndpoint: boolean;
   kind: 'transport';
   title: string;
   coords: ValidCoords;
@@ -64,6 +78,8 @@ export type DayChainNode =
 export interface DayChainSegment {
   fromId: string;
   toId: string;
+  sourceItemId: string | null;
+  routeField: 'routeToNext' | 'routeToNextFromEnd' | null;
   fromKind: DayChainNodeKind;
   toKind: DayChainNodeKind;
   from: DayChainNode;
@@ -106,7 +122,33 @@ export function formatChainNodeLabel(node: DayChainNode): string {
     return `第 ${node.dayNumber} 站`;
   }
   const icon = node.item.type === 'flight' ? '✈️' : node.transitInfo.emoji;
+  if (node.hasPairedEndpoint) {
+    return `${icon} ${node.title}（${node.endpoint === 'start' ? 'A' : 'B'}）`;
+  }
+  if (node.endpoint === 'end') {
+    return `${icon} ${node.title}（終點 B）`;
+  }
   return `${icon} ${node.title}`;
+}
+
+function getTransportEndpointTitles(item: ScheduleItem): { startTitle: string; endTitle: string } {
+  const firstLeg = item.transitDetails?.legs?.[0];
+  const lastLeg =
+    item.transitDetails?.legs && item.transitDetails.legs.length > 0
+      ? item.transitDetails.legs[item.transitDetails.legs.length - 1]
+      : undefined;
+  const fromName =
+    item.type === 'flight'
+      ? item.flightDetails?.departureAirport || item.flightDetails?.departureCode || ''
+      : firstLeg?.fromStation || '';
+  const toName =
+    item.type === 'flight'
+      ? item.flightDetails?.arrivalAirport || item.flightDetails?.arrivalCode || ''
+      : lastLeg?.toStation || '';
+  return {
+    startTitle: (fromName || '').trim() || item.title,
+    endTitle: (toName || '').trim() || `${item.title} 終點`,
+  };
 }
 
 function hasValidNonEmptyStoredRoute(
@@ -174,18 +216,41 @@ export function buildDayChain(params: {
         dayNumber,
       });
     } else if (isTransitType(item)) {
-      const coords = getValidItemCoords(item);
-      if (!coords) continue;
+      const startCoords = getValidItemCoords(item);
+      const endCoords = getValidItemEndCoords(item);
+      if (!startCoords && !endCoords) continue;
       transportCount += 1;
-      nodes.push({
-        id,
-        kind: 'transport',
-        title: item.title,
-        coords,
-        item,
-        transitInfo: resolveSegmentTransit([item]),
-        dayNumber: null,
-      });
+      const transitInfo = resolveSegmentTransit([item]);
+      const hasPaired = Boolean(startCoords && endCoords);
+      const { startTitle, endTitle } = getTransportEndpointTitles(item);
+      if (startCoords) {
+        nodes.push({
+          id,
+          itemId: id,
+          endpoint: 'start',
+          hasPairedEndpoint: hasPaired,
+          kind: 'transport',
+          title: hasPaired ? startTitle : item.title,
+          coords: startCoords,
+          item,
+          transitInfo,
+          dayNumber: null,
+        });
+      }
+      if (endCoords) {
+        nodes.push({
+          id: makeTransportEndNodeId(id),
+          itemId: id,
+          endpoint: 'end',
+          hasPairedEndpoint: hasPaired,
+          kind: 'transport',
+          title: endTitle,
+          coords: endCoords,
+          item,
+          transitInfo,
+          dayNumber: null,
+        });
+      }
     }
   }
 
@@ -208,11 +273,23 @@ export function buildDayChain(params: {
 
     let customRoute: RouteLatLng[] | null = null;
     let storedRoute: { toId: string; pts: Array<{ lat: number; lng: number }> } | undefined;
+    let sourceItemId: string | null = null;
+    let routeField: 'routeToNext' | 'routeToNextFromEnd' | null = null;
 
     if (from.kind === 'start') {
       storedRoute = from.start.routeToFirst;
       customRoute = resolveStartRoute(from.start, to.id);
+    } else if (from.kind === 'transport' && from.endpoint === 'end') {
+      sourceItemId = from.itemId;
+      routeField = 'routeToNextFromEnd';
+      storedRoute = from.item.routeToNextFromEnd;
+      customRoute = resolveRouteForSegment(
+        { routeToNext: from.item.routeToNextFromEnd },
+        { id: to.id }
+      );
     } else {
+      sourceItemId = from.id;
+      routeField = 'routeToNext';
       storedRoute = from.item.routeToNext;
       customRoute = resolveRouteForSegment(from.item, { id: to.id });
     }
@@ -249,12 +326,13 @@ export function buildDayChain(params: {
     if (from.kind === 'transport') {
       transitHints = [from.item];
     } else {
+      const toItemLookupId = to.kind === 'transport' ? to.itemId : to.id;
       const rawBetween =
         from.kind === 'start'
-          ? findBetweenForStart(allDaySorted, to.id)
-          : findBetweenScheduleItems(allDaySorted, from.id, to.id);
+          ? findBetweenForStart(allDaySorted, toItemLookupId)
+          : findBetweenScheduleItems(allDaySorted, from.id, toItemLookupId);
       transitHints = rawBetween.filter(
-        (b) => isTransitType(b) && getValidItemCoords(b) === null
+        (b) => isTransitType(b) && getValidItemCoords(b) === null && getValidItemEndCoords(b) === null
       );
     }
 
@@ -267,6 +345,8 @@ export function buildDayChain(params: {
     const seg: DayChainSegment = {
       fromId: from.id,
       toId: to.id,
+      sourceItemId,
+      routeField,
       fromKind: from.kind,
       toKind: to.kind,
       from,

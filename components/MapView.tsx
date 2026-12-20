@@ -43,6 +43,7 @@ import {
   formatStraightDistanceLabel,
   formatTravelDuration,
   getValidItemCoords,
+  getValidItemEndCoords,
   haversineDistanceKm,
   isStationItem,
   parseGpsInput,
@@ -98,10 +99,15 @@ export interface MapViewProps {
   selectedDate: string;
   onSelectDate: (date: string) => void;
   onOpenDaySchedule: () => void;
-  onUpdateItemLocation: (itemId: string, coords: { lat: string; lng: string }) => Promise<void>;
+  onUpdateItemLocation: (
+    itemId: string,
+    coords: { lat: string; lng: string },
+    field?: 'gps' | 'gpsEnd'
+  ) => Promise<void>;
   onUpdateItemRoute?: (
     itemId: string,
-    route: { toId: string; pts: Array<{ lat: number; lng: number }> } | null
+    route: { toId: string; pts: Array<{ lat: number; lng: number }> } | null,
+    field?: 'routeToNext' | 'routeToNextFromEnd'
   ) => Promise<void>;
   onUpdateDayMapStart?: (
     date: string,
@@ -123,11 +129,14 @@ interface DrawingSegmentTarget {
   fromKind: DayChainNodeKind;
   fromId: string;
   toId: string;
+  sourceItemId?: string | null;
+  routeField?: 'routeToNext' | 'routeToNextFromEnd' | null;
   fromLabel: string;
   toLabel: string;
   fromCoords: ValidCoords;
   toCoords: ValidCoords;
   dayColor: string;
+  isTransport?: boolean;
 }
 
 interface OverviewStation extends LocatedDayStation {
@@ -659,6 +668,8 @@ function getCategoryBadgeMeta(type: ScheduleItem['type']): {
 
 interface CoordinateEditorPanelProps {
   item: ScheduleItem;
+  initialCoords?: { lat: string; lng: string } | null;
+  heading?: string;
   isPicking: boolean;
   disabledPick?: boolean;
   onStartPickOnMap: () => void;
@@ -674,25 +685,28 @@ function looksLikeCombinedCoordText(raw: string): boolean {
 
 const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
   item,
+  initialCoords,
+  heading,
   isPicking,
   disabledPick = false,
   onStartPickOnMap,
   onSaveCoords,
   onClose,
 }) => {
+  const resolvedInitial = initialCoords !== undefined ? initialCoords : item.gps;
   const [pasteInput, setPasteInput] = useState('');
-  const [latInput, setLatInput] = useState(item.gps?.lat || '');
-  const [lngInput, setLngInput] = useState(item.gps?.lng || '');
+  const [latInput, setLatInput] = useState(resolvedInitial?.lat || '');
+  const [lngInput, setLngInput] = useState(resolvedInitial?.lng || '');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [swappedSuggestion, setSwappedSuggestion] = useState<{ lat: string; lng: string } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    setLatInput(item.gps?.lat || '');
-    setLngInput(item.gps?.lng || '');
+    setLatInput(resolvedInitial?.lat || '');
+    setLngInput(resolvedInitial?.lng || '');
     setErrorMsg(null);
     setSwappedSuggestion(null);
-  }, [item.id, item.gps?.lat, item.gps?.lng]);
+  }, [item.id, resolvedInitial?.lat, resolvedInitial?.lng, heading]);
 
   const inlineShortAlert = useMemo(() => {
     if (!pasteInput.trim()) return null;
@@ -800,6 +814,9 @@ const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
 
   return (
     <div className="mt-2.5 pt-2.5 border-t border-dashed border-[#E4DCC8] space-y-2.5">
+      {heading && (
+        <p className="text-[11px] font-black text-[#1E5278]">{heading}</p>
+      )}
       {/* Method 1: Paste Google Maps URL, app share text, or coordinates */}
       <div>
         <label className="block text-[11px] font-black text-[#6A5648] mb-1">
@@ -1697,8 +1714,10 @@ export const MapView: React.FC<MapViewProps> = ({
   // Daily map & selection state
   const [selectedStationId, setSelectedStationId] = useState<string | null>(null);
   const [editingCoordsItemId, setEditingCoordsItemId] = useState<string | null>(null);
+  const [editingCoordsField, setEditingCoordsField] = useState<'gps' | 'gpsEnd'>('gps');
   const [expandedUnlocatedId, setExpandedUnlocatedId] = useState<string | null>(null);
   const [pickingItemId, setPickingItemId] = useState<string | null>(null);
+  const [pickingItemField, setPickingItemField] = useState<'gps' | 'gpsEnd'>('gps');
   const [isPickingForNewStation, setIsPickingForNewStation] = useState(false);
   const [isPickingForStart, setIsPickingForStart] = useState(false);
   const [isDayStartModalOpen, setIsDayStartModalOpen] = useState(false);
@@ -1751,6 +1770,8 @@ export const MapView: React.FC<MapViewProps> = ({
   const [pendingRestoreStraight, setPendingRestoreStraight] = useState<{
     kind: DayChainNodeKind;
     itemId: string;
+    sourceItemId?: string | null;
+    routeField?: 'routeToNext' | 'routeToNextFromEnd' | null;
     label: string;
     isTransport?: boolean;
   } | null>(null);
@@ -2112,13 +2133,7 @@ export const MapView: React.FC<MapViewProps> = ({
   const fitDailyBounds = useCallback(
     (map: L.Map) => {
       const animate = !getPrefersReducedMotion();
-      const baseCoords: ValidCoords[] =
-        locatedStations.length > 0
-          ? locatedStations.map((s) => s.coords)
-          : locatedTransitItems.map((t) => t.coords);
-      const targetCoords: ValidCoords[] = activeDayStart
-        ? [activeDayStart.coords, ...baseCoords]
-        : baseCoords;
+      const targetCoords: ValidCoords[] = dayChain.nodes.map((n) => n.coords);
 
       runDailyProgrammaticMove(map, () => {
         if (targetCoords.length === 0) {
@@ -2140,9 +2155,7 @@ export const MapView: React.FC<MapViewProps> = ({
       });
     },
     [
-      activeDayStart,
-      locatedStations,
-      locatedTransitItems,
+      dayChain.nodes,
       fallbackMapCenter,
       overviewStations.length,
       runDailyProgrammaticMove,
@@ -2170,10 +2183,16 @@ export const MapView: React.FC<MapViewProps> = ({
         activeDayStart ? `S:${activeDayStart.coords.latStr},${activeDayStart.coords.lngStr}` : ''
       }|${locatedStations
         .map((s) => `${s.item.id}:${s.coords.latStr},${s.coords.lngStr}`)
-        .join('|')}|${locatedTransitItems
-        .map((t) => `${t.item.id}:${t.coords.latStr},${t.coords.lngStr}`)
+        .join('|')}|${dayTransitItems
+        .map((t) => {
+          const s = getValidItemCoords(t);
+          const e = getValidItemEndCoords(t);
+          if (!s && !e) return '';
+          return `${t.id}:${s ? `${s.latStr},${s.lngStr}` : ''}>${e ? `${e.latStr},${e.lngStr}` : ''}`;
+        })
+        .filter(Boolean)
         .join('|')}`,
-    [activeDateStr, activeDayStart, locatedStations, locatedTransitItems]
+    [activeDateStr, activeDayStart, locatedStations, dayTransitItems]
   );
   const dailyCoordSignatureRef = useRef(dailyCoordSignature);
   dailyCoordSignatureRef.current = dailyCoordSignature;
@@ -2818,17 +2837,22 @@ export const MapView: React.FC<MapViewProps> = ({
         continue;
       }
 
-      // Located transport node (non-numbered pill pin with icon + short label)
-      const shortLabel = node.title.trim().length > 6 ? `${node.title.trim().slice(0, 6)}…` : node.title.trim();
+      // Located transport node (non-numbered pill pin with icon + short label + A/B tag when paired)
+      const baseShort = node.title.trim().length > 6 ? `${node.title.trim().slice(0, 6)}…` : node.title.trim();
+      const shortLabel = node.hasPairedEndpoint
+        ? `${node.endpoint === 'start' ? 'A' : 'B'} ${baseShort}`
+        : node.endpoint === 'end'
+          ? `B ${baseShort}`
+          : baseShort;
       const pinEl = createTransitPinElement({
         emoji: node.item.type === 'flight' ? '✈️' : node.transitInfo.emoji,
         label: shortLabel,
-        ariaLabel: `${node.transitInfo.label}：${node.title}`,
+        ariaLabel: `${node.transitInfo.label}${node.hasPairedEndpoint ? (node.endpoint === 'start' ? ' 起點A' : ' 終點B') : ''}：${node.title}`,
         onSelect: () => {
           if (isDrawingActiveRef.current) return;
           const cardEl =
             document.getElementById(`map-chain-card-${node.id}`) ||
-            document.getElementById(`map-transit-card-${node.id}`);
+            document.getElementById(`map-transit-card-${node.itemId}`);
           cardEl?.scrollIntoView({
             behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
             block: 'nearest',
@@ -2967,11 +2991,12 @@ export const MapView: React.FC<MapViewProps> = ({
   }, [isReadOnly, scrollDailyMapIntoViewIfNeeded]);
 
   const handleStartPickOnMap = useCallback(
-    (item: ScheduleItem) => {
+    (item: ScheduleItem, field: 'gps' | 'gpsEnd' = 'gps') => {
       if (isReadOnly || isDrawingActiveRef.current) return;
       setIsPickingForNewStation(false);
       setIsPickingForStart(false);
       setPickingItemId(String(item.id));
+      setPickingItemField(field);
       setPickedCoords(null);
       setPickSaveError(null);
       scrollDailyMapIntoViewIfNeeded();
@@ -3019,11 +3044,14 @@ export const MapView: React.FC<MapViewProps> = ({
         fromKind: seg.fromKind,
         fromId: seg.fromId,
         toId: seg.toId,
+        sourceItemId: seg.sourceItemId,
+        routeField: seg.routeField,
         fromLabel: seg.fromLabel,
         toLabel: seg.toLabel,
         fromCoords: seg.from.coords,
         toCoords: seg.to.coords,
         dayColor: activeDayColor,
+        isTransport: isTransportSegment(seg),
       });
 
       scrollDailyMapIntoViewIfNeeded();
@@ -3042,6 +3070,8 @@ export const MapView: React.FC<MapViewProps> = ({
     setPendingRestoreStraight({
       kind: seg.fromKind,
       itemId: seg.fromId,
+      sourceItemId: seg.sourceItemId,
+      routeField: seg.routeField,
       label: seg.segmentLabel,
       isTransport: isTransportSegment(seg),
     });
@@ -3127,7 +3157,9 @@ export const MapView: React.FC<MapViewProps> = ({
           await onUpdateDayMapStart(activeDateStr, nextMapStart);
         }
       } else if (onUpdateItemRoute) {
-        await onUpdateItemRoute(seg.fromId, payload);
+        const targetItemId = seg.sourceItemId || seg.fromId;
+        const targetField = seg.routeField || 'routeToNext';
+        await onUpdateItemRoute(targetItemId, payload, targetField);
       }
       cancelDrawingMode();
     } catch (err: any) {
@@ -3166,7 +3198,9 @@ export const MapView: React.FC<MapViewProps> = ({
           await onUpdateDayMapStart(activeDateStr, nextMapStart);
         }
       } else if (onUpdateItemRoute) {
-        await onUpdateItemRoute(targetId, null);
+        const targetItemId = pendingRestoreStraight.sourceItemId || targetId;
+        const targetField = pendingRestoreStraight.routeField || 'routeToNext';
+        await onUpdateItemRoute(targetItemId, null, targetField);
       }
       if (drawingSegmentRef.current?.fromId === targetId) {
         cancelDrawingMode();
@@ -3244,10 +3278,11 @@ export const MapView: React.FC<MapViewProps> = ({
     setIsConfirmingPick(true);
     setPickSaveError(null);
     try {
-      await onUpdateItemLocation(String(pickingItem.id), pickedCoords);
+      await onUpdateItemLocation(String(pickingItem.id), pickedCoords, pickingItemField);
       const savedId = String(pickingItem.id);
       const wasStation = isStationItem(pickingItem);
       setPickingItemId(null);
+      setPickingItemField('gps');
       setPickedCoords(null);
       setEditingCoordsItemId(null);
       setExpandedUnlocatedId(null);
@@ -3577,6 +3612,14 @@ export const MapView: React.FC<MapViewProps> = ({
               <p className="text-[11px] font-bold text-[#6A5648] leading-snug">
                 手繪路線：點地圖加節點，拖曳節點調整，完成後按儲存
               </p>
+              {drawingSegment.isTransport && draftPointCount === 0 && (
+                <p
+                  role="status"
+                  className="text-[11px] font-bold text-[#7A4E00] bg-[#FFF3D6] border border-[#EAD098] rounded-xl px-2.5 py-1.5 leading-snug"
+                >
+                  交通路線需至少點地圖加入 1 個轉折點才會顯示；若直接按儲存將不會保留此段連線。
+                </p>
+              )}
               {drawLimitWarning && (
                 <p
                   role="status"
@@ -3602,6 +3645,8 @@ export const MapView: React.FC<MapViewProps> = ({
                       ? '點選地圖設定「當日出發點」位置'
                       : isPickingForNewStation
                       ? '點選地圖設定「新自定義站」位置'
+                      : pickingItem && (pickingItem.type === 'transport' || pickingItem.type === 'flight')
+                      ? `點選地圖設定「${pickingItem.title || ''}」${pickingItemField === 'gpsEnd' ? '終點 B' : '起點 A'} 位置`
                       : `點選地圖設定「${pickingItem?.title || ''}」位置`}
                   </p>
                   <p className="text-[11px] font-bold text-[#6A5648] tabular-nums mt-0.5">
@@ -3670,9 +3715,7 @@ export const MapView: React.FC<MapViewProps> = ({
               )}
 
               {/* Daily Empty State Overlay (dismisses when pick-on-map is active!) */}
-              {locatedStations.length === 0 &&
-                locatedTransitItems.length === 0 &&
-                !activeDayStart &&
+              {dayChain.nodes.length === 0 &&
                 !isPickModeActive && (
                 <div className="absolute inset-0 z-[350] bg-[#FAF5EA]/88 backdrop-blur-[1px] flex flex-col items-center justify-center text-center px-6">
                   <MochiAvatar
@@ -4225,6 +4268,11 @@ export const MapView: React.FC<MapViewProps> = ({
                                 <span className="text-[10px] font-black px-2 py-0.5 rounded-full border border-[#A7D0EC] bg-white text-[#1E5278]">
                                   {node.transitInfo.label}
                                 </span>
+                                {(node.hasPairedEndpoint || node.endpoint === 'end') && (
+                                  <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-[#1E5278] text-white">
+                                    {node.endpoint === 'start' ? '起點 A' : '終點 B'}
+                                  </span>
+                                )}
                               </div>
                               <p className="text-xs font-black text-[#4A3024] break-words">
                                 {node.title}
@@ -4347,12 +4395,14 @@ export const MapView: React.FC<MapViewProps> = ({
                   const id = String(item.id);
                   const transitInfo = resolveSegmentTransit([item]);
                   const coords = getValidItemCoords(item);
-                  const isEditingTransitCoords = editingCoordsItemId === id;
+                  const endCoords = getValidItemEndCoords(item);
+                  const isEditingStartCoords = editingCoordsItemId === id && editingCoordsField === 'gps';
+                  const isEditingEndCoords = editingCoordsItemId === id && editingCoordsField === 'gpsEnd';
                   const segOut = coords ? getSegmentByFromId(dayChain, id) : null;
                   const segIn = coords ? getIncomingSegmentByToId(dayChain, id) : null;
                   const isInChain = coords ? getChainNodeById(dayChain, id) !== null : false;
                   const disabledReason = !coords
-                    ? '補上座標後才能畫線'
+                    ? '補上起點 A 座標後才能畫線'
                     : isInChain && !segOut
                       ? '這是今天的最後一個節點，沒有下一段'
                       : !isInChain
@@ -4376,7 +4426,7 @@ export const MapView: React.FC<MapViewProps> = ({
                     <div
                       key={id}
                       id={`map-transit-card-${id}`}
-                      className="rounded-2xl border border-[#C6E0F4] bg-white px-3 py-2.5 space-y-1.5 scroll-mt-6"
+                      className="rounded-2xl border border-[#C6E0F4] bg-white px-3 py-2.5 space-y-2 scroll-mt-6"
                     >
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -4406,11 +4456,108 @@ export const MapView: React.FC<MapViewProps> = ({
                           {routeLabel}
                         </p>
                       )}
-                      {coords && (
-                        <p className="text-[11px] font-bold text-[#6A5648] tabular-nums">
-                          座標：{coords.latStr}, {coords.lngStr}
-                        </p>
-                      )}
+
+                      {/* Point A & Point B coordinate rows */}
+                      <div className="space-y-1.5 rounded-xl bg-[#F5FAFE] border border-[#D8EAF8] p-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="min-w-0 flex-1">
+                            <span className="inline-block text-[10px] font-black px-1.5 py-0.5 rounded bg-[#1E5278] text-white mr-1.5">
+                              起點 A
+                            </span>
+                            <span className="text-[11px] font-bold text-[#6A5648] tabular-nums">
+                              {coords ? `${coords.latStr}, ${coords.lngStr}` : '尚未設定座標'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 flex-wrap shrink-0">
+                            {coords && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => jumpToDailyMap(coords)}
+                                  className="px-2 py-0.5 rounded-lg bg-white border border-[#A7D0EC] text-[10px] font-black text-[#1E5278] hover:bg-[#DFEFFB] cursor-pointer"
+                                >
+                                  查看
+                                </button>
+                                <a
+                                  href={buildGoogleMapsPlaceUrl(coords.latStr, coords.lngStr)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2 py-0.5 rounded-lg bg-white border border-[#E0E5D5] text-[10px] font-black text-[#4A3024] hover:border-[#9DB8A3]"
+                                >
+                                  Maps
+                                </a>
+                              </>
+                            )}
+                            {!isReadOnly && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isEditingStartCoords) {
+                                    setEditingCoordsItemId(null);
+                                  } else {
+                                    setEditingCoordsItemId(id);
+                                    setEditingCoordsField('gps');
+                                  }
+                                }}
+                                className="px-2 py-0.5 rounded-lg bg-[#FAF5EA] border border-[#E0E5D5] hover:border-[#9DB8A3] text-[10px] font-black text-[#6A5648] cursor-pointer inline-flex items-center gap-0.5"
+                              >
+                                <Edit3 size={10} />
+                                <span>{coords ? '編輯 A' : '補上 A'}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 flex-wrap pt-1.5 border-t border-dashed border-[#D8EAF8]">
+                          <div className="min-w-0 flex-1">
+                            <span className="inline-block text-[10px] font-black px-1.5 py-0.5 rounded bg-[#3B82A6] text-white mr-1.5">
+                              終點 B
+                            </span>
+                            <span className="text-[11px] font-bold text-[#6A5648] tabular-nums">
+                              {endCoords ? `${endCoords.latStr}, ${endCoords.lngStr}` : '未設定（會連到下一張卡片）'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 flex-wrap shrink-0">
+                            {endCoords && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => jumpToDailyMap(endCoords)}
+                                  className="px-2 py-0.5 rounded-lg bg-white border border-[#A7D0EC] text-[10px] font-black text-[#1E5278] hover:bg-[#DFEFFB] cursor-pointer"
+                                >
+                                  查看
+                                </button>
+                                <a
+                                  href={buildGoogleMapsPlaceUrl(endCoords.latStr, endCoords.lngStr)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2 py-0.5 rounded-lg bg-white border border-[#E0E5D5] text-[10px] font-black text-[#4A3024] hover:border-[#9DB8A3]"
+                                >
+                                  Maps
+                                </a>
+                              </>
+                            )}
+                            {!isReadOnly && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isEditingEndCoords) {
+                                    setEditingCoordsItemId(null);
+                                  } else {
+                                    setEditingCoordsItemId(id);
+                                    setEditingCoordsField('gpsEnd');
+                                  }
+                                }}
+                                className="px-2 py-0.5 rounded-lg bg-[#FAF5EA] border border-[#E0E5D5] hover:border-[#9DB8A3] text-[10px] font-black text-[#6A5648] cursor-pointer inline-flex items-center gap-0.5"
+                              >
+                                <Edit3 size={10} />
+                                <span>{endCoords ? '編輯 B' : '補上 B'}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
                       {segIn && (
                         <p className="text-[11px] font-bold text-[#6A5648] tabular-nums">
                           從上一節點（{segIn.fromLabel}）到此：
@@ -4445,98 +4592,86 @@ export const MapView: React.FC<MapViewProps> = ({
                         </p>
                       )}
 
-                      {(coords || !isReadOnly) && (
+                      {!isReadOnly && (
                         <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                          {!isReadOnly &&
-                            (segOut && onUpdateItemRoute ? (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={isSavingRoute}
-                                  onClick={() => handleStartDrawingChainSegment(segOut)}
-                                  className={`min-h-[32px] px-2.5 py-1 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 ${
-                                    drawingSegment?.fromId === segOut.fromId &&
-                                    drawingSegment?.toId === segOut.toId
-                                      ? 'bg-[#47634F] text-white border-[#47634F]'
-                                      : 'bg-[#FFFDF6] text-[#47634F] border-[#9DB8A3] hover:bg-[#E4EDE5]'
-                                  }`}
-                                >
-                                  <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <circle cx="3.5" cy="12" r="1.5" />
-                                    <circle cx="12.5" cy="4" r="1.5" />
-                                    <path d="M5 11.2C7.5 10 6 5.5 11 4.5" />
-                                  </svg>
-                                  <span>{segOut.hasCustomRoute ? '編輯路線' : '畫出路線'}</span>
-                                </button>
-                                {segOut.hasCustomRoute && (
-                                  <button
-                                    type="button"
-                                    disabled={isSavingRoute || isRestoringStraight}
-                                    onClick={() => handleRequestRestoreStraight(segOut)}
-                                    className="min-h-[32px] px-2.5 py-1 rounded-xl border border-[#E0E5D5] bg-white hover:bg-[#FAF5EA] text-[11px] font-black text-[#6A5648] cursor-pointer transition-colors disabled:opacity-50"
-                                  >
-                                    清除路線
-                                  </button>
-                                )}
-                              </>
-                            ) : (
+                          {segOut && onUpdateItemRoute ? (
+                            <>
                               <button
                                 type="button"
-                                disabled
-                                title={disabledReason || '無法畫出路線'}
-                                className="min-h-[32px] px-2.5 py-1 rounded-xl border border-[#E0E5D5] bg-[#FAF8F2] text-[11px] font-black text-[#9A8B7E] inline-flex items-center gap-1 cursor-not-allowed opacity-80"
+                                disabled={isSavingRoute}
+                                onClick={() => handleStartDrawingChainSegment(segOut)}
+                                className={`min-h-[32px] px-2.5 py-1 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 ${
+                                  drawingSegment?.fromId === segOut.fromId &&
+                                  drawingSegment?.toId === segOut.toId
+                                    ? 'bg-[#47634F] text-white border-[#47634F]'
+                                    : 'bg-[#FFFDF6] text-[#47634F] border-[#9DB8A3] hover:bg-[#E4EDE5]'
+                                }`}
                               >
                                 <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                                   <circle cx="3.5" cy="12" r="1.5" />
                                   <circle cx="12.5" cy="4" r="1.5" />
                                   <path d="M5 11.2C7.5 10 6 5.5 11 4.5" />
                                 </svg>
-                                <span>畫出路線</span>
+                                <span>
+                                  {segOut.hasCustomRoute
+                                    ? coords && endCoords
+                                      ? '編輯 A → B'
+                                      : '編輯路線'
+                                    : coords && endCoords
+                                      ? '畫出 A → B 路線'
+                                      : '畫出路線'}
+                                </span>
                               </button>
-                            ))}
-                          {coords && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => jumpToDailyMap(coords)}
-                                className="min-h-[32px] px-2.5 py-1 rounded-xl bg-[#EEF6FC] border border-[#A7D0EC] text-[11px] font-black text-[#1E5278] hover:bg-[#DFEFFB] inline-flex items-center gap-1 cursor-pointer touch-manipulation"
-                              >
-                                <MapPin size={11} />
-                                <span>在地圖查看</span>
-                              </button>
-                              <a
-                                href={buildGoogleMapsPlaceUrl(coords.latStr, coords.lngStr)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="min-h-[32px] px-2.5 py-1 rounded-xl bg-white border border-[#E0E5D5] hover:border-[#9DB8A3] text-[11px] font-black text-[#4A3024] inline-flex items-center gap-1"
-                              >
-                                <ExternalLink size={11} />
-                                <span>Google Maps</span>
-                              </a>
+                              {segOut.hasCustomRoute && (
+                                <button
+                                  type="button"
+                                  disabled={isSavingRoute || isRestoringStraight}
+                                  onClick={() => handleRequestRestoreStraight(segOut)}
+                                  className="min-h-[32px] px-2.5 py-1 rounded-xl border border-[#E0E5D5] bg-white hover:bg-[#FAF5EA] text-[11px] font-black text-[#6A5648] cursor-pointer transition-colors disabled:opacity-50"
+                                >
+                                  清除路線
+                                </button>
+                              )}
                             </>
-                          )}
-                          {!isReadOnly && (
+                          ) : (
                             <button
                               type="button"
-                              onClick={() =>
-                                setEditingCoordsItemId((prev) => (prev === id ? null : id))
-                              }
-                              className="min-h-[32px] px-2.5 py-1 rounded-xl bg-[#FAF5EA] border border-[#E0E5D5] hover:border-[#9DB8A3] text-[11px] font-black text-[#6A5648] inline-flex items-center gap-1 cursor-pointer"
+                              disabled
+                              title={disabledReason || '無法畫出路線'}
+                              className="min-h-[32px] px-2.5 py-1 rounded-xl border border-[#E0E5D5] bg-[#FAF8F2] text-[11px] font-black text-[#9A8B7E] inline-flex items-center gap-1 cursor-not-allowed opacity-80"
                             >
-                              <Edit3 size={11} />
-                              <span>{coords ? '調整座標' : '補上座標'}</span>
+                              <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <circle cx="3.5" cy="12" r="1.5" />
+                                <circle cx="12.5" cy="4" r="1.5" />
+                                <path d="M5 11.2C7.5 10 6 5.5 11 4.5" />
+                              </svg>
+                              <span>畫出路線</span>
                             </button>
                           )}
                         </div>
                       )}
 
-                      {!isReadOnly && isEditingTransitCoords && (
+                      {!isReadOnly && isEditingStartCoords && (
                         <CoordinateEditorPanel
                           item={item}
-                          isPicking={pickingItemId === id}
+                          initialCoords={item.gps || null}
+                          heading="編輯起點 A 座標"
+                          isPicking={pickingItemId === id && pickingItemField === 'gps'}
                           disabledPick={isDrawingActive}
-                          onStartPickOnMap={() => handleStartPickOnMap(item)}
-                          onSaveCoords={(nextCoords) => onUpdateItemLocation(id, nextCoords)}
+                          onStartPickOnMap={() => handleStartPickOnMap(item, 'gps')}
+                          onSaveCoords={(nextCoords) => onUpdateItemLocation(id, nextCoords, 'gps')}
+                          onClose={() => setEditingCoordsItemId(null)}
+                        />
+                      )}
+                      {!isReadOnly && isEditingEndCoords && (
+                        <CoordinateEditorPanel
+                          item={item}
+                          initialCoords={item.gpsEnd || null}
+                          heading="編輯終點 B 座標"
+                          isPicking={pickingItemId === id && pickingItemField === 'gpsEnd'}
+                          disabledPick={isDrawingActive}
+                          onStartPickOnMap={() => handleStartPickOnMap(item, 'gpsEnd')}
+                          onSaveCoords={(nextCoords) => onUpdateItemLocation(id, nextCoords, 'gpsEnd')}
                           onClose={() => setEditingCoordsItemId(null)}
                         />
                       )}

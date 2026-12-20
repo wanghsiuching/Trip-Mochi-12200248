@@ -300,6 +300,7 @@ export function buildCopiedScheduleItem(
     id: _ignoredId,
     order: _ignoredOrder,
     routeToNext: _ignoredRouteToNext,
+    routeToNextFromEnd: _ignoredRouteToNextFromEnd,
     ...rest
   } = cloneDeep(item);
 

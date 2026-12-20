@@ -135,4 +135,44 @@ describe('buildEditedItem', () => {
     expect(resWithoutOrder.id).toBe('spot-99');
     expect(resWithoutOrder.order).toBe(0);
   });
+
+  it('preserves gpsEnd and routeToNextFromEnd alongside routeToNext when editing a transport item', () => {
+    const abRoute = {
+      toId: 't-1__end',
+      pts: [{ lat: 47.5, lng: 8.1 }],
+    };
+    const bNextRoute = {
+      toId: 's-colmar',
+      pts: [{ lat: 47.8, lng: 7.45 }],
+    };
+    const editingItem: ScheduleItem = {
+      id: 't-1',
+      order: 3,
+      date: '2026-10-15',
+      time: '10:00',
+      title: 'ZRH → Basel SBB',
+      type: 'transport',
+      location: '蘇黎世機場',
+      gps: { lat: '47.458216', lng: '8.555476' },
+      gpsEnd: { lat: '47.547412', lng: '7.589577' },
+      routeToNext: abRoute,
+      routeToNextFromEnd: bNextRoute,
+    };
+
+    const result = buildEditedItem(
+      {
+        date: '2026-10-15',
+        time: '10:15',
+        title: 'ZRH → Basel SBB（更新）',
+        type: 'transport',
+        location: '蘇黎世機場',
+      },
+      editingItem
+    );
+
+    expect(result.gpsEnd).toEqual(editingItem.gpsEnd);
+    expect(result.routeToNext).toEqual(abRoute);
+    expect(result.routeToNextFromEnd).toEqual(bNextRoute);
+    expect('gps' in result).toBe(false);
+  });
 });

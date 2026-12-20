@@ -334,14 +334,14 @@ export interface ValidCoords {
   lngStr: string;
 }
 
-export function getValidItemCoords(
-  item: Pick<ScheduleItem, 'gps'> | null | undefined
+function parseValidGpsObject(
+  gps: { lat?: string | number; lng?: string | number } | null | undefined
 ): ValidCoords | null {
-  if (!item?.gps) return null;
-  const latRaw = Number(String(item.gps.lat ?? '').trim());
-  const lngRaw = Number(String(item.gps.lng ?? '').trim());
-  if (!String(item.gps.lat ?? '').trim() || !String(item.gps.lng ?? '').trim()) return null;
-  const check = validateLatLng(latRaw, lngRaw);
+  if (!gps) return null;
+  const latStrRaw = String(gps.lat ?? '').trim();
+  const lngStrRaw = String(gps.lng ?? '').trim();
+  if (!latStrRaw || !lngStrRaw) return null;
+  const check = validateLatLng(Number(latStrRaw), Number(lngStrRaw));
   if (!check.ok) return null;
   return {
     lat: Number(check.lat),
@@ -349,6 +349,18 @@ export function getValidItemCoords(
     latStr: check.lat,
     lngStr: check.lng,
   };
+}
+
+export function getValidItemCoords(
+  item: Pick<ScheduleItem, 'gps'> | null | undefined
+): ValidCoords | null {
+  return parseValidGpsObject(item?.gps);
+}
+
+export function getValidItemEndCoords(
+  item: Pick<ScheduleItem, 'gpsEnd'> | null | undefined
+): ValidCoords | null {
+  return parseValidGpsObject(item?.gpsEnd);
 }
 
 const EARTH_RADIUS_KM = 6371;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { DayMapStart, TripDay, ScheduleItem, PocketItem, TripLimits } from '../types';
 import { canAddTripDay, formatTripErrorMessage, isTripReadOnly, TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
@@ -11,6 +11,7 @@ import {
 } from '../src/utils/dateValidation';
 import {
   saveScheduleItem,
+  patchScheduleItemFields,
   deleteScheduleItem,
   updateTripField,
   sortScheduleItems,
@@ -253,6 +254,8 @@ export const useTripData = (
 ) => {
   const [tripDays, setTripDays] = useState<TripDay[]>([]);
   const [scheduleItems, setScheduleItems] = useState<ScheduleItem[]>([]);
+  const scheduleItemsRef = useRef<ScheduleItem[]>(scheduleItems);
+  scheduleItemsRef.current = scheduleItems;
 
   const ensureEditable = (): boolean => {
     if (isTripReadOnly({ limits: tripLimits })) {
@@ -303,11 +306,12 @@ export const useTripData = (
   };
 
   /**
-   * 專門更新 Schedule Item 的 gps 座標（補座標／地圖點選共用，僅寫入 gps 並保留其他欄位）
+   * 專門更新 Schedule Item 的座標（預設 gps；交通/航班終點 B 可指定 'gpsEnd'）
    */
   const handleUpdateItemLocation = async (
     itemId: string,
-    coords: { lat: string | number; lng: string | number }
+    coords: { lat: string | number; lng: string | number },
+    field: 'gps' | 'gpsEnd' = 'gps'
   ): Promise<void> => {
     if (!ensureEditable()) {
       throw new Error(TRIP_READONLY_NOTICE);
@@ -322,73 +326,105 @@ export const useTripData = (
       throw new Error('經緯度超出有效範圍');
     }
 
-    const target = scheduleItems.find(i => String(i.id) === String(itemId));
+    const target = scheduleItemsRef.current.find(i => String(i.id) === String(itemId));
     if (!target) return;
 
-    const updatedItem: ScheduleItem = {
-      ...target,
-      gps: { lat: latNum.toFixed(6), lng: lngNum.toFixed(6) },
-    };
+    const prevValue = target[field];
+    const nextValue = { lat: latNum.toFixed(6), lng: lngNum.toFixed(6) };
 
-    // 樂觀更新前端狀態，即時反映地圖繪製
-    setScheduleItems(prev => prev.map(item => String(item.id) === String(itemId) ? updatedItem : item));
+    // 樂觀更新前端狀態（使用 prev 並同步 ref，避免連續操作互相覆蓋）
+    setScheduleItems(prev => {
+      const next = prev.map(item =>
+        String(item.id) === String(itemId) ? { ...item, [field]: nextValue } : item
+      );
+      scheduleItemsRef.current = next;
+      return next;
+    });
 
     try {
-      await saveScheduleItem(currentTripId, updatedItem);
+      await patchScheduleItemFields(currentTripId, itemId, { [field]: nextValue });
     } catch (err) {
       console.error("Failed to persist location to Firestore:", err);
+      setScheduleItems(prev => {
+        const next = prev.map(item => {
+          if (String(item.id) !== String(itemId)) return item;
+          if (prevValue === undefined) {
+            const copy = { ...item };
+            delete copy[field];
+            return copy;
+          }
+          return { ...item, [field]: prevValue };
+        });
+        scheduleItemsRef.current = next;
+        return next;
+      });
       throw err;
     }
   };
 
   /**
-   * 專門更新或清除 Schedule Item 的自訂手繪路線 routeToNext（傳入 null 或空節點時移除該欄位）
+   * 專門更新或清除 Schedule Item 的自訂手繪路線（預設 routeToNext；交通終點 B 往下一節點可指定 'routeToNextFromEnd'）
    */
   const handleUpdateItemRoute = async (
     itemId: string,
-    route: { toId: string; pts: Array<{ lat: number; lng: number }> } | null
+    route: { toId: string; pts: Array<{ lat: number; lng: number }> } | null,
+    field: 'routeToNext' | 'routeToNextFromEnd' = 'routeToNext'
   ): Promise<void> => {
     if (!ensureEditable()) {
       throw new Error(TRIP_READONLY_NOTICE);
     }
 
-    const target = scheduleItems.find(i => String(i.id) === String(itemId));
+    const target = scheduleItemsRef.current.find(i => String(i.id) === String(itemId));
     if (!target) {
       throw new Error('找不到該行程項目，請重新整理後再試');
     }
 
-    let updatedItem: ScheduleItem;
+    const prevValue = target[field];
+    let nextValue: { toId: string; pts: Array<{ lat: number; lng: number }> } | null;
+
     if (route === null) {
-      const { routeToNext: _removed, ...rest } = target;
-      updatedItem = rest;
+      nextValue = null;
     } else {
       const toId = typeof route.toId === 'string' ? route.toId.trim() : '';
       const cleanPts = sanitizeRoutePoints(route.pts);
       if (!toId || !cleanPts) {
         throw new Error('手繪路線格式無效，無法儲存');
       }
-      if (cleanPts.length === 0) {
-        const { routeToNext: _removed, ...rest } = target;
-        updatedItem = rest;
-      } else {
-        updatedItem = {
-          ...target,
-          routeToNext: {
-            toId,
-            pts: cleanPts,
-          },
-        };
-      }
+      nextValue = cleanPts.length === 0 ? null : { toId, pts: cleanPts };
     }
 
-    // 樂觀更新前端狀態，失敗時還原並拋出錯誤讓介面留在手繪模式
-    setScheduleItems(prev => prev.map(item => String(item.id) === String(itemId) ? updatedItem : item));
+    // 樂觀更新前端狀態，失敗時僅還原本次更新的欄位，避免覆蓋另一條路線（A→B / B→下一站）
+    setScheduleItems(prev => {
+      const next = prev.map(item => {
+        if (String(item.id) !== String(itemId)) return item;
+        if (nextValue === null) {
+          const copy = { ...item };
+          delete copy[field];
+          return copy;
+        }
+        return { ...item, [field]: nextValue };
+      });
+      scheduleItemsRef.current = next;
+      return next;
+    });
 
     try {
-      await saveScheduleItem(currentTripId, updatedItem);
+      await patchScheduleItemFields(currentTripId, itemId, { [field]: nextValue });
     } catch (err) {
       console.error("Failed to persist route to Firestore:", err);
-      setScheduleItems(prev => prev.map(item => String(item.id) === String(itemId) ? target : item));
+      setScheduleItems(prev => {
+        const next = prev.map(item => {
+          if (String(item.id) !== String(itemId)) return item;
+          if (prevValue === undefined) {
+            const copy = { ...item };
+            delete copy[field];
+            return copy;
+          }
+          return { ...item, [field]: prevValue };
+        });
+        scheduleItemsRef.current = next;
+        return next;
+      });
       throw err;
     }
   };

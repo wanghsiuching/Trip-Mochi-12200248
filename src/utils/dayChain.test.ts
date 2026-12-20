@@ -8,6 +8,7 @@ import {
   getIncomingSegmentByToId,
   getSegmentByFromId,
   isTransportSegment,
+  makeTransportEndNodeId,
   shouldRenderSegmentLine,
 } from './dayChain';
 import { makeMapStartFromId, type ResolvedDayStart } from './dayStart';
@@ -603,5 +604,138 @@ describe('buildDayChain (18b)', () => {
     });
     const segDrawn = getSegmentByFromId(chainWithCustom, 'tl')!;
     expect(shouldRenderSegmentLine(segDrawn)).toBe(true);
+  });
+
+  it('splits a transport card with both gps (Point A) and gpsEnd (Point B) into paired nodes without doubling transportCount', () => {
+    const train = makeItem({
+      id: 't-zrh-bsl',
+      title: '瑞士火車',
+      type: 'transport',
+      transitDetails: {
+        legs: [
+          {
+            id: 'leg-1',
+            transportType: 'train',
+            fromStation: '蘇黎世機場',
+            toStation: 'Basel SBB',
+            departureTime: '10:00',
+            arrivalTime: '11:15',
+          },
+        ],
+        fare: { currency: 'CHF' },
+      },
+      gps: { lat: '47.458216', lng: '8.555476' },
+      gpsEnd: { lat: '47.547412', lng: '7.589577' },
+    });
+    const colmar = makeItem({
+      id: 's-colmar',
+      title: 'Colmar 車站',
+      type: 'spot',
+      gps: { lat: '48.073528', lng: '7.347704' },
+    });
+
+    const endNodeId = makeTransportEndNodeId('t-zrh-bsl');
+    const chain = buildDayChain({
+      date: DATE,
+      start: null,
+      allDaySorted: [train, colmar],
+    });
+
+    expect(chain.nodes.map((n) => n.id)).toEqual(['t-zrh-bsl', endNodeId, 's-colmar']);
+    expect(chain.transportCount).toBe(1);
+    expect(chain.stationCount).toBe(1);
+
+    const nodeA = getChainNodeById(chain, 't-zrh-bsl')!;
+    const nodeB = getChainNodeById(chain, endNodeId)!;
+    expect(nodeA.kind).toBe('transport');
+    expect(nodeB.kind).toBe('transport');
+    if (nodeA.kind === 'transport' && nodeB.kind === 'transport') {
+      expect(nodeA.itemId).toBe('t-zrh-bsl');
+      expect(nodeA.endpoint).toBe('start');
+      expect(nodeA.hasPairedEndpoint).toBe(true);
+      expect(nodeB.itemId).toBe('t-zrh-bsl');
+      expect(nodeB.endpoint).toBe('end');
+      expect(nodeB.hasPairedEndpoint).toBe(true);
+    }
+
+    const segAB = getSegmentByFromId(chain, 't-zrh-bsl')!;
+    expect(segAB.toId).toBe(endNodeId);
+    expect(segAB.sourceItemId).toBe('t-zrh-bsl');
+    expect(segAB.routeField).toBe('routeToNext');
+    expect(segAB.fromLabel).toContain('（A）');
+    expect(segAB.toLabel).toContain('（B）');
+    expect(shouldRenderSegmentLine(segAB)).toBe(false);
+
+    const segBNext = getSegmentByFromId(chain, endNodeId)!;
+    expect(segBNext.toId).toBe('s-colmar');
+    expect(segBNext.sourceItemId).toBe('t-zrh-bsl');
+    expect(segBNext.routeField).toBe('routeToNextFromEnd');
+    expect(segBNext.fromLabel).toContain('（B）');
+    expect(shouldRenderSegmentLine(segBNext)).toBe(false);
+
+    // Custom routes on A->B and B->Colmar are stored and read independently
+    const chainWithRoutes = buildDayChain({
+      date: DATE,
+      start: null,
+      allDaySorted: [
+        {
+          ...train,
+          routeToNext: {
+            toId: endNodeId,
+            pts: [{ lat: 47.5, lng: 8.1 }],
+          },
+          routeToNextFromEnd: {
+            toId: 's-colmar',
+            pts: [{ lat: 47.8, lng: 7.45 }],
+          },
+        },
+        colmar,
+      ],
+    });
+    const drawnAB = getSegmentByFromId(chainWithRoutes, 't-zrh-bsl')!;
+    const drawnBNext = getSegmentByFromId(chainWithRoutes, endNodeId)!;
+    expect(drawnAB.customRoute).toEqual([{ lat: 47.5, lng: 8.1 }]);
+    expect(shouldRenderSegmentLine(drawnAB)).toBe(true);
+    expect(drawnBNext.customRoute).toEqual([{ lat: 47.8, lng: 7.45 }]);
+    expect(shouldRenderSegmentLine(drawnBNext)).toBe(true);
+  });
+
+  it('emits an end-only transport node when only gpsEnd is set and skips it as an unlocated transit hint', () => {
+    const s1 = makeItem({
+      id: 's1',
+      title: '出發站',
+      type: 'spot',
+      gps: { lat: '47.458216', lng: '8.555476' },
+    });
+    const trainEndOnly = makeItem({
+      id: 't-end-only',
+      title: '空港快線',
+      type: 'transport',
+      transitDetails: makeTransitLegs('train'),
+      gps: undefined,
+      gpsEnd: { lat: '47.547412', lng: '7.589577' },
+    });
+    const s2 = makeItem({
+      id: 's2',
+      title: '抵達站',
+      type: 'spot',
+      gps: { lat: '48.073528', lng: '7.347704' },
+    });
+
+    const endNodeId = makeTransportEndNodeId('t-end-only');
+    const chain = buildDayChain({
+      date: DATE,
+      start: null,
+      allDaySorted: [s1, trainEndOnly, s2],
+    });
+
+    expect(chain.nodes.map((n) => n.id)).toEqual(['s1', endNodeId, 's2']);
+    expect(chain.transportCount).toBe(1);
+    expect(formatChainNodeLabel(chain.nodes[1])).toContain('（終點 B）');
+
+    // Because trainEndOnly has gpsEnd, it is a located node, NOT an unlocated hint between s1 and itself
+    const segS1ToEnd = getSegmentByFromId(chain, 's1')!;
+    expect(segS1ToEnd.toId).toBe(endNodeId);
+    expect(segS1ToEnd.estimate.lineStyle).toBe('solid');
   });
 });
