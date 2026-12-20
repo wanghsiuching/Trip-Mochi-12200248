@@ -196,3 +196,15 @@
     transform: none !important;
   }
 }
+
+/* Pick-on-map pin snapping outer ring (no animation) */
+.mochi-snap-ring {
+  outline: 2px dashed #D97757;
+  outline-offset: 4px;
+}
+
+.mochi-snap-ring--hover {
+  outline: 3px dashed #C84B31;
+  outline-offset: 5px;
+}
+

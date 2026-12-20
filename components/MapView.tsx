@@ -66,6 +66,7 @@ import {
 import {
   buildUpdatedDayMapStartRoute,
   resolveDayStart,
+  ResolvedDayStart,
 } from '../src/utils/dayStart';
 import {
   buildDayChain,
@@ -79,6 +80,17 @@ import {
   isTransportSegment,
   shouldRenderSegmentLine,
 } from '../src/utils/dayChain';
+import {
+  buildCoordSuggestions,
+  CoordSuggestionOption,
+  isAbnormalSuggestionDistance,
+  ReverseTripSuggestion,
+} from '../src/utils/coordSuggestions';
+import {
+  DEFAULT_SNAP_THRESHOLD_PX,
+  findSnapTarget,
+  SnapCandidate,
+} from '../src/utils/snapToPin';
 import {
   clusterPins,
   ClusterPinKind,
@@ -964,12 +976,21 @@ function getCategoryBadgeMeta(type: ScheduleItem['type']): {
 
 interface CoordinateEditorPanelProps {
   item: ScheduleItem;
+  field?: 'gps' | 'gpsEnd';
   initialCoords?: { lat: string; lng: string } | null;
   heading?: string;
   isPicking: boolean;
   disabledPick?: boolean;
+  allDaySorted: ScheduleItem[];
+  dayChain: DayChain;
+  dayStart: ResolvedDayStart | null;
+  otherDaysItems: ScheduleItem[];
   onStartPickOnMap: () => void;
   onSaveCoords: (coords: { lat: string; lng: string }) => Promise<void>;
+  onSaveFieldCoords?: (
+    field: 'gps' | 'gpsEnd',
+    coords: { lat: string; lng: string }
+  ) => Promise<void>;
   onClose?: () => void;
 }
 
@@ -981,12 +1002,18 @@ function looksLikeCombinedCoordText(raw: string): boolean {
 
 const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
   item,
+  field = 'gps',
   initialCoords,
   heading,
   isPicking,
   disabledPick = false,
+  allDaySorted,
+  dayChain,
+  dayStart,
+  otherDaysItems,
   onStartPickOnMap,
   onSaveCoords,
+  onSaveFieldCoords,
   onClose,
 }) => {
   const resolvedInitial = initialCoords !== undefined ? initialCoords : item.gps;
@@ -996,13 +1023,82 @@ const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [swappedSuggestion, setSwappedSuggestion] = useState<{ lat: string; lng: string } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [selectedSuggestionId, setSelectedSuggestionId] = useState<string | null>(null);
+  const [isApplyingReverse, setIsApplyingReverse] = useState(false);
 
   useEffect(() => {
     setLatInput(resolvedInitial?.lat || '');
     setLngInput(resolvedInitial?.lng || '');
     setErrorMsg(null);
     setSwappedSuggestion(null);
-  }, [item.id, resolvedInitial?.lat, resolvedInitial?.lng, heading]);
+    setSelectedSuggestionId(null);
+  }, [item.id, field, resolvedInitial?.lat, resolvedInitial?.lng, heading]);
+
+  const suggestions = useMemo(
+    () =>
+      buildCoordSuggestions({
+        item,
+        field: field === 'gpsEnd' ? 'gpsEnd' : 'gps',
+        allDaySorted,
+        dayChain,
+        start: dayStart,
+        otherDaysItems,
+      }),
+    [item, field, allDaySorted, dayChain, dayStart, otherDaysItems]
+  );
+
+  const otherDaysGrouped = useMemo(() => {
+    const groups: Array<{ date: string; options: CoordSuggestionOption[] }> = [];
+    const byDate = new Map<string, CoordSuggestionOption[]>();
+    for (const opt of suggestions.otherDays) {
+      const dateKey = opt.date || '其他日期';
+      let list = byDate.get(dateKey);
+      if (!list) {
+        list = [];
+        byDate.set(dateKey, list);
+        groups.push({ date: dateKey, options: list });
+      }
+      list.push(opt);
+    }
+    return groups;
+  }, [suggestions.otherDays]);
+
+  const hasAnySuggestion =
+    suggestions.recommended.length > 0 ||
+    Boolean(suggestions.reverseTrip && onSaveFieldCoords) ||
+    suggestions.dayNodes.length > 0 ||
+    suggestions.otherDays.length > 0;
+
+  const handleSelectSuggestion = (opt: CoordSuggestionOption) => {
+    setLatInput(opt.lat);
+    setLngInput(opt.lng);
+    setSelectedSuggestionId(opt.id);
+    setErrorMsg(null);
+    setSwappedSuggestion(null);
+  };
+
+  const handleApplyReverseTrip = async (rev: ReverseTripSuggestion) => {
+    if (!onSaveFieldCoords || isApplyingReverse || isSaving) return;
+    setIsApplyingReverse(true);
+    setErrorMsg(null);
+    setSwappedSuggestion(null);
+    try {
+      await onSaveFieldCoords('gps', rev.targetStartCoords);
+    } catch (err: any) {
+      setErrorMsg(err?.message || '起點 A 儲存失敗，請稍後再試');
+      setIsApplyingReverse(false);
+      return;
+    }
+    try {
+      await onSaveFieldCoords('gpsEnd', rev.targetEndCoords);
+      setIsApplyingReverse(false);
+      onClose?.();
+    } catch (err: any) {
+      const detail = err?.message ? `（${err.message}）` : '';
+      setErrorMsg(`A 已儲存，B 儲存失敗${detail}`);
+      setIsApplyingReverse(false);
+    }
+  };
 
   const inlineShortAlert = useMemo(() => {
     if (!pasteInput.trim()) return null;
@@ -1113,6 +1209,183 @@ const CoordinateEditorPanel: React.FC<CoordinateEditorPanelProps> = ({
       {heading && (
         <p className="text-[11px] font-black text-[#1E5278]">{heading}</p>
       )}
+
+      {/* Existing location quick picker (copies numeric coords only; manual Save required for single-point) */}
+      {hasAnySuggestion && (
+        <div className="rounded-2xl border border-[#E0E5D5] bg-[#FAF5EA]/70 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-black text-[#4A3024]">
+              使用已有的位置
+            </span>
+            <span className="text-[10px] font-bold text-[#6A5648]">
+              點選填入下方欄位，按「儲存」寫入
+            </span>
+          </div>
+
+          <div className="max-h-[240px] overflow-y-auto space-y-2 pr-0.5">
+            {/* Smart recommendations */}
+            {(suggestions.recommended.length > 0 ||
+              (suggestions.reverseTrip && onSaveFieldCoords)) && (
+              <div className="space-y-1.5">
+                {suggestions.recommended.map((opt) => {
+                  const isSel = selectedSuggestionId === opt.id;
+                  const isFar = isAbnormalSuggestionDistance(opt.distanceKm);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectSuggestion(opt)}
+                      aria-pressed={isSel}
+                      className={`w-full min-h-[44px] px-2.5 py-2 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                        isSel
+                          ? 'border-[#47634F] bg-[#E4EDE5]'
+                          : 'border-[#A7D0EC] bg-[#EEF6FC] hover:bg-[#E1F0FA]'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-[#3B82A6] text-white shrink-0">
+                            智慧推薦
+                          </span>
+                          <span className="text-xs font-black text-[#1E5278] break-words">
+                            {opt.label}
+                          </span>
+                        </div>
+                        {(opt.subLabel || isFar) && (
+                          <p className="text-[11px] font-bold text-[#4A6880] mt-0.5 tabular-nums flex items-center gap-1.5 flex-wrap">
+                            {opt.subLabel && <span>{opt.subLabel}</span>}
+                            {isFar && (
+                              <span className="text-[#9A3412]">⚠ 距離很遠</span>
+                            )}
+                          </p>
+                        )}
+                      </div>
+                      {isSel && (
+                        <Check size={14} className="text-[#47634F] shrink-0" strokeWidth={3} />
+                      )}
+                    </button>
+                  );
+                })}
+
+                {suggestions.reverseTrip && onSaveFieldCoords && (
+                  <div className="rounded-xl border border-[#A7D0EC] bg-[#EEF6FC] px-2.5 py-2 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-[#3B82A6] text-white shrink-0">
+                          智慧推薦
+                        </span>
+                        <span className="text-xs font-black text-[#1E5278]">
+                          {suggestions.reverseTrip.label}（{suggestions.reverseTrip.sourceTitle}）
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-bold text-[#4A6880] mt-0.5 break-words">
+                        {suggestions.reverseTrip.previewText}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isApplyingReverse || isSaving}
+                      onClick={() => handleApplyReverseTrip(suggestions.reverseTrip!)}
+                      className="min-h-[36px] px-3 rounded-lg bg-[#3B82A6] text-white text-xs font-black hover:bg-[#2F6A88] disabled:opacity-50 cursor-pointer shrink-0 transition-colors"
+                    >
+                      {isApplyingReverse ? '套用中...' : '套用'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Same-day positions */}
+            {suggestions.dayNodes.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-[10px] font-black text-[#6A5648] px-0.5">
+                  當日位置
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {suggestions.dayNodes.map((opt) => {
+                    const isSel = selectedSuggestionId === opt.id;
+                    const isFar = isAbnormalSuggestionDistance(opt.distanceKm);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSelectSuggestion(opt)}
+                        aria-pressed={isSel}
+                        className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-1.5 ${
+                          isSel
+                            ? 'border-[#47634F] bg-[#E4EDE5]'
+                            : 'border-[#E0E5D5] bg-white hover:bg-[#F0F7F4]'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[11px] font-black text-[#4A3024] break-words leading-snug">
+                            {opt.label}
+                          </p>
+                          {(opt.subLabel || isFar) && (
+                            <p className="text-[10px] font-bold text-[#6A5648] mt-0.5 tabular-nums flex items-center gap-1 flex-wrap">
+                              {opt.subLabel && <span>{opt.subLabel}</span>}
+                              {isFar && (
+                                <span className="text-[#9A3412]">⚠ 距離很遠</span>
+                              )}
+                            </p>
+                          )}
+                        </div>
+                        {isSel && (
+                          <Check size={13} className="text-[#47634F] shrink-0" strokeWidth={3} />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Other days items (collapsed by default) */}
+            {suggestions.otherDays.length > 0 && (
+              <details className="rounded-xl border border-[#E0E5D5] bg-white/80">
+                <summary className="min-h-[40px] px-2.5 py-1.5 text-[11px] font-black text-[#6A5648] cursor-pointer flex items-center justify-between select-none hover:text-[#4A3024]">
+                  <span>其他天的站點（{suggestions.otherDays.length}）</span>
+                </summary>
+                <div className="px-2 pb-2 space-y-2 border-t border-dashed border-[#E0E5D5] pt-2">
+                  {otherDaysGrouped.map((grp) => (
+                    <div key={grp.date} className="space-y-1">
+                      <p className="text-[10px] font-black text-[#6A5648] tabular-nums px-0.5">
+                        {grp.date}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {grp.options.map((opt) => {
+                          const isSel = selectedSuggestionId === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => handleSelectSuggestion(opt)}
+                              aria-pressed={isSel}
+                              className={`min-h-[44px] px-2.5 py-1.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center justify-between gap-1.5 ${
+                                isSel
+                                  ? 'border-[#47634F] bg-[#E4EDE5]'
+                                  : 'border-[#E0E5D5] bg-white hover:bg-[#F0F7F4]'
+                              }`}
+                            >
+                              <span className="text-[11px] font-black text-[#4A3024] break-words leading-snug min-w-0 flex-1">
+                                {opt.label}
+                              </span>
+                              {isSel && (
+                                <Check size={13} className="text-[#47634F] shrink-0" strokeWidth={3} />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Method 1: Paste Google Maps URL, app share text, or coordinates */}
       <div>
         <label className="block text-[11px] font-black text-[#6A5648] mb-1">
@@ -2029,6 +2302,12 @@ export const MapView: React.FC<MapViewProps> = ({
   const [newStationLat, setNewStationLat] = useState('');
   const [newStationLng, setNewStationLng] = useState('');
   const [pickedCoords, setPickedCoords] = useState<{ lat: string; lng: string } | null>(null);
+  const [snapToPinEnabled, setSnapToPinEnabled] = useState(true);
+  const [snappedInfo, setSnappedInfo] = useState<{
+    label: string;
+    rawCoords: { lat: string; lng: string };
+    snappedCoords: { lat: string; lng: string };
+  } | null>(null);
   const [isConfirmingPick, setIsConfirmingPick] = useState(false);
   const [pickSaveError, setPickSaveError] = useState<string | null>(null);
   const [dailyTileWarning, setDailyTileWarning] = useState(false);
@@ -2057,6 +2336,9 @@ export const MapView: React.FC<MapViewProps> = ({
   const dailyProgrammaticTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevDailyDateRef = useRef<string | null>(null);
   const prevDailySigRef = useRef<string | null>(null);
+  const prevPickModeActiveRef = useRef(false);
+  const dailyPinElByKeyRef = useRef<Map<string, HTMLElement>>(new Map());
+  const hoveredSnapKeyRef = useRef<string | null>(null);
   const dayChipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   // Manual route drawing mode state & imperative refs (avoids re-rendering MapView during drag)
@@ -2372,6 +2654,63 @@ export const MapView: React.FC<MapViewProps> = ({
     !isReadOnly &&
     !isDrawingActive &&
     (Boolean(pickingItem) || isPickingForNewStation || isPickingForStart);
+
+  const otherDaysScheduleItems = useMemo(
+    () => scheduleItems.filter((item) => item.date !== activeDateStr),
+    [scheduleItems, activeDateStr]
+  );
+
+  // Build snap candidates from currently visible dayChain pins, excluding the field being edited
+  const snapCandidates = useMemo<SnapCandidate[]>(() => {
+    const excludeKey = isPickingForStart
+      ? `__map_start__:${activeDateStr}`
+      : pickingItem
+        ? `${String(pickingItem.id)}:${pickingItemField}`
+        : null;
+    const list: SnapCandidate[] = [];
+    for (const node of dayChain.nodes) {
+      let key: string;
+      let label: string;
+      if (node.kind === 'start') {
+        key = node.id;
+        label = `出發點 ${node.title}`;
+      } else if (node.kind === 'station') {
+        key = `${node.id}:gps`;
+        label = `第 ${node.dayNumber} 站 ${node.title}`;
+      } else {
+        const fieldKey = node.endpoint === 'end' ? 'gpsEnd' : 'gps';
+        key = `${node.itemId}:${fieldKey}`;
+        const tag = node.hasPairedEndpoint
+          ? node.endpoint === 'end'
+            ? '終點 B'
+            : '起點 A'
+          : node.endpoint === 'end'
+            ? '終點 B'
+            : '起點 A';
+        label = `${node.title}（${tag}）`;
+      }
+      if (excludeKey && key === excludeKey) continue;
+      list.push({
+        key,
+        label,
+        lat: node.coords.lat,
+        lng: node.coords.lng,
+      });
+    }
+    return list;
+  }, [dayChain.nodes, isPickingForStart, activeDateStr, pickingItem, pickingItemField]);
+
+  const snapCandidateKeySet = useMemo(
+    () => new Set(snapCandidates.map((c) => c.key)),
+    [snapCandidates]
+  );
+
+  const isPickModeActiveRef = useRef(isPickModeActive);
+  isPickModeActiveRef.current = isPickModeActive;
+  const snapToPinEnabledRef = useRef(snapToPinEnabled);
+  snapToPinEnabledRef.current = snapToPinEnabled;
+  const snapCandidatesRef = useRef(snapCandidates);
+  snapCandidatesRef.current = snapCandidates;
 
   const overviewStationDetail = useMemo(() => {
     if (!overviewSelected) return null;
@@ -3125,24 +3464,123 @@ export const MapView: React.FC<MapViewProps> = ({
     };
   }, [isPickModeActive, isDrawingActive]);
 
-  // Bind click handler when in pick-on-map mode
+  // One-shot fitBounds to all located nodes when entering pick mode (never repeats while picking)
+  useEffect(() => {
+    const wasActive = prevPickModeActiveRef.current;
+    prevPickModeActiveRef.current = isPickModeActive;
+    if (!isPickModeActive || wasActive) return;
+
+    const map = dailyMapRef.current;
+    if (!map) return;
+    const coords = dayChain.nodes.map((n) => n.coords);
+    if (coords.length === 0) return;
+
+    const animate = !getPrefersReducedMotion();
+    runDailyProgrammaticMove(map, () => {
+      if (coords.length === 1) {
+        map.setView([coords[0].lat, coords[0].lng], 16, { animate });
+        return;
+      }
+      const bounds = L.latLngBounds(
+        coords.map((c) => [c.lat, c.lng] as [number, number])
+      );
+      map.fitBounds(bounds, { padding: [48, 48], maxZoom: 17, animate });
+    });
+  }, [isPickModeActive, dayChain.nodes, runDailyProgrammaticMove]);
+
+  // Bind click & throttled desktop mousemove handlers when in pick-on-map mode
   useEffect(() => {
     const map = dailyMapRef.current;
     if (!map || !isPickModeActive) return;
 
+    const clearHoverHighlight = () => {
+      if (hoveredSnapKeyRef.current) {
+        const prevEl = dailyPinElByKeyRef.current.get(hoveredSnapKeyRef.current);
+        prevEl?.classList.remove('mochi-snap-ring--hover');
+        hoveredSnapKeyRef.current = null;
+      }
+    };
+
     const handleMapClick = (e: L.LeafletMouseEvent) => {
-      setPickedCoords({
+      const rawCoords = {
         lat: formatCoord6(e.latlng.lat),
         lng: formatCoord6(e.latlng.lng),
-      });
+      };
+      if (snapToPinEnabledRef.current) {
+        const hit = findSnapTarget(
+          e.containerPoint,
+          snapCandidatesRef.current,
+          (lat, lng) => map.latLngToContainerPoint([lat, lng]),
+          DEFAULT_SNAP_THRESHOLD_PX
+        );
+        if (hit) {
+          const snappedCoords = {
+            lat: formatCoord6(hit.candidate.lat),
+            lng: formatCoord6(hit.candidate.lng),
+          };
+          setPickedCoords(snappedCoords);
+          setSnappedInfo({
+            label: hit.candidate.label,
+            rawCoords,
+            snappedCoords,
+          });
+          setPickSaveError(null);
+          return;
+        }
+      }
+      setPickedCoords(rawCoords);
+      setSnappedInfo(null);
       setPickSaveError(null);
     };
 
-    map.on('click', handleMapClick);
-    return () => {
-      map.off('click', handleMapClick);
+    let rafId: number | null = null;
+    let latestMouseEvent: L.LeafletMouseEvent | null = null;
+
+    const handleMouseMove = (e: L.LeafletMouseEvent) => {
+      if (!snapToPinEnabledRef.current) {
+        clearHoverHighlight();
+        return;
+      }
+      latestMouseEvent = e;
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (!latestMouseEvent) return;
+        const hit = findSnapTarget(
+          latestMouseEvent.containerPoint,
+          snapCandidatesRef.current,
+          (lat, lng) => map.latLngToContainerPoint([lat, lng]),
+          DEFAULT_SNAP_THRESHOLD_PX
+        );
+        const nextKey = hit ? hit.candidate.key : null;
+        if (nextKey === hoveredSnapKeyRef.current) return;
+        clearHoverHighlight();
+        if (nextKey) {
+          const nextEl = dailyPinElByKeyRef.current.get(nextKey);
+          nextEl?.classList.add('mochi-snap-ring--hover');
+          hoveredSnapKeyRef.current = nextKey;
+        }
+      });
     };
-  }, [isPickModeActive]);
+
+    map.on('click', handleMapClick);
+    if (!isCoarsePointer) {
+      map.on('mousemove', handleMouseMove);
+      map.on('mouseout', clearHoverHighlight);
+    }
+
+    return () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      clearHoverHighlight();
+      map.off('click', handleMapClick);
+      if (!isCoarsePointer) {
+        map.off('mousemove', handleMouseMove);
+        map.off('mouseout', clearHoverHighlight);
+      }
+    };
+  }, [isPickModeActive, isCoarsePointer]);
 
   const pushDrawUndoSnapshot = useCallback((snapshot: RouteLatLng[]) => {
     const copy = snapshot.map((p) => ({ ...p }));
@@ -3422,15 +3860,37 @@ export const MapView: React.FC<MapViewProps> = ({
       }).addTo(group);
     }
 
+    dailyPinElByKeyRef.current.clear();
+    hoveredSnapKeyRef.current = null;
+
+    const handlePickFromPin = (key: string, label: string, coords: ValidCoords) => {
+      if (!snapCandidateKeySet.has(key)) return;
+      const exact = { lat: coords.latStr, lng: coords.lngStr };
+      setPickedCoords(exact);
+      setSnappedInfo(
+        snapToPinEnabledRef.current
+          ? { label, rawCoords: exact, snappedCoords: exact }
+          : null
+      );
+      setPickSaveError(null);
+    };
+
     // Draw markers for every node in the unified daily chain
     for (const node of dayChain.nodes) {
       if (node.kind === 'start') {
+        const snapKey = node.id;
+        const canSnap = isPickModeActive && snapToPinEnabled && snapCandidateKeySet.has(snapKey);
+        const startLabel = `出發點 ${node.title}`;
         const startPinEl = createStartPinElement({
           source: node.start.source,
           borderColor: activeDayColor,
           ariaLabel: `出發點：${node.title}`,
           onSelect: () => {
             if (isDrawingActiveRef.current) return;
+            if (isPickModeActiveRef.current) {
+              handlePickFromPin(snapKey, startLabel, node.coords);
+              return;
+            }
             const cardEl = document.getElementById('map-start-card');
             cardEl?.scrollIntoView({
               behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
@@ -3438,6 +3898,10 @@ export const MapView: React.FC<MapViewProps> = ({
             });
           },
         });
+        if (canSnap) {
+          startPinEl.classList.add('mochi-snap-ring');
+          dailyPinElByKeyRef.current.set(snapKey, startPinEl);
+        }
         const startIcon = L.divIcon({
           html: startPinEl,
           className: 'bg-transparent border-0',
@@ -3453,6 +3917,9 @@ export const MapView: React.FC<MapViewProps> = ({
 
       if (node.kind === 'station') {
         const isSelected = node.id === String(selectedStationId);
+        const snapKey = `${node.id}:gps`;
+        const canSnap = isPickModeActive && snapToPinEnabled && snapCandidateKeySet.has(snapKey);
+        const stationLabel = `第 ${node.dayNumber} 站 ${node.title}`;
         const pinEl = createPinElement({
           numberText: String(node.dayNumber),
           bgColor: isSelected ? '#4A3024' : activeDayColor,
@@ -3460,10 +3927,18 @@ export const MapView: React.FC<MapViewProps> = ({
           ariaLabel: `第 ${node.dayNumber} 站：${node.title}`,
           onSelect: () => {
             if (isDrawingActiveRef.current) return;
+            if (isPickModeActiveRef.current) {
+              handlePickFromPin(snapKey, stationLabel, node.coords);
+              return;
+            }
             setSelectedStationId(node.id);
             scrollToStationCard(node.id);
           },
         });
+        if (canSnap) {
+          pinEl.classList.add('mochi-snap-ring');
+          dailyPinElByKeyRef.current.set(snapKey, pinEl);
+        }
         const icon = L.divIcon({
           html: pinEl,
           className: 'bg-transparent border-0',
@@ -3484,12 +3959,19 @@ export const MapView: React.FC<MapViewProps> = ({
         : node.endpoint === 'end'
           ? `B ${baseShort}`
           : baseShort;
+      const snapKey = `${node.itemId}:${node.endpoint === 'end' ? 'gpsEnd' : 'gps'}`;
+      const canSnap = isPickModeActive && snapToPinEnabled && snapCandidateKeySet.has(snapKey);
+      const transitSnapLabel = `${node.title}（${node.endpoint === 'end' ? '終點 B' : '起點 A'}）`;
       const pinEl = createTransitPinElement({
         emoji: node.item.type === 'flight' ? '✈️' : node.transitInfo.emoji,
         label: shortLabel,
         ariaLabel: `${node.transitInfo.label}${node.hasPairedEndpoint ? (node.endpoint === 'start' ? ' 起點A' : ' 終點B') : ''}：${node.title}`,
         onSelect: () => {
           if (isDrawingActiveRef.current) return;
+          if (isPickModeActiveRef.current) {
+            handlePickFromPin(snapKey, transitSnapLabel, node.coords);
+            return;
+          }
           const cardEl =
             document.getElementById(`map-chain-card-${node.id}`) ||
             document.getElementById(`map-transit-card-${node.itemId}`);
@@ -3499,6 +3981,10 @@ export const MapView: React.FC<MapViewProps> = ({
           });
         },
       });
+      if (canSnap) {
+        pinEl.classList.add('mochi-snap-ring');
+        dailyPinElByKeyRef.current.set(snapKey, pinEl);
+      }
       const icon = L.divIcon({
         html: pinEl,
         className: 'bg-transparent border-0',
@@ -3516,6 +4002,9 @@ export const MapView: React.FC<MapViewProps> = ({
     selectedStationId,
     activeDayColor,
     scrollToStationCard,
+    isPickModeActive,
+    snapToPinEnabled,
+    snapCandidateKeySet,
   ]);
 
   useLayoutEffect(() => {
@@ -3626,6 +4115,7 @@ export const MapView: React.FC<MapViewProps> = ({
     setIsPickingForNewStation(false);
     setIsPickingForStart(true);
     setPickedCoords(null);
+    setSnappedInfo(null);
     setPickSaveError(null);
     scrollDailyMapIntoViewIfNeeded();
   }, [isReadOnly, scrollDailyMapIntoViewIfNeeded]);
@@ -3638,6 +4128,7 @@ export const MapView: React.FC<MapViewProps> = ({
       setPickingItemId(String(item.id));
       setPickingItemField(field);
       setPickedCoords(null);
+      setSnappedInfo(null);
       setPickSaveError(null);
       scrollDailyMapIntoViewIfNeeded();
     },
@@ -3650,6 +4141,7 @@ export const MapView: React.FC<MapViewProps> = ({
     setIsPickingForStart(false);
     setIsPickingForNewStation(true);
     setPickedCoords(null);
+    setSnappedInfo(null);
     setPickSaveError(null);
     scrollDailyMapIntoViewIfNeeded();
   }, [isReadOnly, scrollDailyMapIntoViewIfNeeded]);
@@ -3893,6 +4385,7 @@ export const MapView: React.FC<MapViewProps> = ({
       }));
       setIsPickingForStart(false);
       setPickedCoords(null);
+      setSnappedInfo(null);
       setPickSaveError(null);
       setIsDayStartModalOpen(true);
       return;
@@ -3903,6 +4396,7 @@ export const MapView: React.FC<MapViewProps> = ({
       setNewStationLng(pickedCoords.lng);
       setIsPickingForNewStation(false);
       setPickedCoords(null);
+      setSnappedInfo(null);
       setPickSaveError(null);
       setIsAddStationOpen(true);
       setTimeout(() => {
@@ -3924,6 +4418,7 @@ export const MapView: React.FC<MapViewProps> = ({
       setPickingItemId(null);
       setPickingItemField('gps');
       setPickedCoords(null);
+      setSnappedInfo(null);
       setEditingCoordsItemId(null);
       setExpandedUnlocatedId(null);
       if (wasStation) {
@@ -4327,8 +4822,44 @@ export const MapView: React.FC<MapViewProps> = ({
                       ? `已選預覽位置：${pickedCoords.lat}, ${pickedCoords.lng}`
                       : '請直接點擊下方地圖上的目標地點，將出現預覽圖釘'}
                   </p>
+                  {snappedInfo && (
+                    <p className="text-[11px] font-black text-[#C84B31] mt-1 flex items-center gap-2 flex-wrap">
+                      <span>已吸附到：{snappedInfo.label}</span>
+                      {(snappedInfo.rawCoords.lat !== snappedInfo.snappedCoords.lat ||
+                        snappedInfo.rawCoords.lng !== snappedInfo.snappedCoords.lng) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPickedCoords(snappedInfo.rawCoords);
+                            setSnappedInfo(null);
+                          }}
+                          className="underline text-[#4A3024] hover:text-[#47634F] font-bold cursor-pointer"
+                        >
+                          改用點擊位置
+                        </button>
+                      )}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                  <button
+                    type="button"
+                    aria-pressed={snapToPinEnabled}
+                    onClick={() => {
+                      setSnapToPinEnabled((prev) => {
+                        const next = !prev;
+                        if (!next) setSnappedInfo(null);
+                        return next;
+                      });
+                    }}
+                    className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border text-xs font-black cursor-pointer transition-colors ${
+                      snapToPinEnabled
+                        ? 'border-[#D97757] bg-[#FDF1EC] text-[#9A3412]'
+                        : 'border-[#E0E5D5] bg-white text-[#6A5648] hover:bg-[#FAF5EA]'
+                    }`}
+                  >
+                    吸附到站點：{snapToPinEnabled ? '開' : '關'}
+                  </button>
                   {pickedCoords && (
                     <button
                       type="button"
@@ -4355,6 +4886,7 @@ export const MapView: React.FC<MapViewProps> = ({
                       setIsPickingForNewStation(false);
                       setIsPickingForStart(false);
                       setPickedCoords(null);
+                      setSnappedInfo(null);
                       setPickSaveError(null);
                       if (reopenStart) {
                         setIsDayStartModalOpen(true);
@@ -4766,8 +5298,13 @@ export const MapView: React.FC<MapViewProps> = ({
               {!isReadOnly && editingCoordsItemId === String(selectedStation.item.id) && (
                 <CoordinateEditorPanel
                   item={selectedStation.item}
+                  field="gps"
                   isPicking={pickingItemId === String(selectedStation.item.id)}
                   disabledPick={isDrawingActive}
+                  allDaySorted={allDaySorted}
+                  dayChain={dayChain}
+                  dayStart={activeDayStart}
+                  otherDaysItems={otherDaysScheduleItems}
                   onStartPickOnMap={() => handleStartPickOnMap(selectedStation.item)}
                   onSaveCoords={(coords) =>
                     onUpdateItemLocation(String(selectedStation.item.id), coords)
@@ -5329,24 +5866,40 @@ export const MapView: React.FC<MapViewProps> = ({
                       {!isReadOnly && isEditingStartCoords && (
                         <CoordinateEditorPanel
                           item={item}
+                          field="gps"
                           initialCoords={item.gps || null}
                           heading="編輯起點 A 座標"
                           isPicking={pickingItemId === id && pickingItemField === 'gps'}
                           disabledPick={isDrawingActive}
+                          allDaySorted={allDaySorted}
+                          dayChain={dayChain}
+                          dayStart={activeDayStart}
+                          otherDaysItems={otherDaysScheduleItems}
                           onStartPickOnMap={() => handleStartPickOnMap(item, 'gps')}
                           onSaveCoords={(nextCoords) => onUpdateItemLocation(id, nextCoords, 'gps')}
+                          onSaveFieldCoords={(targetField, nextCoords) =>
+                            onUpdateItemLocation(id, nextCoords, targetField)
+                          }
                           onClose={() => setEditingCoordsItemId(null)}
                         />
                       )}
                       {!isReadOnly && isEditingEndCoords && (
                         <CoordinateEditorPanel
                           item={item}
+                          field="gpsEnd"
                           initialCoords={item.gpsEnd || null}
                           heading="編輯終點 B 座標"
                           isPicking={pickingItemId === id && pickingItemField === 'gpsEnd'}
                           disabledPick={isDrawingActive}
+                          allDaySorted={allDaySorted}
+                          dayChain={dayChain}
+                          dayStart={activeDayStart}
+                          otherDaysItems={otherDaysScheduleItems}
                           onStartPickOnMap={() => handleStartPickOnMap(item, 'gpsEnd')}
                           onSaveCoords={(nextCoords) => onUpdateItemLocation(id, nextCoords, 'gpsEnd')}
+                          onSaveFieldCoords={(targetField, nextCoords) =>
+                            onUpdateItemLocation(id, nextCoords, targetField)
+                          }
                           onClose={() => setEditingCoordsItemId(null)}
                         />
                       )}
@@ -5428,8 +5981,13 @@ export const MapView: React.FC<MapViewProps> = ({
                       {!isReadOnly && isExpanded && (
                         <CoordinateEditorPanel
                           item={entry.item}
+                          field="gps"
                           isPicking={pickingItemId === id}
                           disabledPick={isDrawingActive}
+                          allDaySorted={allDaySorted}
+                          dayChain={dayChain}
+                          dayStart={activeDayStart}
+                          otherDaysItems={otherDaysScheduleItems}
                           onStartPickOnMap={() => handleStartPickOnMap(entry.item)}
                           onSaveCoords={(coords) => onUpdateItemLocation(id, coords)}
                           onClose={() => setExpandedUnlocatedId(null)}
