@@ -2,9 +2,9 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   Camera, Utensils, Train, Bed, Plane, X, Navigation, 
   ExternalLink, Clock, DollarSign, Fuel, Plus, AlignLeft, Car, Ticket, Coffee,
-  Image as ImageIcon, Upload, Trash2, Loader2, ArrowLeft, ArrowRight, Star, Move, Check, AlertCircle, Link2, Download
+  Image as ImageIcon, Upload, Trash2, Loader2, ArrowLeft, ArrowRight, Star, Move, Check, AlertCircle, Link2, Download, CloudRain, Tag
 } from 'lucide-react';
-import { ItemType, ScheduleItem, Currency, Member, ExpenseItem, TransitLeg, TransitFareDetails, SharedImageRef } from '../../types';
+import { ItemType, ScheduleItem, Currency, Member, ExpenseItem, TransitLeg, TransitFareDetails, SharedImageRef, BackupReason } from '../../types';
 import { TransitLegEditor } from '../TransitComponents';
 import { DateTimePickerField, TimePickerField } from '../TimePickerComponents';
 import { ToggleSwitch } from './ToggleSwitch';
@@ -32,6 +32,7 @@ import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
 import { randomId } from '../../utils/secureRandom';
 import { ServiceFeeField, SplitParticipantsHeader, IncludeInBudgetField, PerPersonMoneySummaryCard, SummaryExtraRow } from './ScheduleMoneySection';
 import { buildGoogleMapsPlaceUrl, extractShortMapsUrl, parseGpsInput } from '../../utils/geo';
+import { BACKUP_REASON_OPTIONS, MAX_BACKUP_LABEL_LENGTH, normalizeBackup } from '../../src/utils/backupItems';
 
 const CuteButton = ({ checked, onChange, icon: Icon, label, activeColor = 'bg-orange-100 text-orange-500 border-orange-200' }: any) => (
     <button
@@ -100,6 +101,9 @@ export const AddScheduleModal = ({
   const [photoOffsetY, setPhotoOffsetY] = useState<number>(50);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState('');
+  const [isBackup, setIsBackup] = useState(false);
+  const [backupReason, setBackupReason] = useState<BackupReason>('rain');
+  const [backupLabel, setBackupLabel] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Flight Fields
@@ -233,6 +237,15 @@ export const AddScheduleModal = ({
         setPhotoOffsetY(typeof initialData.photoOffsetY === 'number' ? initialData.photoOffsetY : 50);
         if (initialData.gps) setGpsInput(`${initialData.gps.lat}, ${initialData.gps.lng}`);
         else setGpsInput('');
+        if (initialData.backup) {
+          setIsBackup(true);
+          setBackupReason(initialData.backup.reason || 'rain');
+          setBackupLabel(initialData.backup.reason === 'custom' ? (initialData.backup.label || '') : '');
+        } else {
+          setIsBackup(false);
+          setBackupReason('rain');
+          setBackupLabel('');
+        }
 
         // Flight
         if (initialData.flightDetails) {
@@ -476,6 +489,7 @@ export const AddScheduleModal = ({
         initialPickupRef.current = currentDate || '';
         initialRentalDateMatchedRef.current = true;
         setStep('category'); setTitle(''); setItemDate(currentDate || ''); setTime('09:00'); setLocation(''); setNotes(''); setGpsInput('');
+        setIsBackup(false); setBackupReason('rain'); setBackupLabel('');
         // Reset Category Specifics
         setFlightAirline(''); setFlightCode(''); setFlightDepDate(currentDate || ''); setFlightDepTime('09:00'); setFlightArrDate(currentDate || ''); setFlightArrTime('12:00'); setFlightDepCode(''); setFlightDepAirport(''); setFlightDepTerminal(''); setFlightArrCode(''); setFlightArrAirport(''); setFlightArrTerminal(''); setFlightHasTransit(false); setFlightTransitAirport(''); setFlightTransitCity(''); setFlightTransitTerminal(''); setFlightTransitArrivalTime(''); setFlightTransitDepartureTime(''); setFlightTransitDuration(''); setFlightTransitFlightCode(''); setFlightFirstLegDuration(''); setFlightSecondLegDuration(''); setFlightDuration(''); setFlightCheckedBag(''); setFlightCarryOnBag(''); setFlightCost(''); setFlightCurrency('TWD'); setFlightHasServiceFee(false); setFlightServiceFeePercentage(''); setFlightParticipants(members.map(m => m.id)); setIsFlightPotential(false);
         setCheckIn('15:00'); setCheckOut('11:00'); setCheckInDate(currentDate || ''); setCheckInTime('15:00'); setCheckOutDate(currentDate || ''); setCheckOutTime('11:00'); setHasBreakfast(false); setHasDinner(false); setStayTotalAmount(''); setStayCurrency('TWD'); setStayHasServiceFee(false); setStayFeePercentage(''); setStayParticipants(members.map(m => m.id)); setStayIncludeInBudget(true); setLegacyStayDetails(null);
@@ -727,6 +741,14 @@ export const AddScheduleModal = ({
       photoPlacement: hasAnyDisplayPhoto ? photoPlacement : undefined,
       photoOffsetY: hasAnyDisplayPhoto ? photoOffsetY : undefined,
     };
+    const normalizedBackup = normalizeBackup({
+      enabled: isBackup,
+      reason: backupReason,
+      label: backupLabel,
+    });
+    if (normalizedBackup) {
+      itemData.backup = normalizedBackup;
+    }
     if (gpsInput.trim()) {
       const parsedGps = parseGpsInput(gpsInput);
       if (!parsedGps.ok) {
@@ -2381,6 +2403,81 @@ export const AddScheduleModal = ({
                          </div>
                       </div>
                    </div>
+                )}
+             </div>
+
+             <div className="bg-white p-4 rounded-2xl border-2 border-dashed border-beige-dark shadow-sm min-w-0 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-xs font-black text-cocoa flex items-center gap-1.5">
+                      <Tag size={13} className="text-gray-500" />
+                      備案
+                    </span>
+                    <p className="text-[11px] font-bold text-gray-400 mt-0.5 leading-snug">
+                      標記後仍會保留在行程中，但不計入總額、不進地圖路線
+                    </p>
+                  </div>
+                  <ToggleSwitch
+                    checked={isBackup}
+                    onChange={(next: boolean) => setIsBackup(next)}
+                    label="設為備案"
+                    colorClass="bg-slate-600"
+                  />
+                </div>
+                {isBackup && (
+                  <div className="space-y-2.5 pt-2 border-t border-dashed border-beige-dark">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {BACKUP_REASON_OPTIONS.map((opt) => {
+                        const active = backupReason === opt.reason;
+                        const ReasonIcon =
+                          opt.reason === 'rain' ? CloudRain : opt.reason === 'tight' ? Clock : Tag;
+                        return (
+                          <button
+                            key={opt.reason}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setBackupReason(opt.reason)}
+                            className={`min-h-[38px] px-3 py-1.5 rounded-full text-xs font-black border-2 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-slate-700 text-white border-slate-700'
+                                : 'bg-[#FAF8F2] text-gray-600 border-beige-dark hover:border-slate-400'
+                            }`}
+                          >
+                            <ReasonIcon size={13} strokeWidth={2.5} />
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {backupReason === 'custom' && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <label htmlFor="schedule-backup-label-input" className="text-[11px] font-bold text-gray-500">
+                            自訂原因（最多 {MAX_BACKUP_LABEL_LENGTH} 字）
+                          </label>
+                          <span className="text-[10px] font-bold text-gray-400 tabular-nums">
+                            {Array.from(backupLabel.trim()).length}/{MAX_BACKUP_LABEL_LENGTH}
+                          </span>
+                        </div>
+                        <input
+                          id="schedule-backup-label-input"
+                          type="text"
+                          value={backupLabel}
+                          maxLength={MAX_BACKUP_LABEL_LENGTH}
+                          onChange={(e) =>
+                            setBackupLabel(Array.from(e.target.value).slice(0, MAX_BACKUP_LABEL_LENGTH).join(''))
+                          }
+                          placeholder="例如：體力不夠、排隊太久"
+                          className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#FAF8F2] border-2 border-beige-dark focus:border-slate-500 text-sm font-bold text-cocoa outline-none"
+                        />
+                        {!backupLabel.trim() && (
+                          <p className="text-[10px] font-bold text-amber-700">
+                            未填寫內容時，儲存後將預設為「雨天備案」
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
              </div>
 

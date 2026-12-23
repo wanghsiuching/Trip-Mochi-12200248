@@ -4,7 +4,7 @@ import {
   MapPin, ArrowRight, Plane, Plus, X, Copy, BookOpen, ChevronLeft, Trash2,
   ChevronUp, ChevronDown, Navigation, StickyNote, Settings, AlertCircle, 
   CalendarCheck, Coins, Edit3, Users, Luggage, Briefcase, Bed, Car, Coffee, Utensils, ShoppingBag, Fuel, Ticket, Clock,
-  Train, Camera, Compass, Share2, Loader2, Bookmark, Layers, Lightbulb, Eye, ShieldCheck, KeyRound, Lock, RefreshCw, Map as MapIcon
+  Train, Camera, Compass, Share2, Loader2, Bookmark, Layers, Lightbulb, Eye, ShieldCheck, KeyRound, Lock, RefreshCw, Map as MapIcon, CloudRain, Tag
 } from 'lucide-react';
 
 import { 
@@ -53,6 +53,7 @@ import { formatLocalDate, parseLocalDate } from './utils/dateUtils';
 import { resolveParticipantIds } from './src/utils/participants';
 import { buildCopiedScheduleItem } from './src/utils/copyScheduleItem';
 import { canAddTripDay, canUserCreateTrip, extractTripMeta, formatTripErrorMessage, getRemainingDaysInfo, getTripReadOnlyReason, isEightCharInviteCode, isTripReadOnly, TRIP_READONLY_NOTICE } from './src/utils/tripLimits';
+import { getBackupLabel, isBackupItem } from './src/utils/backupItems';
 import {
   canOpenTrip,
   deduplicateSavedTrips,
@@ -2125,6 +2126,10 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                       const hasTicketBlock = (item.type === 'spot' || item.type === 'food') && Boolean(item.spotDetails?.hasTicket);
                       const hasLowerContent = hasMiddlePhoto || hasBottomPhoto || hasFlightBlock || hasStayBlock || hasTransitBlock || hasCarBlock || hasTicketBlock || Boolean(item.notes?.trim()) || Boolean(participantNames);
                       const isUnassignedLocation = !item.location || item.location === '未指定地點';
+                      const itemIsBackup = isBackupItem(item);
+                      const backupLabel = itemIsBackup ? getBackupLabel(item) : '';
+                      const isBackupLongLabel = itemIsBackup && Array.from(backupLabel).length > 6;
+                      const BackupIcon = item.backup?.reason === 'rain' ? CloudRain : item.backup?.reason === 'tight' ? Clock : Tag;
 
                       return (
                         <div 
@@ -2134,17 +2139,29 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                             isHighlighted ? 'scale-[1.02] z-20' : ''
                           }`}
                         >
-                          <div className={`absolute -left-[7px] top-6 z-10 w-3 h-3 rounded-full bg-white border-2 shadow-sm flex items-center justify-center transition-colors ${
-                            isHighlighted ? 'border-sage ring-4 ring-sage/30' : 'border-[#4A6F52]'
-                          }`}>
+                          <div
+                            title={itemIsBackup ? `備案：${backupLabel}` : undefined}
+                            aria-label={itemIsBackup ? `備案` : undefined}
+                            className={`absolute -left-[7px] top-6 z-10 w-3 h-3 rounded-full border-2 shadow-sm flex items-center justify-center transition-colors ${
+                              isHighlighted
+                                ? 'bg-white border-sage ring-4 ring-sage/30'
+                                : itemIsBackup
+                                ? 'bg-[#FAF8F2] border-dashed border-[#4A6F52]'
+                                : 'bg-white border-[#4A6F52]'
+                            }`}
+                          >
+                            {itemIsBackup ? (
+                              <span className="text-[7px] font-black leading-none text-[#4A6F52] select-none">B</span>
+                            ) : (
                               <div className="w-1 h-1 rounded-full bg-[#4A6F52]"></div>
+                            )}
                           </div>
                           <div 
                             onClick={() => setViewingItem(item)} 
-                            className={`bg-white rounded-[26px] shadow-[0_3px_14px_rgba(90,77,65,0.04)] border overflow-hidden relative transition-all cursor-pointer hover:border-sage group-hover:-translate-y-0.5 ${
+                            className={`rounded-[26px] shadow-[0_3px_14px_rgba(90,77,65,0.04)] overflow-hidden relative transition-all cursor-pointer group-hover:-translate-y-0.5 ${
                               isHighlighted 
-                                ? 'border-sage ring-4 ring-sage/50 ring-offset-2 shadow-hard-sage animate-pulse' 
-                                : 'border-[#E6E0D2]'
+                                ? 'bg-white border border-sage ring-4 ring-sage/50 ring-offset-2 shadow-hard-sage animate-pulse' 
+                                : 'bg-white border border-[#E6E0D2] hover:border-sage'
                             }`}
                           >
                             {/* 卡片頂部封面橫幅 (Top Cover Banner) */}
@@ -2178,24 +2195,38 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                 </div>
                             )}
 
-                            <div className="p-3.5 sm:p-4">
-                                <div className={`flex justify-between items-start gap-2 ${!isUnassignedLocation ? 'mb-2.5' : ''}`}>
+                            <div className="p-3.5 sm:p-4 relative">
+                                {itemIsBackup && (
+                                  <div
+                                    aria-label={`備案：${backupLabel}`}
+                                    className="tm-backup-stamp tm-backup-stamp--rotated absolute top-[46px] sm:top-[50px] right-3 sm:right-3.5 z-10"
+                                  >
+                                    <span className="tm-backup-stamp-kicker">PLAN B</span>
+                                    <span className={`tm-backup-stamp-label ${isBackupLongLabel ? 'tm-backup-stamp-label--long' : ''}`}>
+                                      <BackupIcon size={12} strokeWidth={2.5} />
+                                      <span className="tm-backup-stamp-text">{backupLabel}</span>
+                                    </span>
+                                  </div>
+                                )}
+                                <div className={`flex justify-between items-start gap-2 ${!isUnassignedLocation && !itemIsBackup ? 'mb-2.5' : ''}`}>
                                     <div className="flex items-start gap-3 flex-1 min-w-0">
                                          <div className={`w-10 h-10 sm:w-11 sm:h-11 rounded-2xl ${iconColorClass} border flex items-center justify-center shadow-2xs flex-shrink-0`}>
                                            <IconComp size={19} strokeWidth={2.5} className={item.type === 'flight' ? 'transform rotate-45' : ''} />
                                          </div>
                                          <div className="flex-1 min-w-0">
                                             <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                                                <span className="font-sans tabular-nums text-[15px] font-black text-white bg-sage px-3 py-0.5 rounded-full shadow-2xs leading-tight tracking-tight">
+                                                <span className="font-sans tabular-nums text-[15px] font-black text-white px-3 py-0.5 rounded-full shadow-2xs leading-tight tracking-tight bg-sage">
                                                   {item.time}
                                                 </span>
                                                 <span className={`font-sans text-[15px] font-black px-2.5 py-0.5 rounded-full border leading-tight tracking-tight ${pillColorClass}`}>
                                                   {catLabel}
                                                 </span>
                                             </div>
-                                            <h3 className="font-sans text-lg sm:text-xl font-black text-cocoa leading-snug break-words tracking-tight">
-                                              {item.title}
-                                            </h3>
+                                            {!itemIsBackup && (
+                                              <h3 className="font-sans text-lg sm:text-xl font-black leading-snug break-words tracking-tight text-cocoa">
+                                                {item.title}
+                                              </h3>
+                                            )}
                                          </div>
                                     </div>
                                     <div className="flex items-center gap-1 flex-shrink-0 self-start">
@@ -2269,6 +2300,13 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                       </button>
                                     </div>
                                 </div>
+                                {itemIsBackup && (
+                                  <div className={`pl-[52px] sm:pl-[56px] pr-[112px] sm:pr-[126px] min-h-[42px] flex items-start ${!isUnassignedLocation ? 'mb-2.5' : ''}`}>
+                                    <h3 className="font-sans text-lg sm:text-xl font-black leading-snug break-words tracking-tight text-cocoa">
+                                      {item.title}
+                                    </h3>
+                                  </div>
+                                )}
                                 {!isUnassignedLocation && (
                                   <div className="pt-2.5 border-t border-[#F2ECE0] flex items-center justify-between gap-2 w-full">
                                     <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -2358,6 +2396,9 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                                             <div className="flex items-center gap-2 flex-wrap">
                                                                 <Plane size={14} className="text-sage"/>
                                                                 <span className="text-xs font-bold text-cocoa font-sans">機票費用（每人）</span>
+                                                                {itemIsBackup && (
+                                                                    <span className="tm-backup-cost-tag">備案・未計入總額</span>
+                                                                )}
                                                                 {flightFeeEnabled && flightFeePct !== 0 && (
                                                                     <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
                                                                         {flightFeePct >= 0
@@ -2438,6 +2479,9 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                                     <div className="flex items-center gap-2 flex-wrap">
                                                       <Bed size={14} className="text-sage"/>
                                                       <span className="text-xs font-bold text-cocoa font-sans">住宿費用（每人）</span>
+                                                      {itemIsBackup && (
+                                                        <span className="tm-backup-cost-tag">備案・未計入總額</span>
+                                                      )}
                                                       {stayResolved.feeEnabled && stayFeePct !== 0 && (
                                                         <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
                                                           {stayFeePct >= 0
@@ -2488,6 +2532,9 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                                     <div className="flex items-center gap-2 flex-wrap">
                                                       <Bed size={14} className="text-sage"/>
                                                       <span className="text-xs font-bold text-cocoa font-sans">住宿費用（每人）</span>
+                                                      {itemIsBackup && (
+                                                        <span className="tm-backup-cost-tag">備案・未計入總額</span>
+                                                      )}
                                                       {item.stayDetails.hasServiceFee && legacyFeePct !== 0 && (
                                                         <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
                                                           {legacyFeePct >= 0
@@ -2667,6 +2714,9 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                                                 <div className="flex items-center gap-2 flex-wrap">
                                                                     <Car size={14} className="text-sage"/>
                                                                     <span className="text-xs font-bold text-cocoa font-sans">租車費用（每人）</span>
+                                                                    {itemIsBackup && (
+                                                                        <span className="tm-backup-cost-tag">備案・未計入總額</span>
+                                                                    )}
                                                                     {hasAnyFee && (
                                                                         <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
                                                                             {singleFeePct !== null
@@ -2738,6 +2788,9 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
                                                     <div className="flex items-center gap-2 flex-wrap">
                                                         <Ticket size={14} className="text-sage"/>
                                                         <span className="text-xs font-bold text-cocoa font-sans">{item.type === 'food' ? '餐飲支出（每人）' : '預訂門票（每人）'}</span>
+                                                        {itemIsBackup && (
+                                                            <span className="tm-backup-cost-tag">備案・未計入總額</span>
+                                                        )}
                                                         {item.spotDetails.hasServiceFee && feePct !== 0 && (
                                                             <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
                                                                 {feePct >= 0

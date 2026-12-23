@@ -111,6 +111,7 @@ import {
   DayStartModalDraft,
 } from './modals/DayStartModal';
 import { MochiAvatar } from './MochiAvatar';
+import { getBackupLabel, getCountedItems, isBackupItem } from '../src/utils/backupItems';
 
 export interface MapDateEntry extends TripDay {
   dayNum: number;
@@ -204,7 +205,7 @@ function buildChainForDate(params: {
   return buildDayChain({
     date: params.date,
     start,
-    allDaySorted: params.daySummary.allDaySorted,
+    allDaySorted: getCountedItems(params.daySummary.allDaySorted),
     stationDayNumberById,
   });
 }
@@ -758,6 +759,111 @@ function createOverviewPopupNode(text: string): HTMLDivElement {
   el.style.whiteSpace = 'nowrap';
   el.textContent = text;
   return el;
+}
+
+function createBackupPinElement(options: {
+  type: ScheduleItem['type'];
+  ariaLabel: string;
+  onSelect: () => void;
+}): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'mochi-map-backup-pin-btn';
+  btn.setAttribute('aria-label', options.ariaLabel);
+  btn.title = options.ariaLabel;
+
+  btn.style.width = '26px';
+  btn.style.height = '26px';
+  btn.style.borderRadius = '9999px';
+  btn.style.display = 'flex';
+  btn.style.alignItems = 'center';
+  btn.style.justifyContent = 'center';
+  btn.style.border = '2px dashed #A23A52';
+  btn.style.backgroundColor = 'rgba(255, 253, 246, 0.94)';
+  btn.style.color = '#A23A52';
+  btn.style.padding = '0';
+  btn.style.cursor = 'pointer';
+  btn.style.boxShadow = '0 2px 6px rgba(162, 58, 82, 0.22)';
+
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '13');
+  svg.setAttribute('height', '13');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2.2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+
+  if (options.type === 'food') {
+    const p1 = document.createElementNS(svgNS, 'path');
+    p1.setAttribute('d', 'M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2');
+    const p2 = document.createElementNS(svgNS, 'path');
+    p2.setAttribute('d', 'M7 2v20');
+    const p3 = document.createElementNS(svgNS, 'path');
+    p3.setAttribute('d', 'M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7');
+    svg.appendChild(p1);
+    svg.appendChild(p2);
+    svg.appendChild(p3);
+  } else if (options.type === 'stay') {
+    const p1 = document.createElementNS(svgNS, 'path');
+    p1.setAttribute('d', 'M2 4v16');
+    const p2 = document.createElementNS(svgNS, 'path');
+    p2.setAttribute('d', 'M2 8h18a2 2 0 0 1 2 2v10');
+    const p3 = document.createElementNS(svgNS, 'path');
+    p3.setAttribute('d', 'M2 17h20');
+    const p4 = document.createElementNS(svgNS, 'path');
+    p4.setAttribute('d', 'M6 8v9');
+    svg.appendChild(p1);
+    svg.appendChild(p2);
+    svg.appendChild(p3);
+    svg.appendChild(p4);
+  } else if (options.type === 'transport' || options.type === 'flight') {
+    const p1 = document.createElementNS(svgNS, 'rect');
+    p1.setAttribute('width', '16');
+    p1.setAttribute('height', '16');
+    p1.setAttribute('x', '4');
+    p1.setAttribute('y', '3');
+    p1.setAttribute('rx', '2');
+    const p2 = document.createElementNS(svgNS, 'path');
+    p2.setAttribute('d', 'M4 11h16');
+    const p3 = document.createElementNS(svgNS, 'path');
+    p3.setAttribute('d', 'm8 19-2 3');
+    const p4 = document.createElementNS(svgNS, 'path');
+    p4.setAttribute('d', 'm18 22-2-3');
+    svg.appendChild(p1);
+    svg.appendChild(p2);
+    svg.appendChild(p3);
+    svg.appendChild(p4);
+  } else {
+    const p1 = document.createElementNS(svgNS, 'path');
+    p1.setAttribute('d', 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z');
+    const c1 = document.createElementNS(svgNS, 'circle');
+    c1.setAttribute('cx', '12');
+    c1.setAttribute('cy', '13');
+    c1.setAttribute('r', '3');
+    svg.appendChild(p1);
+    svg.appendChild(c1);
+  }
+
+  btn.appendChild(svg);
+  btn.addEventListener('mousedown', (ev) => {
+    ev.preventDefault();
+  });
+  btn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    options.onSelect();
+  });
+  btn.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      options.onSelect();
+    }
+  });
+  return btn;
 }
 
 interface RouteSegmentStripProps {
@@ -2311,7 +2417,10 @@ export const MapView: React.FC<MapViewProps> = ({
   const [isConfirmingPick, setIsConfirmingPick] = useState(false);
   const [pickSaveError, setPickSaveError] = useState<string | null>(null);
   const [dailyTileWarning, setDailyTileWarning] = useState(false);
+  const [showBackupPins, setShowBackupPins] = useState(true);
+  const [expandedBackupCoordsId, setExpandedBackupCoordsId] = useState<string | null>(null);
   const newStationCardRef = useRef<HTMLDivElement | null>(null);
+  const dailyBackupMarkerByIdRef = useRef<Map<string, L.Marker>>(new Map());
   const pendingSelectCreatedRef = useRef<{ date: string; title: string; time: string } | null>(null);
 
   // Refs for DOM & Leaflet instances
@@ -2424,8 +2533,13 @@ export const MapView: React.FC<MapViewProps> = ({
   const locatedStations = activeDayBlock?.summary.locatedStations || [];
   const unlocatedStations = activeDayBlock?.summary.unlocatedStations || [];
   const allDaySorted = activeDayBlock?.summary.allDaySorted || [];
+  const locatedBackupItems = activeDayBlock?.summary.backupItems || [];
+  const allDayBackupItems = useMemo(
+    () => allDaySorted.filter((item) => isBackupItem(item)),
+    [allDaySorted]
+  );
   const dayTransitItems = useMemo(
-    () => allDaySorted.filter((item) => item.type === 'transport' || item.type === 'flight'),
+    () => getCountedItems<ScheduleItem>(allDaySorted).filter((item) => item.type === 'transport' || item.type === 'flight'),
     [allDaySorted]
   );
   const locatedTransitItems = useMemo(
@@ -2525,7 +2639,7 @@ export const MapView: React.FC<MapViewProps> = ({
       return buildDayChain({
         date: activeDateStr,
         start: activeDayStart,
-        allDaySorted,
+        allDaySorted: getCountedItems(allDaySorted),
         stationDayNumberById,
       });
     }
@@ -2602,6 +2716,7 @@ export const MapView: React.FC<MapViewProps> = ({
     setPickSaveError(null);
     setEditingCoordsItemId(null);
     setExpandedUnlocatedId(null);
+    setExpandedBackupCoordsId(null);
     cancelDrawingMode();
   }, [activeDateStr, cancelDrawingMode]);
 
@@ -3996,6 +4111,40 @@ export const MapView: React.FC<MapViewProps> = ({
         zIndexOffset: 110,
       }).addTo(group);
     }
+
+    // Optional backup pins (rose-red hollow dashed 26px pin matching the Plan B stamp; excluded from route, draw, snap, and selection)
+    dailyBackupMarkerByIdRef.current.clear();
+    if (showBackupPins && locatedBackupItems.length > 0) {
+      for (const entry of locatedBackupItems) {
+        const tooltipText = `備案：${entry.item.title}`;
+        let backupMarker: L.Marker | null = null;
+        const backupPinEl = createBackupPinElement({
+          type: entry.item.type,
+          ariaLabel: tooltipText,
+          onSelect: () => {
+            if (isDrawingActiveRef.current || isPickModeActiveRef.current) return;
+            backupMarker?.openPopup();
+          },
+        });
+        const icon = L.divIcon({
+          html: backupPinEl,
+          className: 'bg-transparent border-0',
+          iconSize: [26, 26],
+          iconAnchor: [13, 13],
+        });
+        backupMarker = L.marker([entry.coords.lat, entry.coords.lng], {
+          icon,
+          zIndexOffset: 40,
+        })
+          .bindPopup(createOverviewPopupNode(tooltipText), {
+            closeButton: false,
+            autoPan: false,
+            offset: [0, -10],
+          })
+          .addTo(group);
+        dailyBackupMarkerByIdRef.current.set(String(entry.item.id), backupMarker);
+      }
+    }
   }, [
     dayChain,
     drawingSegment,
@@ -4005,6 +4154,8 @@ export const MapView: React.FC<MapViewProps> = ({
     isPickModeActive,
     snapToPinEnabled,
     snapCandidateKeySet,
+    showBackupPins,
+    locatedBackupItems,
   ]);
 
   useLayoutEffect(() => {
@@ -4750,15 +4901,31 @@ export const MapView: React.FC<MapViewProps> = ({
                 Day {activeDayBlock?.dateEntry.dayNum || 1} 當日地圖
               </span>
             </span>
-            <button
-              type="button"
-              onClick={handleResetDailyView}
-              className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white border border-[#E0E5D5] text-[#4A3024] text-xs font-black shadow-2xs hover:bg-[#E4EDE5] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-              title="重設當日地圖視野"
-            >
-              <RotateCcw size={13} strokeWidth={2.5} />
-              <span>重設視野</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {allDayBackupItems.length > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={showBackupPins}
+                  onClick={() => setShowBackupPins((prev) => !prev)}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-black shadow-2xs inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    showBackupPins
+                      ? 'bg-[#A23A52] text-white border-[#A23A52]'
+                      : 'bg-white text-[#A23A52] border-dashed border-[#A23A52]/65 hover:bg-[#FDF4F6]'
+                  }`}
+                >
+                  <span>顯示備案</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleResetDailyView}
+                className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white border border-[#E0E5D5] text-[#4A3024] text-xs font-black shadow-2xs hover:bg-[#E4EDE5] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                title="重設當日地圖視野"
+              >
+                <RotateCcw size={13} strokeWidth={2.5} />
+                <span>重設視野</span>
+              </button>
+            </div>
           </div>
 
           {/* Manual route drawing mode instruction bar (placed above map) */}
@@ -5998,6 +6165,98 @@ export const MapView: React.FC<MapViewProps> = ({
                 })}
               </div>
             </section>
+          )}
+
+          {/* Collapsible backup items section (default collapsed, excluded from routes & numbering) */}
+          {allDayBackupItems.length > 0 && (
+            <details className="rounded-2xl border-2 border-dashed border-[#A23A52]/40 bg-[#FFFDFB] overflow-hidden">
+              <summary className="px-3.5 py-2.5 text-xs font-black text-[#A23A52] cursor-pointer flex items-center justify-between gap-2 select-none hover:bg-[#FDF4F6]/80">
+                <span>備案（{allDayBackupItems.length}）</span>
+                <span className="text-[10px] font-bold text-[#6A5648]">
+                  不計入路線與站序
+                </span>
+              </summary>
+              <div className="px-3 pb-3 pt-1 space-y-2 border-t border-dashed border-[#A23A52]/30">
+                {allDayBackupItems.map((backupItem) => {
+                  const id = String(backupItem.id);
+                  const coords = getValidItemCoords(backupItem);
+                  const isExpanded = expandedBackupCoordsId === id;
+                  const reasonLabel = getBackupLabel(backupItem);
+                  return (
+                    <div
+                      key={id}
+                      className="rounded-2xl border border-[#E6E0D2] bg-white p-3 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2 flex-wrap">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="tm-backup-cost-tag">
+                              {reasonLabel}
+                            </span>
+                            {backupItem.time && (
+                              <span className="text-[11px] font-bold text-[#6A5648] tabular-nums">
+                                {backupItem.time}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm font-black text-cocoa break-words">
+                            {backupItem.title}
+                          </p>
+                          {backupItem.location && backupItem.location !== '未指定地點' && (
+                            <p className="text-[11px] font-bold text-[#6A5648] break-words">
+                              {backupItem.location}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                          {coords && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!showBackupPins) setShowBackupPins(true);
+                                jumpToDailyMap(coords);
+                                setTimeout(() => {
+                                  dailyBackupMarkerByIdRef.current.get(id)?.openPopup();
+                                }, 80);
+                              }}
+                              className="min-h-[34px] px-2.5 py-1 rounded-xl border border-[#A23A52]/40 bg-[#FDF4F6] text-[#A23A52] text-xs font-black hover:bg-[#F9E6EB] cursor-pointer"
+                            >
+                              在地圖查看
+                            </button>
+                          )}
+                          {!isReadOnly && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedBackupCoordsId((prev) => (prev === id ? null : id))
+                              }
+                              className="min-h-[34px] px-2.5 py-1 rounded-xl border border-[#E6E0D2] bg-white text-cocoa text-xs font-black hover:bg-[#FAF8F2] cursor-pointer"
+                            >
+                              {isExpanded ? '收合' : coords ? '調整座標' : '補座標'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {!isReadOnly && isExpanded && (
+                        <CoordinateEditorPanel
+                          item={backupItem}
+                          field="gps"
+                          isPicking={pickingItemId === id}
+                          disabledPick={isDrawingActive}
+                          allDaySorted={allDaySorted}
+                          dayChain={dayChain}
+                          dayStart={activeDayStart}
+                          otherDaysItems={otherDaysScheduleItems}
+                          onStartPickOnMap={() => handleStartPickOnMap(backupItem)}
+                          onSaveCoords={(nextCoords) => onUpdateItemLocation(id, nextCoords)}
+                          onClose={() => setExpandedBackupCoordsId(null)}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </details>
           )}
         </div>
       </div>

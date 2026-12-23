@@ -2,6 +2,7 @@ import { ScheduleItem, TripDate, TransitLeg } from '../types';
 import { resolveStayDetails, resolveTransitDetails, formatTicketAmount } from '../src/utils/splitCost';
 import { getPlainTextDayIcon } from '../src/utils/dayIcon';
 import { parseLocalDate } from './dateUtils';
+import { getBackupLabel, splitMainAndBackup } from '../src/utils/backupItems';
 
 const DIVIDER = '━━━━━━━━━━━━━━';
 
@@ -261,12 +262,14 @@ export const formatTripAsText = ({
       })
       .map(({ item }) => item);
 
-    if (dayItems.length === 0) {
+    const { main: mainDayItems, backup: backupDayItems } = splitMainAndBackup(dayItems);
+
+    if (mainDayItems.length === 0) {
       dayLines.push('');
       dayLines.push('（今日尚無排定行程）');
       dayLines.push('');
     } else {
-      dayItems.forEach((item) => {
+      mainDayItems.forEach((item) => {
         const itemBlock: string[] = [];
         const time = item.time ? item.time.trim() : '';
 
@@ -426,10 +429,22 @@ export const formatTripAsText = ({
       });
     }
 
-    // 3. 今日路線 (Route Summary) 區塊
-    const routeSummary = generateTodayRouteSummary(dayItems, dayIcon);
+    // 3. 今日路線 (Route Summary) 區塊（僅計入主要行程）
+    const routeSummary = generateTodayRouteSummary(mainDayItems, dayIcon);
     if (routeSummary) {
       dayLines.push(routeSummary);
+      dayLines.push(DIVIDER);
+    }
+
+    // 4. 【備案】區塊
+    if (backupDayItems.length > 0) {
+      dayLines.push('');
+      dayLines.push('【備案】');
+      backupDayItems.forEach((item) => {
+        const reason = getBackupLabel(item);
+        dayLines.push(`• ${item.title || '未命名行程'}（${reason}）`);
+      });
+      dayLines.push('');
       dayLines.push(DIVIDER);
     }
 

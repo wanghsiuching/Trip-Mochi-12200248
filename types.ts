@@ -249,6 +249,13 @@ export interface SharedImageRef {
   hash: string;   // 8-char lowercase hex FNV-1a 32-bit fingerprint
 }
 
+export type BackupReason = 'rain' | 'tight' | 'custom';
+
+export interface ScheduleItemBackup {
+  reason: BackupReason;
+  label?: string;
+}
+
 export interface ScheduleItem {
   id: string;
   order?: number; // 順序編號 (保證自訂調換順序後持久化存儲)
@@ -284,6 +291,11 @@ export interface ScheduleItem {
   sharedImages?: SharedImageRef[];
   photoPlacement?: 'top' | 'middle' | 'bottom';
   photoOffsetY?: number;
+  /**
+   * 備案標記：未設定代表一般主要行程。
+   * 之後擴充備案配對／一鍵改用備案時，預計預留 `backupOfId?: string`。
+   */
+  backup?: ScheduleItemBackup;
 }
 
 export interface PocketItem {

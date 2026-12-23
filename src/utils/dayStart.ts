@@ -7,6 +7,7 @@ import {
 } from '../../utils/geo';
 import { RouteLatLng, sanitizeRoutePoints } from '../../utils/routePath';
 import { isValidIsoDate } from './dateValidation';
+import { isBackupItem } from './backupItems';
 
 export const MAP_START_ID_PREFIX = '__map_start__:';
 
@@ -100,7 +101,7 @@ export function pickCoveringStay(
   let best: { item: ScheduleItem; checkInDate: string; checkOutDate: string } | null = null;
 
   for (const item of scheduleItems) {
-    if (!item || item.type !== 'stay') continue;
+    if (!item || item.type !== 'stay' || isBackupItem(item)) continue;
     if (!getValidItemCoords(item)) continue;
     const { checkInDate, checkOutDate } = getStayCheckInOutDates(item);
     if (!checkInDate || !checkOutDate) continue;
@@ -131,7 +132,7 @@ export function getLocatedStayOptions(
 
   const list: LocatedStayOption[] = [];
   for (const item of scheduleItems) {
-    if (!item || item.type !== 'stay') continue;
+    if (!item || item.type !== 'stay' || isBackupItem(item)) continue;
     const coords = getValidItemCoords(item);
     if (!coords) continue;
     const { checkInDate, checkOutDate } = getStayCheckInOutDates(item);
@@ -207,7 +208,7 @@ export function resolveDayStart(
     if (!mapStart.stayItemId) return null;
     const stay = Array.isArray(scheduleItems)
       ? scheduleItems.find(
-          (i) => i && i.type === 'stay' && String(i.id) === String(mapStart.stayItemId)
+          (i) => i && i.type === 'stay' && !isBackupItem(i) && String(i.id) === String(mapStart.stayItemId)
         )
       : undefined;
     if (!stay) return null;

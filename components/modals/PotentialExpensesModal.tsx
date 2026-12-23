@@ -7,6 +7,7 @@ import { resolveStayDetails, resolveTransitDetails, formatTicketAmount } from '.
 import { convertToTWD, formatMissingRateWarning, formatMissingRatesSummary } from '../../utils/currency';
 import { DELETED_MEMBER_LABEL, resolveParticipantIds } from '../../src/utils/participants';
 import { MochiAvatar } from '../MochiAvatar';
+import { getBackupLabel, splitMainAndBackup } from '../../src/utils/backupItems';
 
 export const PotentialExpensesModal = ({ 
     isOpen, onClose, items, currencies, members, onJumpToSchedule 
@@ -80,7 +81,9 @@ export const PotentialExpensesModal = ({
         }
     };
 
-    items.forEach(item => {
+    const { main: mainItems, backup: backupScheduleItems } = splitMainAndBackup(items);
+
+    mainItems.forEach(item => {
         if (item.type === 'flight' && item.flightDetails?.isPotential) {
              processCost(
                  item.id, item.date,
@@ -208,6 +211,150 @@ export const PotentialExpensesModal = ({
         }
     });
 
+    interface BackupCostEntry {
+        id: string;
+        date: string;
+        title: string;
+        reasonLabel: string;
+        type: string;
+        currency: string;
+        amount: number;
+    }
+
+    const backupCostEntries: BackupCostEntry[] = [];
+    const backupCurrencySubtotals: Record<string, number> = {};
+    const addBackupCost = (
+        id: string,
+        date: string,
+        title: string,
+        reasonLabel: string,
+        type: string,
+        cost: number,
+        currency: string,
+        hasFee: boolean,
+        feePct: number,
+        participants: string[] = []
+    ) => {
+        const fee = hasFee ? cost * (feePct / 100) : 0;
+        const perPersonTotal = cost + fee;
+        if (perPersonTotal <= 0) return;
+        const resolvedParticipants = resolveParticipantIds(participants, members);
+        const splitCount = resolvedParticipants.totalCount > 0 ? resolvedParticipants.totalCount : 1;
+        const total = perPersonTotal * splitCount;
+        const curr = currency || 'TWD';
+        backupCurrencySubtotals[curr] = (backupCurrencySubtotals[curr] || 0) + total;
+        backupCostEntries.push({
+            id,
+            date,
+            title,
+            reasonLabel,
+            type,
+            currency: curr,
+            amount: total,
+        });
+    };
+
+    backupScheduleItems.forEach(item => {
+        const reasonLabel = getBackupLabel(item);
+        if (item.type === 'flight' && item.flightDetails) {
+            addBackupCost(
+                item.id, item.date, item.title, reasonLabel, '機票',
+                Number(item.flightDetails.cost) || 0,
+                item.flightDetails.currency || 'TWD',
+                item.flightDetails.hasServiceFee || false,
+                Number(item.flightDetails.serviceFeePercentage) || 0,
+                item.flightDetails.participants || []
+            );
+        }
+        if (item.type === 'stay' && item.stayDetails) {
+            const resolvedStay = resolveStayDetails(item.stayDetails, members);
+            if (!resolvedStay.isLegacy) {
+                addBackupCost(
+                    item.id, item.date, item.title, reasonLabel, '住宿',
+                    resolvedStay.perPerson || 0,
+                    resolvedStay.currency,
+                    false, 0,
+                    resolvedStay.participantIds
+                );
+            } else {
+                addBackupCost(
+                    item.id, item.date, item.title, reasonLabel, '住宿',
+                    Number(item.stayDetails.cost) || 0,
+                    item.stayDetails.currency || 'TWD',
+                    item.stayDetails.hasServiceFee || false,
+                    Number(item.stayDetails.serviceFeePercentage) || 0,
+                    item.stayDetails.participants || []
+                );
+            }
+        }
+        if ((item.type === 'spot' || item.type === 'food') && item.spotDetails && (item.spotDetails.hasTicket || (item.type === 'food' && Number(item.spotDetails.ticketCost) > 0))) {
+            addBackupCost(
+                item.id, item.date, item.title, reasonLabel, item.type === 'food' ? '餐飲' : '門票',
+                Number(item.spotDetails.ticketCost) || 0,
+                item.spotDetails.currency || 'TWD',
+                item.spotDetails.hasServiceFee || false,
+                Number(item.spotDetails.serviceFeePercentage) || 0,
+                item.spotDetails.participants || []
+            );
+        }
+        if (item.type === 'transport') {
+            if (item.transitDetails) {
+                const resolvedTransit = resolveTransitDetails(item.transitDetails, members);
+                if (resolvedTransit.split.exactPerPerson !== null && resolvedTransit.split.exactPerPerson > 0) {
+                    addBackupCost(
+                        item.id, item.date, `${item.title} (大眾交通票價)`, reasonLabel, '交通',
+                        resolvedTransit.split.exactPerPerson,
+                        resolvedTransit.currency,
+                        false, 0,
+                        resolvedTransit.participantIds
+                    );
+                }
+                resolvedTransit.extraItems.forEach((extraItem) => {
+                    if (extraItem.amount > 0) {
+                        addBackupCost(
+                            item.id, item.date, `${item.title} (${extraItem.name})`, reasonLabel, '交通',
+                            extraItem.amount,
+                            extraItem.currency,
+                            extraItem.hasServiceFee,
+                            extraItem.serviceFeePercentage,
+                            resolvedTransit.participantIds
+                        );
+                    }
+                });
+            }
+            if (item.carRental && item.carRental.hasRental) {
+                addBackupCost(
+                    item.id, item.date, `${item.title} (租車)`, reasonLabel, '交通',
+                    Number(item.carRental.rentalCost) || 0,
+                    item.carRental.rentalCurrency || 'TWD',
+                    item.carRental.hasServiceFee || false,
+                    Number(item.carRental.serviceFeePercentage) || 0,
+                    item.carRental.participants || []
+                );
+                item.carRental.expenses?.forEach(exp => {
+                    addBackupCost(
+                        item.id, item.date, `${item.title} (${exp.name})`, reasonLabel, '交通',
+                        Number(exp.amount) || 0,
+                        exp.currency || 'TWD',
+                        exp.hasServiceFee || false,
+                        Number(exp.serviceFeePercentage) || 0,
+                        item.carRental?.participants || []
+                    );
+                });
+                if (item.carRental.estimatedFuelCost) {
+                    addBackupCost(
+                        item.id, item.date, `${item.title} (油資)`, reasonLabel, '油資',
+                        Number(item.carRental.estimatedFuelCost) || 0,
+                        item.carRental.fuelCurrency || 'TWD',
+                        false, 0,
+                        item.carRental.participants || []
+                    );
+                }
+            }
+        }
+    });
+    const backupSubtotalEntries = Object.entries(backupCurrencySubtotals);
+
     return createPortal(
         <div 
           className="fixed inset-0 bg-[#FAF8F2] z-[350] flex flex-col animate-fade-in" 
@@ -319,6 +466,59 @@ export const PotentialExpensesModal = ({
                             ))
                         )}
                     </div>
+
+                    {backupCostEntries.length > 0 && (
+                        <div className="space-y-3 pt-2 border-t-2 border-dashed border-slate-300 dark:border-slate-600">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <h4 className="text-xs font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest ml-1">
+                                    備案花費（若啟用）
+                                </h4>
+                                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                    未計入上方總額與分攤
+                                </span>
+                            </div>
+                            <div className="bg-slate-100/90 dark:bg-slate-800/70 p-3 rounded-2xl border border-dashed border-slate-400 dark:border-slate-500 flex flex-wrap gap-2">
+                                {backupSubtotalEntries.map(([curr, subtotal]) => (
+                                    <div key={curr} className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 px-2.5 py-1 rounded-xl text-xs font-black text-slate-700 dark:text-slate-200 tabular-nums">
+                                        {curr} {formatTicketAmount(subtotal)}
+                                    </div>
+                                ))}
+                            </div>
+                            <div className="space-y-2">
+                                {backupCostEntries.map((entry, idx) => (
+                                    <div
+                                        key={`${entry.id}-${idx}`}
+                                        onClick={() => {
+                                            if (onJumpToSchedule) {
+                                                onJumpToSchedule(entry.date, entry.id);
+                                                onClose();
+                                            }
+                                        }}
+                                        className={`bg-slate-50 dark:bg-slate-800/60 p-3 rounded-2xl border border-dashed border-slate-300 dark:border-slate-600 flex items-center justify-between gap-2 ${
+                                            onJumpToSchedule ? 'cursor-pointer hover:border-slate-500' : ''
+                                        }`}
+                                    >
+                                        <div className="min-w-0 flex-1 space-y-0.5">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                                <span className="text-[10px] font-black bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-dashed border-slate-400 px-1.5 py-0.5 rounded">
+                                                    {entry.reasonLabel}
+                                                </span>
+                                                <span className="text-[10px] bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded font-bold">
+                                                    {entry.type}
+                                                </span>
+                                            </div>
+                                            <p className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">
+                                                {entry.title}
+                                            </p>
+                                        </div>
+                                        <span className="text-sm font-black text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap">
+                                            {entry.currency} {formatTicketAmount(entry.amount)}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </div>
                 </div>
 

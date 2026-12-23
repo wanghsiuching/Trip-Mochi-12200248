@@ -11,6 +11,7 @@ import { TRIP_READONLY_NOTICE } from '../src/utils/tripLimits';
 import { convertToTWD, formatMissingRateWarning, formatMissingRatesSummary } from '../utils/currency';
 import { resolveParticipantIds, validateMemberName } from '../src/utils/participants';
 import { randomId } from '../utils/secureRandom';
+import { getCountedItems } from '../src/utils/backupItems';
 
 interface MembersViewProps {
   members: Member[];
@@ -177,7 +178,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
           }
       };
 
-      scheduleItems.forEach(item => {
+      getCountedItems<ScheduleItem>(scheduleItems).forEach(item => {
           if (item.type === 'flight' && item.flightDetails) {
               processItemCost(item.id, item.date, item.title, '機票', Number(item.flightDetails.cost) || 0, item.flightDetails.currency || 'TWD', item.flightDetails.hasServiceFee || false, Number(item.flightDetails.serviceFeePercentage) || 0, item.flightDetails.participants, item.flightDetails.isPotential || false);
           }

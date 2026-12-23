@@ -20,6 +20,7 @@ import {
   downloadOfflineTripHtml
 } from '../../utils/pdfExport';
 import { MochiAvatar } from '../MochiAvatar';
+import { splitMainAndBackup } from '../../src/utils/backupItems';
 
 interface ExportPdfModalProps {
   isOpen: boolean;
@@ -32,23 +33,31 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({ isOpen, onClose,
   const [pdfProgress, setPdfProgress] = useState<string | null>(null);
   const [hasDownloaded, setHasDownloaded] = useState(false);
   const [hasDownloadedHtml, setHasDownloadedHtml] = useState(false);
+  const [includeBackups, setIncludeBackups] = useState(true);
 
   useEffect(() => {
     if (isOpen) {
       setPdfProgress(null);
       setHasDownloaded(false);
       setHasDownloadedHtml(false);
+      setIncludeBackups(true);
     }
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const { main: mainItems, backup: backupItems } = splitMainAndBackup(data.scheduleItems);
+  const effectiveExportData: TripExportData = {
+    ...data,
+    includeBackups,
+  };
 
   const handleConvertToPdf = async () => {
     if (isConverting) return;
     setIsConverting(true);
     setPdfProgress('正在準備手帳與分攤明細 (15%)...');
 
-    const ok = await exportTripToPdfFile(data, (msg, pct) => {
+    const ok = await exportTripToPdfFile(effectiveExportData, (msg, pct) => {
       setPdfProgress(`${msg} (${pct}%)`);
     });
 
@@ -67,7 +76,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({ isOpen, onClose,
   };
 
   const handleDownloadHtml = () => {
-    downloadOfflineTripHtml(data);
+    downloadOfflineTripHtml(effectiveExportData);
     setHasDownloadedHtml(true);
     setTimeout(() => setHasDownloadedHtml(false), 3000);
   };
@@ -116,7 +125,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({ isOpen, onClose,
             </span>
             <span className="bg-white border border-beige-dark px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs whitespace-nowrap flex-shrink-0">
               <Sparkles size={12} className="text-amber-500" />
-              {data.scheduleItems.length} 個排程點
+              {mainItems.length} 個排程點{backupItems.length > 0 ? `（另有 ${backupItems.length} 項備案）` : ''}
             </span>
             <span className="bg-white border border-beige-dark px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs whitespace-nowrap flex-shrink-0">
               <Plane size={12} className="text-blue-500" />
@@ -131,6 +140,23 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({ isOpen, onClose,
               {data.members?.length || 0} 位成員
             </span>
           </div>
+
+          <label className="flex items-center justify-between gap-3 bg-white border-2 border-beige-dark rounded-2xl px-4 py-3 cursor-pointer shadow-2xs">
+            <div className="min-w-0">
+              <span className="text-xs sm:text-sm font-black text-cocoa block">包含備案</span>
+              <span className="text-[11px] font-bold text-gray-400 block">
+                {backupItems.length > 0
+                  ? `勾選後會將 ${backupItems.length} 項備案獨立列於每日底部「備案」區（不計入總額）`
+                  : '目前尚無標記為備案的行程卡'}
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={includeBackups}
+              onChange={(e) => setIncludeBackups(e.target.checked)}
+              className="w-5 h-5 accent-sage rounded cursor-pointer flex-shrink-0"
+            />
+          </label>
 
           {/* Progress Bar (if converting) or Celebrate Mochi on download */}
           {(hasDownloaded || hasDownloadedHtml) && !isConverting && (

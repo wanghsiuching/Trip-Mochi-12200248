@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
     MapPin, Utensils, Train, Bed, Camera, Plane, X, Navigation, 
-    Clock, Luggage, Briefcase, Coffee, Ticket, AlignLeft, Users, Edit3, Car, Trash2, Fuel
+    Clock, Luggage, Briefcase, Coffee, Ticket, AlignLeft, Users, Edit3, Car, Trash2, Fuel, CloudRain, Tag
 } from 'lucide-react';
 import { ScheduleItem, Currency, Member } from '../../types';
 import { TransitLegChainView } from '../TransitComponents';
@@ -21,6 +21,7 @@ import {
 } from '../../src/utils/splitCost';
 import { DELETED_MEMBER_LABEL, resolveParticipantIds } from '../../src/utils/participants';
 import { TRIP_READONLY_NOTICE } from '../../src/utils/tripLimits';
+import { getBackupLabel, isBackupItem } from '../../src/utils/backupItems';
 
 export const ScheduleDetailModal = ({
     isOpen, onClose, item, onEdit, onDelete, currencies, members, isReadOnly = false, imageSources
@@ -40,6 +41,10 @@ export const ScheduleDetailModal = ({
     if (!isOpen || !item) return null;
 
     const effectiveImages = getEffectiveImages(item, imageSources).images;
+    const itemIsBackup = isBackupItem(item);
+    const backupLabel = itemIsBackup ? getBackupLabel(item) : '';
+    const isBackupLongLabel = itemIsBackup && Array.from(backupLabel).length > 6;
+    const BackupIcon = item.backup?.reason === 'rain' ? CloudRain : item.backup?.reason === 'tight' ? Clock : Tag;
 
     let Icon = MapPin;
     let colorClass = 'bg-gray-100 text-gray-500';
@@ -64,11 +69,27 @@ export const ScheduleDetailModal = ({
                             <Icon size={24} strokeWidth={2.5} />
                         </div>
                         <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-1 flex-wrap">
-                                <span className="font-sans tabular-nums text-xs font-black text-white bg-sage px-2 py-0.5 rounded-lg shadow-sm">{item.time}</span>
-                                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{item.type}</span>
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                        <span className="font-sans tabular-nums text-xs font-black text-white bg-sage px-2 py-0.5 rounded-lg shadow-sm">{item.time}</span>
+                                        <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{item.type}</span>
+                                    </div>
+                                    <h3 className="text-lg sm:text-xl font-black text-cocoa leading-snug break-words">{item.title}</h3>
+                                </div>
+                                {itemIsBackup && (
+                                    <div
+                                        aria-label={`備案：${backupLabel}`}
+                                        className="tm-backup-stamp tm-backup-stamp--compact flex-shrink-0 max-w-[40%]"
+                                    >
+                                        <span className="tm-backup-stamp-kicker">PLAN B</span>
+                                        <span className={`tm-backup-stamp-label ${isBackupLongLabel ? 'tm-backup-stamp-label--long' : ''}`}>
+                                            <BackupIcon size={12} strokeWidth={2.5} />
+                                            <span className="tm-backup-stamp-text">{backupLabel}</span>
+                                        </span>
+                                    </div>
+                                )}
                             </div>
-                            <h3 className="text-lg sm:text-xl font-black text-cocoa leading-snug break-words">{item.title}</h3>
                         </div>
                     </div>
                     <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -165,6 +186,11 @@ export const ScheduleDetailModal = ({
                                             <span className="flex items-center gap-1.5 flex-wrap">
                                                 <Plane size={14} className="text-cyan-600" />
                                                 <span className="text-cocoa">機票費用（每人）</span>
+                                                {itemIsBackup && (
+                                                    <span className="tm-backup-cost-tag">
+                                                        備案（未計入總額）
+                                                    </span>
+                                                )}
                                                 {flightFeeEnabled && flightFeePct !== 0 && (
                                                     <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
                                                         {flightFeePct >= 0
@@ -263,7 +289,14 @@ export const ScheduleDetailModal = ({
                                             </div>
                                         )}
                                         <div className="flex justify-between items-baseline pt-1 border-t border-purple-100 gap-2">
-                                            <span className="text-xs font-bold text-gray-500">每人應付</span>
+                                            <span className="text-xs font-bold text-gray-500 flex items-center gap-1.5 flex-wrap">
+                                                <span>每人應付</span>
+                                                {itemIsBackup && (
+                                                    <span className="tm-backup-cost-tag">
+                                                        備案（未計入總額）
+                                                    </span>
+                                                )}
+                                            </span>
                                             <div className="text-right font-sans tabular-nums">
                                                 <span className="text-sm sm:text-base font-black text-sage tracking-tight block">
                                                     {stayResolved.perPerson !== null ? `${stayCurrency} ${stayResolved.perPerson.toLocaleString()}` : '—'}
@@ -279,8 +312,15 @@ export const ScheduleDetailModal = ({
                                     </div>
                                 ) : legacyCostNum > 0 ? (
                                     <div className="pt-2 border-t border-purple-200 space-y-1">
-                                        <div className="flex justify-between items-center">
-                                            <span className="text-xs font-bold text-gray-400">每人費用</span>
+                                        <div className="flex justify-between items-center gap-2">
+                                            <span className="text-xs font-bold text-gray-400 flex items-center gap-1.5 flex-wrap">
+                                                <span>每人費用</span>
+                                                {itemIsBackup && (
+                                                    <span className="tm-backup-cost-tag">
+                                                        備案（未計入總額）
+                                                    </span>
+                                                )}
+                                            </span>
                                             <div className="text-right font-sans tabular-nums">
                                                 <span className="text-sm sm:text-base font-black text-sage tracking-tight block">{stayCurrency} {legacyCostNum.toLocaleString()}</span>
                                                 {legacyPerPersonTWD !== null && stayRate !== null && (
@@ -302,6 +342,12 @@ export const ScheduleDetailModal = ({
                         const transportModel = scheduleItemToTransport(item, members, currencies);
                         return (
                             <div className="space-y-3">
+                                {itemIsBackup && (
+                                    <div className="tm-backup-cost-tag !text-[11px] !px-2.5 !py-1 !rounded-xl">
+                                        <BackupIcon size={13} strokeWidth={2.5} />
+                                        <span>備案（未計入總額）</span>
+                                    </div>
+                                )}
                                 {transportModel ? (
                                     <TransportCard item={transportModel} defaultExpanded={true} />
                                 ) : (
@@ -423,6 +469,11 @@ export const ScheduleDetailModal = ({
                                                 <span className="flex items-center gap-1 flex-wrap">
                                                     <span>租車總計金額</span>
                                                     {hasAnyFee && <span className="text-[10px] font-bold text-blue-500/80">(含手續費)</span>}
+                                                    {itemIsBackup && (
+                                                        <span className="tm-backup-cost-tag">
+                                                            備案（未計入總額）
+                                                        </span>
+                                                    )}
                                                 </span>
                                                 {participantCount > 1 && (
                                                     <span className="text-[11px] font-bold text-blue-500/85 font-sans tabular-nums tracking-tight">
@@ -473,6 +524,11 @@ export const ScheduleDetailModal = ({
                                     <div className="flex items-center gap-2 flex-wrap">
                                         <Ticket size={16} className="text-sage"/>
                                         <span className="text-xs font-bold text-cocoa">{item.type === 'food' ? '預計餐費（每人）' : '門票費用（每人）'}</span>
+                                        {itemIsBackup && (
+                                            <span className="tm-backup-cost-tag">
+                                                備案（未計入總額）
+                                            </span>
+                                        )}
                                         {item.spotDetails.hasServiceFee && feePct !== 0 && (
                                             <span className="text-[10px] font-bold text-sage bg-sage/10 px-1.5 py-0.5 rounded">
                                                 {feePct >= 0

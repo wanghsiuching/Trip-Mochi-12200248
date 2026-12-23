@@ -20,6 +20,7 @@ import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { parseLocalDate } from './dateUtils';
 import { normalizeSafeHttpUrl } from './safeUrl';
+import { getBackupLabel, splitMainAndBackup } from '../src/utils/backupItems';
 
 export interface TripExportData {
   tripId: string;
@@ -41,6 +42,7 @@ export interface TripExportData {
     shopping?: TodoItem[];
     documents?: TravelDocument[];
   };
+  includeBackups?: boolean;
 }
 
 /**
@@ -81,8 +83,10 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
     members = [],
     currencies = [],
     pocketItems = [],
-    planningLists
+    planningLists,
+    includeBackups = true
   } = data;
+  const { main: mainScheduleItems, backup: allBackupScheduleItems } = splitMainAndBackup(scheduleItems);
 
   // 1. 計算日期起訖與總天數
   const sortedDays = [...tripDays].sort((a, b) => a.date.localeCompare(b.date));
@@ -272,6 +276,7 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
   sortedDays.forEach((day, idx) => {
     const dayNum = idx + 1;
     const dayItems = scheduleItems.filter(i => i.date === day.date);
+    const { main: mainDayItems, backup: backupDayItems } = splitMainAndBackup(dayItems);
 
     // 解析星期幾
     let weekdayStr = '';
@@ -284,10 +289,10 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
     } catch (e) {}
 
     let itemsHtml = '';
-    if (dayItems.length === 0) {
+    if (mainDayItems.length === 0) {
       itemsHtml = `<div class="empty-day-notice">🌿 今日無特定排程，自在漫遊放鬆～</div>`;
     } else {
-      itemsHtml = dayItems.map(item => {
+      itemsHtml = mainDayItems.map(item => {
         // 類型標籤與顏色
         let typeBadge = '景點';
         let typeIcon = '📍';
@@ -351,6 +356,41 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
       }).join('');
     }
 
+    const backupSectionHtml =
+      includeBackups && backupDayItems.length > 0
+        ? `
+          <div class="backup-section">
+            <div class="backup-section-title">備案（${backupDayItems.length}）· 未計入總額</div>
+            ${backupDayItems.map(item => {
+              const reasonLabel = getBackupLabel(item);
+              const noteText = item.notes || item.note || '';
+              return `
+                <div class="backup-item">
+                  <div class="backup-item-main">
+                    <div class="backup-item-header">
+                      <span class="backup-item-title">${escapeHtml(item.title)}</span>
+                      ${item.location && item.location !== item.title && item.location !== '未指定地點'
+                        ? `<span class="item-location">📍 ${escapeHtml(item.location)}</span>`
+                        : ''}
+                    </div>
+                    ${noteText ? `<div class="backup-item-note">${escapeHtml(noteText)}</div>` : ''}
+                  </div>
+                  <div class="backup-stamp">
+                    <span class="backup-stamp-kicker">PLAN B</span>
+                    <span class="backup-stamp-label">${escapeHtml(reasonLabel)}</span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `
+        : '';
+
+    const dayCountLabel =
+      includeBackups && backupDayItems.length > 0
+        ? `${mainDayItems.length} 項活動（另有 ${backupDayItems.length} 項備案）`
+        : `${mainDayItems.length} 項活動`;
+
     daysScheduleHtml += `
       <div class="day-container">
         <div class="day-header-banner">
@@ -359,10 +399,11 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
             <span class="day-date-str">${escapeHtml(day.date)} ${weekdayStr}</span>
             <span class="day-location-str">${escapeHtml(day.location || '當日行程')}</span>
           </div>
-          <span class="day-count-tag">${dayItems.length} 項活動</span>
+          <span class="day-count-tag">${dayCountLabel}</span>
         </div>
         <div class="day-items-list">
           ${itemsHtml}
+          ${backupSectionHtml}
         </div>
       </div>
     `;
@@ -522,7 +563,7 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
       }
     };
 
-    scheduleItems.forEach(item => {
+    mainScheduleItems.forEach(item => {
       if (item.type === 'flight' && item.flightDetails) {
         processItemCost(
           item.id,
@@ -1442,6 +1483,85 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
       margin-top: 4px;
     }
 
+    /* Per-day Backup Section (non-gray stamp style) */
+    .backup-section {
+      margin-top: 8px;
+      padding: 10px 12px;
+      background: #FFFDFB;
+      border: 1.5px solid rgba(162, 58, 82, 0.28);
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .backup-section-title {
+      font-size: 11px;
+      font-weight: 800;
+      color: #A23A52;
+      letter-spacing: 0.03em;
+    }
+    .backup-item {
+      background: #FFFFFF;
+      border: 1px solid #E6E0D2;
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .backup-item-main {
+      flex: 1;
+      min-width: 0;
+    }
+    .backup-item-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .backup-stamp {
+      flex-shrink: 0;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      border: 2.5px double #A23A52;
+      border-radius: 7px;
+      padding: 2px 7px;
+      background: rgba(255, 255, 255, 0.92);
+      color: #A23A52;
+      transform: rotate(6deg);
+      line-height: 1.1;
+      max-width: 120px;
+      text-align: center;
+    }
+    .backup-stamp-kicker {
+      font-size: 7.5px;
+      font-weight: 900;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .backup-stamp-label {
+      font-size: 10.5px;
+      font-weight: 900;
+      word-break: break-word;
+    }
+    .backup-item-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #3A2A22;
+    }
+    .backup-item-note {
+      font-size: 11px;
+      color: #5A4D41;
+      margin-top: 3px;
+      line-height: 1.45;
+    }
+
     /* Transit Legs */
     .transit-legs-box {
       background: #F8FAFC;
@@ -2149,7 +2269,7 @@ export const generateTripPdfHtml = (data: TripExportData): string => {
         </div>
         <div>
           <div class="meta-box-label">📊 總計活動</div>
-          <div class="meta-box-val">${scheduleItems.length} 個景點/行程</div>
+          <div class="meta-box-val">${mainScheduleItems.length} 個景點/行程${includeBackups && allBackupScheduleItems.length > 0 ? `（另有 ${allBackupScheduleItems.length} 項備案）` : ''}</div>
         </div>
       </div>
     </div>

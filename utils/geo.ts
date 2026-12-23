@@ -5,6 +5,7 @@ import {
   UniversalTransportType,
 } from '../types';
 import { sortScheduleItems } from '../services/tripService';
+import { isBackupItem } from '../src/utils/backupItems';
 
 export const STATION_ITEM_TYPES = new Set<ScheduleItem['type']>(['spot', 'food', 'stay']);
 
@@ -707,11 +708,17 @@ export interface DayStationEntry {
   coords: ValidCoords | null;
 }
 
+export interface BackupStationEntry {
+  item: ScheduleItem;
+  coords: ValidCoords;
+}
+
 export interface DayStationsSummary {
   allDaySorted: ScheduleItem[];
   stations: DayStationEntry[];
   locatedStations: Array<DayStationEntry & { coords: ValidCoords }>;
   unlocatedStations: DayStationEntry[];
+  backupItems: BackupStationEntry[];
 }
 
 export function extractDayStations(
@@ -720,9 +727,17 @@ export function extractDayStations(
 ): DayStationsSummary {
   const allDaySorted = sortScheduleItems(dayItems, scheduleOrder);
   const stations: DayStationEntry[] = [];
+  const backupItems: BackupStationEntry[] = [];
   let stationCounter = 0;
 
   for (const item of allDaySorted) {
+    if (isBackupItem(item)) {
+      const coords = getValidItemCoords(item);
+      if (coords) {
+        backupItems.push({ item, coords });
+      }
+      continue;
+    }
     if (!isStationItem(item)) continue;
     stationCounter += 1;
     stations.push({
@@ -742,6 +757,7 @@ export function extractDayStations(
     stations,
     locatedStations,
     unlocatedStations,
+    backupItems,
   };
 }
 

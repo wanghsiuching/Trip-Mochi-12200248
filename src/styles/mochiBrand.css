@@ -41,6 +41,19 @@
   --mochi-tape-blush: rgba(245, 163, 163, 0.36);
   --mochi-tape-sky: rgba(125, 185, 232, 0.42);
   --mochi-dot: rgba(90, 77, 65, 0.085);
+
+  /* Backup Plan B Stamp Tokens (rose-red, >= 4.5:1 contrast on card surface) */
+  --tm-backup-stamp: #A23A52;
+  --tm-backup-stamp-bg: rgba(255, 255, 255, 0.88);
+  --tm-backup-stamp-soft: rgba(162, 58, 82, 0.08);
+  --tm-backup-stamp-border: rgba(162, 58, 82, 0.45);
+}
+
+.dark {
+  --tm-backup-stamp: #F29AB0;
+  --tm-backup-stamp-bg: rgba(30, 41, 59, 0.88);
+  --tm-backup-stamp-soft: rgba(242, 154, 176, 0.14);
+  --tm-backup-stamp-border: rgba(242, 154, 176, 0.55);
 }
 
 /* Journal / Techo Pure CSS Textures */
@@ -207,4 +220,87 @@
   outline: 3px dashed #C84B31;
   outline-offset: 5px;
 }
+
+/* Plan B Rubber Stamp (for backup schedule items) */
+.tm-backup-stamp {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border: 3px double var(--tm-backup-stamp);
+  border-radius: 10px;
+  padding: 3px 10px;
+  background-color: var(--tm-backup-stamp-bg);
+  color: var(--tm-backup-stamp);
+  line-height: 1.1;
+  box-sizing: border-box;
+  box-shadow: 0 1px 0 rgba(162, 58, 82, 0.08);
+}
+
+.tm-backup-stamp--rotated {
+  transform: rotate(9deg);
+  pointer-events: none;
+  max-width: 40%;
+}
+
+.tm-backup-stamp--compact {
+  border-width: 3px;
+  padding: 2px 8px;
+  border-radius: 9px;
+}
+
+.tm-backup-stamp-kicker {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.tm-backup-stamp-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.15;
+  text-align: center;
+  max-width: 100%;
+}
+
+.tm-backup-stamp-label > svg {
+  flex-shrink: 0;
+}
+
+.tm-backup-stamp-label--long {
+  font-size: 12px;
+  line-height: 1.18;
+}
+
+.tm-backup-stamp-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.tm-backup-cost-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--tm-backup-stamp);
+  background-color: var(--tm-backup-stamp-soft);
+  border: 1px solid var(--tm-backup-stamp-border);
+  padding: 1px 6px;
+  border-radius: 6px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 
