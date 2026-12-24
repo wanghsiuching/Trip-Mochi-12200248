@@ -97,8 +97,10 @@ import { JournalSticker, TornPaperEdge, TripMochiWordmark, WashiTape } from './c
 import { MonkeyRunLane } from './components/MonkeyRunLane';
 import { getInitialShowPunchPreference, saveShowPunchPreference } from './src/utils/monkeyRun';
 
-const LazyAdminConsoleModal = React.lazy(() => import('./src/components/admin/AdminConsoleModal'));
-const LazyMapView = React.lazy(() => import('./components/MapView'));
+import { LazyErrorBoundary, lazyWithRetry } from './src/components/common/LazyChunkBoundary';
+
+const LazyAdminConsoleModal = lazyWithRetry(() => import('./src/components/admin/AdminConsoleModal'));
+const LazyMapView = lazyWithRetry(() => import('./components/MapView'));
 
 type PWAUpdateController = ReturnType<typeof usePWAUpdate>;
 
@@ -1540,13 +1542,15 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
       />
 
       {isSuperAdmin && isAdminConsoleOpen && (
-        <React.Suspense fallback={null}>
-          <LazyAdminConsoleModal
-            isOpen={isAdminConsoleOpen}
-            onClose={() => setIsAdminConsoleOpen(false)}
-            currentUid={currentUserUid}
-          />
-        </React.Suspense>
+        <LazyErrorBoundary title="管理後台暫時無法載入">
+          <React.Suspense fallback={null}>
+            <LazyAdminConsoleModal
+              isOpen={isAdminConsoleOpen}
+              onClose={() => setIsAdminConsoleOpen(false)}
+              currentUid={currentUserUid}
+            />
+          </React.Suspense>
+        </LazyErrorBoundary>
       )}
       {limitNotice && (
         <div
@@ -2899,28 +2903,30 @@ function AuthenticatedApp({ pwaUpdate }: { pwaUpdate: PWAUpdateController }) {
             </div>
           )}
           {activeTab === 'map' && (
-            <Suspense
-              fallback={
-                <div className="py-16 flex flex-col items-center justify-center gap-2 text-center px-6">
-                  <MochiAvatar size={64} variant="loading" interactive={false} ariaLabel="載入地圖中" />
-                  <p className="text-xs font-black text-[#47634F]">正在開啟旅程地圖...</p>
-                </div>
-              }
-            >
-              <LazyMapView
-                tripDays={tripDays}
-                dates={dates}
-                scheduleItems={scheduleItems}
-                selectedDate={selectedDate}
-                onSelectDate={setSelectedDate}
-                onOpenDaySchedule={() => setActiveTab('schedule')}
-                onUpdateItemLocation={handleUpdateItemLocation}
-                onUpdateItemRoute={handleUpdateItemRoute}
-                onUpdateDayMapStart={handleUpdateDayMapStart}
-                onCreateStation={handleCreateStationFromMap}
-                isReadOnly={isReadOnly}
-              />
-            </Suspense>
+            <LazyErrorBoundary title="地圖暫時無法載入">
+              <Suspense
+                fallback={
+                  <div className="py-16 flex flex-col items-center justify-center gap-2 text-center px-6">
+                    <MochiAvatar size={64} variant="loading" interactive={false} ariaLabel="載入地圖中" />
+                    <p className="text-xs font-black text-[#47634F]">正在開啟旅程地圖...</p>
+                  </div>
+                }
+              >
+                <LazyMapView
+                  tripDays={tripDays}
+                  dates={dates}
+                  scheduleItems={scheduleItems}
+                  selectedDate={selectedDate}
+                  onSelectDate={setSelectedDate}
+                  onOpenDaySchedule={() => setActiveTab('schedule')}
+                  onUpdateItemLocation={handleUpdateItemLocation}
+                  onUpdateItemRoute={handleUpdateItemRoute}
+                  onUpdateDayMapStart={handleUpdateDayMapStart}
+                  onCreateStation={handleCreateStationFromMap}
+                  isReadOnly={isReadOnly}
+                />
+              </Suspense>
+            </LazyErrorBoundary>
           )}
           {activeTab === 'bookings' && (<BookingsView tripId={currentTripId} isReadOnly={isReadOnly} scheduleItems={scheduleItems} onOpenLightbox={(images, index) => setLightboxState({ images, index })} flights={bookingFlights} accommodations={bookingAccommodations} carRentals={bookingCarRentals} tickets={bookingTickets} currencies={currencies} members={members} onAddFlight={handleAddFlight} onUpdateFlight={handleUpdateFlight} onDeleteFlight={handleDeleteFlight} onAddAccommodation={handleAddAccommodation} onUpdateAccommodation={handleUpdateAccommodation} onDeleteAccommodation={handleDeleteAccommodation} onAddCar={handleAddCar} onUpdateCar={handleUpdateCar} onDeleteCar={handleDeleteCar} onAddTicket={handleAddTicket} onUpdateTicket={handleUpdateTicket} onDeleteTicket={handleDeleteTicket} />)}
           {activeTab === 'expense' && (<ExpensesView tripId={currentTripId} isReadOnly={isReadOnly} onOpenLightbox={(images, index) => setLightboxState({ images, index })} expenses={expenses} members={members} currencies={currencies} onAdd={handleAddExpense} onUpdate={handleUpdateExpense} onDelete={handleDeleteExpense} onShowToast={(m, t) => { if (t === 'error') showLimitNotice(m); }} highlightId={highlightExpenseId} />)}

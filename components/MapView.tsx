@@ -1,4 +1,4 @@
-import React, { Component, ErrorInfo, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Component, ErrorInfo, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -19,8 +19,10 @@ import {
   ExternalLink,
   Flag,
   Home,
+  Layers,
   Link2,
   MapPin,
+  Maximize2,
   Navigation,
   Plane,
   Plus,
@@ -105,6 +107,11 @@ import {
   toggleDate as toggleSingleDate,
 } from '../src/utils/overviewLayers';
 import { OverviewFilterDay, OverviewLayerFilter } from './map/OverviewLayerFilter';
+import { MapFullscreenShell } from './map/MapFullscreenShell';
+import { SegmentActionsRow } from './map/SegmentActionsRow';
+import { DayChainCompactList } from './map/DayChainCompactList';
+import { DrawInstructionBar, DrawToolbar, PickModeBar } from './map/MapActionBars';
+import { LandscapeFullscreenHint } from './map/LandscapeFullscreenHint';
 import {
   createInitialDayStartDraft,
   DayStartModal,
@@ -112,6 +119,18 @@ import {
 } from './modals/DayStartModal';
 import { MochiAvatar } from './MochiAvatar';
 import { getBackupLabel, getCountedItems, isBackupItem } from '../src/utils/backupItems';
+import {
+  INITIAL_MAP_FULLSCREEN_STATE,
+  mapFullscreenReducer,
+  MapFullscreenTarget,
+  shouldPopHistoryOnManualClose,
+} from '../src/utils/mapFullscreenState';
+import {
+  markLandscapeHintDismissed,
+  readLandscapeHintDismissed,
+  shouldShowLandscapeHint,
+  useViewportOrientation,
+} from '../src/utils/useViewportOrientation';
 
 export interface MapDateEntry extends TripDay {
   dayNum: number;
@@ -866,128 +885,7 @@ function createBackupPinElement(options: {
   return btn;
 }
 
-interface RouteSegmentStripProps {
-  seg: DayChainSegment;
-  isReadOnly: boolean;
-  canDraw: boolean;
-  isDrawingThis: boolean;
-  isSavingRoute: boolean;
-  isRestoringStraight: boolean;
-  onStartDraw: (seg: DayChainSegment) => void;
-  onRequestRestoreStraight: (seg: DayChainSegment) => void;
-}
-
-const RouteSegmentStrip: React.FC<RouteSegmentStripProps> = ({
-  seg,
-  isReadOnly,
-  canDraw,
-  isDrawingThis,
-  isSavingRoute,
-  isRestoringStraight,
-  onStartDraw,
-  onRequestRestoreStraight,
-}) => {
-  const isTransportSeg = isTransportSegment(seg);
-  const isConnected = seg.hasCustomRoute || seg.isExplicitlyConnected;
-  const isUnlinkedTransport = isTransportSeg && !isConnected;
-  return (
-  <div className="pl-6 pr-2 py-1.5 space-y-1.5 text-[11px] font-bold text-[#6A5648]">
-    <div className="flex items-center justify-between gap-2 flex-wrap">
-      <div className="flex items-center gap-2 min-w-0 flex-1">
-        <span
-          aria-hidden="true"
-          className={`h-5 w-0 border-l-2 shrink-0 ${
-            isUnlinkedTransport
-              ? 'border-dashed border-[#C7B8A5]'
-              : seg.estimate.lineStyle === 'dashed'
-              ? 'border-dashed border-[#3B82A6]'
-              : 'border-solid border-[#47634F]'
-          }`}
-        />
-        <span className="leading-snug break-words">
-          {seg.estimate.emoji} {seg.estimate.label} ·{' '}
-          {seg.hasCustomRoute
-            ? `約 ${seg.distanceKm.toFixed(1)} km（依手繪路線）`
-            : formatStraightDistanceLabel(seg.distanceKm)}{' '}
-          ·{' '}
-          {formatTravelDuration(seg.estimate.minutes, seg.estimate.isEstimated)}
-          {isUnlinkedTransport && (
-            <span className="ml-1 text-[#9A8B7E] font-bold">· 尚未連線</span>
-          )}
-        </span>
-      </div>
-      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-        {!isReadOnly && canDraw && (
-          <>
-            <button
-              type="button"
-              disabled={isSavingRoute}
-              onClick={() => onStartDraw(seg)}
-              className={`px-2 py-1 rounded-lg border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 ${
-                isDrawingThis
-                  ? 'bg-[#47634F] text-white border-[#47634F]'
-                  : 'bg-[#FFFDF6] text-[#47634F] border-[#9DB8A3] hover:bg-[#E4EDE5]'
-              }`}
-            >
-              <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="3.5" cy="12" r="1.5" />
-                <circle cx="12.5" cy="4" r="1.5" />
-                <path d="M5 11.2C7.5 10 6 5.5 11 4.5" />
-              </svg>
-              <span>{isConnected ? '編輯路線' : isTransportSeg ? '畫出路線' : '手繪路線'}</span>
-            </button>
-            {isConnected && (
-              <button
-                type="button"
-                disabled={isSavingRoute || isRestoringStraight}
-                onClick={() => onRequestRestoreStraight(seg)}
-                className="px-2 py-1 rounded-lg border border-[#E0E5D5] bg-white hover:bg-[#FAF5EA] text-[11px] font-black text-[#6A5648] cursor-pointer transition-colors disabled:opacity-50"
-              >
-                {isTransportSeg ? '清除路線' : '恢復直線'}
-              </button>
-            )}
-          </>
-        )}
-        <a
-          href={buildGoogleMapsDirectionsUrl(
-            seg.from.coords,
-            seg.to.coords,
-            seg.estimate.googleMode
-          )}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="px-1.5 py-1 text-[11px] font-black text-[#47634F] hover:underline shrink-0"
-        >
-          導航
-        </a>
-      </div>
-    </div>
-
-    {seg.hasStaleRoute && (
-      <p
-        role="status"
-        className="ml-2 text-[10px] font-bold text-[#7A4E00] bg-[#FFF3D6] border border-[#EAD098] rounded-xl px-2.5 py-1 leading-snug"
-      >
-        {seg.staleRouteReason === 'transport-inserted'
-          ? '這段原本有手繪路線，因為中間加入了交通節點需重新畫'
-          : '這段原本有手繪路線，因節點順序變更需重新畫'}
-      </p>
-    )}
-
-    {seg.isAbnormalDistance && (
-      <p
-        role="status"
-        className="ml-2 text-[10px] font-bold text-[#8A2A2A] bg-[#FBF2F2] border border-[#E5B8B8] rounded-xl px-2.5 py-1 leading-snug flex items-start gap-1"
-      >
-        <AlertTriangle size={12} className="shrink-0 mt-0.5" />
-        <span>
-          此段直線約 {Math.round(seg.straightDistanceKm)} km，與前後站相距異常遠，請確認「{seg.toLabel}」的座標
-        </span>
-      </p>
-    )}
-  </div>
-  );
-};
+// Segment actions row is shared via ./map/SegmentActionsRow (used by both inline list and fullscreen compact list)
 
 function createDrawNodeElement(dayColor: string, isSelected: boolean): HTMLDivElement {
   const hitArea = document.createElement('div');
@@ -2423,8 +2321,24 @@ export const MapView: React.FC<MapViewProps> = ({
   const dailyBackupMarkerByIdRef = useRef<Map<string, L.Marker>>(new Map());
   const pendingSelectCreatedRef = useRef<{ date: string; title: string; time: string } | null>(null);
 
+  // Fullscreen & viewport orientation state
+  const [fullscreenState, dispatchFullscreen] = useReducer(
+    mapFullscreenReducer,
+    INITIAL_MAP_FULLSCREEN_STATE
+  );
+  const fullscreenStateRef = useRef(fullscreenState);
+  fullscreenStateRef.current = fullscreenState;
+  const isOverviewFullscreen = fullscreenState.active === 'overview';
+  const isDailyFullscreen = fullscreenState.active === 'daily';
+  const viewportOrientation = useViewportOrientation();
+  const [landscapeHintDismissed, setLandscapeHintDismissed] = useState<boolean>(() =>
+    readLandscapeHintDismissed()
+  );
+
   // Refs for DOM & Leaflet instances
+  const overviewMapSlotRef = useRef<HTMLDivElement | null>(null);
   const overviewMapContainerRef = useRef<HTMLDivElement | null>(null);
+  const overviewFullscreenBtnRef = useRef<HTMLButtonElement | null>(null);
   const overviewMapRef = useRef<L.Map | null>(null);
   const overviewLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const overviewTileErrorCountRef = useRef(0);
@@ -2434,7 +2348,10 @@ export const MapView: React.FC<MapViewProps> = ({
   const prevOverviewSigRef = useRef<string | null>(null);
 
   const dailyWorkspaceRef = useRef<HTMLDivElement | null>(null);
+  const dailyStationListRef = useRef<HTMLElement | null>(null);
+  const dailyMapSlotRef = useRef<HTMLDivElement | null>(null);
   const dailyMapContainerRef = useRef<HTMLDivElement | null>(null);
+  const dailyFullscreenBtnRef = useRef<HTMLButtonElement | null>(null);
   const dailyMapRef = useRef<L.Map | null>(null);
   const dailyLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const dailyPreviewLayerRef = useRef<L.LayerGroup | null>(null);
@@ -4183,7 +4100,72 @@ export const MapView: React.FC<MapViewProps> = ({
     }
   }, []);
 
+  const openMapFullscreen = useCallback((target: MapFullscreenTarget) => {
+    if (fullscreenStateRef.current.active === target) return;
+    let didPushHistory = false;
+    try {
+      if (typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
+        window.history.pushState({ tripMochiMapFullscreen: target }, '');
+        didPushHistory = true;
+      }
+    } catch {
+      didPushHistory = false;
+    }
+    dispatchFullscreen({ type: 'OPEN', target, didPushHistory });
+  }, []);
+
+  const closeMapFullscreen = useCallback(() => {
+    const prev = fullscreenStateRef.current;
+    if (prev.active === null) return;
+    const shouldPop =
+      typeof window !== 'undefined' &&
+      shouldPopHistoryOnManualClose({
+        pushedHistory: prev.pushedHistory,
+        currentHistoryState: window.history.state,
+      });
+    dispatchFullscreen({ type: 'CLOSE' });
+    if (shouldPop) {
+      try {
+        window.history.back();
+      } catch {
+        // ignore history errors
+      }
+    }
+  }, []);
+
+  // Android back button closes fullscreen before leaving page
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      if (fullscreenStateRef.current.active !== null) {
+        dispatchFullscreen({ type: 'POPSTATE' });
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Close overview fullscreen cleanly if user collapses overview
+  useEffect(() => {
+    if (!isOverviewExpanded && fullscreenStateRef.current.active === 'overview') {
+      closeMapFullscreen();
+    }
+  }, [isOverviewExpanded, closeMapFullscreen]);
+
+  const handleDismissLandscapeHint = useCallback(() => {
+    markLandscapeHintDismissed();
+    setLandscapeHintDismissed(true);
+  }, []);
+
+  const showLandscapeHint = shouldShowLandscapeHint({
+    isLandscape: viewportOrientation.isLandscape,
+    height: viewportOrientation.height,
+    isFullscreen: fullscreenState.active !== null,
+    dismissed: landscapeHintDismissed,
+  });
+
   const scrollDailyMapIntoViewIfNeeded = useCallback(() => {
+    if (fullscreenStateRef.current.active === 'daily') return;
     const mapEl = dailyMapContainerRef.current;
     if (!mapEl) return;
     const rect = mapEl.getBoundingClientRect();
@@ -4337,7 +4319,11 @@ export const MapView: React.FC<MapViewProps> = ({
         isTransport: isTransportSegment(seg),
       });
 
-      scrollDailyMapIntoViewIfNeeded();
+      if (fullscreenStateRef.current.active === 'daily') {
+        dispatchFullscreen({ type: 'SET_DRAWER', open: false });
+      } else {
+        scrollDailyMapIntoViewIfNeeded();
+      }
     },
     [
       isReadOnly,
@@ -4538,6 +4524,9 @@ export const MapView: React.FC<MapViewProps> = ({
       setPickedCoords(null);
       setSnappedInfo(null);
       setPickSaveError(null);
+      if (fullscreenStateRef.current.active === 'daily') {
+        closeMapFullscreen();
+      }
       setIsDayStartModalOpen(true);
       return;
     }
@@ -4549,13 +4538,16 @@ export const MapView: React.FC<MapViewProps> = ({
       setPickedCoords(null);
       setSnappedInfo(null);
       setPickSaveError(null);
+      if (fullscreenStateRef.current.active === 'daily') {
+        closeMapFullscreen();
+      }
       setIsAddStationOpen(true);
       setTimeout(() => {
         newStationCardRef.current?.scrollIntoView({
           behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
           block: 'nearest',
         });
-      }, 60);
+      }, 120);
       return;
     }
 
@@ -4584,12 +4576,17 @@ export const MapView: React.FC<MapViewProps> = ({
 
   const handleJumpFromOverview = () => {
     if (!overviewStationDetail) return;
+    if (fullscreenStateRef.current.active === 'overview') {
+      closeMapFullscreen();
+    }
     onSelectDate(overviewStationDetail.item.date);
     setSelectedStationId(String(overviewStationDetail.item.id));
-    dailyWorkspaceRef.current?.scrollIntoView({
-      behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
-      block: 'start',
-    });
+    setTimeout(() => {
+      dailyWorkspaceRef.current?.scrollIntoView({
+        behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    }, 100);
   };
 
   const handleDayKeyDown = (idx: number, e: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -4647,15 +4644,28 @@ export const MapView: React.FC<MapViewProps> = ({
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {isOverviewExpanded && (
-              <button
-                type="button"
-                onClick={handleResetOverviewView}
-                className="min-h-[34px] px-2.5 py-1 rounded-xl border border-[#E0E5D5] bg-white hover:bg-[#E4EDE5] text-xs font-black text-[#4A3024] shadow-2xs inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
-                title="重設總覽地圖視野"
-              >
-                <RotateCcw size={13} strokeWidth={2.5} />
-                <span>重設視野</span>
-              </button>
+              <>
+                <button
+                  ref={overviewFullscreenBtnRef}
+                  type="button"
+                  onClick={() => openMapFullscreen('overview')}
+                  aria-label="全螢幕檢視全程總覽地圖"
+                  title="全螢幕地圖"
+                  className="min-h-[34px] px-2.5 py-1 rounded-xl border border-[#E0E5D5] bg-white hover:bg-[#E4EDE5] text-xs font-black text-[#4A3024] shadow-2xs inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                >
+                  <Maximize2 size={13} strokeWidth={2.5} />
+                  <span>全螢幕</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetOverviewView}
+                  className="min-h-[34px] px-2.5 py-1 rounded-xl border border-[#E0E5D5] bg-white hover:bg-[#E4EDE5] text-xs font-black text-[#4A3024] shadow-2xs inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                  title="重設總覽地圖視野"
+                >
+                  <RotateCcw size={13} strokeWidth={2.5} />
+                  <span>重設視野</span>
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -4683,7 +4693,14 @@ export const MapView: React.FC<MapViewProps> = ({
               <div className="flex-1 min-w-0">
                 <MapErrorBoundary fallbackTitle="全程總覽地圖暫時無法顯示">
                   <div className="relative h-[270px] sm:h-[320px] rounded-3xl border-2 border-[#E0E5D5] shadow-hard-sm overflow-hidden bg-[#F7F4EB] isolate z-0">
-                    <div ref={overviewMapContainerRef} className="w-full h-full z-0" />
+                    <div ref={overviewMapSlotRef} className="w-full h-full">
+                      <div ref={overviewMapContainerRef} className="w-full h-full z-0" />
+                    </div>
+                    <LandscapeFullscreenHint
+                      visible={showLandscapeHint}
+                      onEnterFullscreen={() => openMapFullscreen('overview')}
+                      onDismiss={handleDismissLandscapeHint}
+                    />
 
                     {/* Tile error warning banner */}
                     {overviewTileWarning && (
@@ -4917,6 +4934,17 @@ export const MapView: React.FC<MapViewProps> = ({
                 </button>
               )}
               <button
+                ref={dailyFullscreenBtnRef}
+                type="button"
+                onClick={() => openMapFullscreen('daily')}
+                aria-label="全螢幕檢視當日地圖"
+                title="全螢幕地圖"
+                className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white border border-[#E0E5D5] text-[#4A3024] text-xs font-black shadow-2xs hover:bg-[#E4EDE5] inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+              >
+                <Maximize2 size={13} strokeWidth={2.5} />
+                <span>全螢幕</span>
+              </button>
+              <button
                 type="button"
                 onClick={handleResetDailyView}
                 className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white border border-[#E0E5D5] text-[#4A3024] text-xs font-black shadow-2xs hover:bg-[#E4EDE5] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
@@ -4928,152 +4956,67 @@ export const MapView: React.FC<MapViewProps> = ({
             </div>
           </div>
 
-          {/* Manual route drawing mode instruction bar (placed above map) */}
-          {isDrawingActive && drawingSegment && (
-            <div
-              role="region"
-              aria-label="手繪路線說明"
-              className="rounded-2xl bg-[#FFFDF6] border-2 px-3 py-2.5 shadow-hard-sm space-y-1.5"
-              style={{ borderColor: drawingSegment.dayColor }}
-            >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <p className="text-xs font-black text-[#4A3024] break-words">
-                  {drawingSegment.fromLabel} → {drawingSegment.toLabel}
-                  <span className="text-[#6A5648] font-bold ml-1.5 tabular-nums">
-                    （{draftPointCount} / {MAX_ROUTE_POINTS} 節點）
-                  </span>
-                </p>
-              </div>
-              <p className="text-[11px] font-bold text-[#6A5648] leading-snug">
-                手繪路線：點地圖加節點，拖曳節點調整，完成後按儲存
-              </p>
-              {drawingSegment.isTransport && draftPointCount === 0 && (
-                <p
-                  role="status"
-                  className="text-[11px] font-bold text-[#2D4A3A] bg-[#E4EDE5] border border-[#9DB8A3] rounded-xl px-2.5 py-1.5 leading-snug"
-                >
-                  直接按儲存會保留直線連線；若想彎折請點地圖加節點。
-                </p>
-              )}
-              {drawLimitWarning && (
-                <p
-                  role="status"
-                  className="text-[11px] font-black text-[#8A2A2A] bg-[#FBF2F2] border border-[#E5B8B8] rounded-xl px-2.5 py-1.5"
-                >
-                  節點已達上限（80 個），請減少一些節點
-                </p>
-              )}
-            </div>
+          {/* Manual route drawing mode instruction bar (hidden inline when daily fullscreen shows it) */}
+          {!isDailyFullscreen && isDrawingActive && drawingSegment && (
+            <DrawInstructionBar
+              fromLabel={drawingSegment.fromLabel}
+              toLabel={drawingSegment.toLabel}
+              dayColor={drawingSegment.dayColor}
+              isTransport={drawingSegment.isTransport}
+              draftPointCount={draftPointCount}
+              drawLimitWarning={drawLimitWarning}
+            />
           )}
 
-          {/* Pick-on-map bar (placed above map so it never blocks the map view) */}
-          {isPickModeActive && (
-            <div
-              role="region"
-              aria-label="地圖選點模式"
-              className="rounded-2xl bg-[#FFFDF6] border-2 border-[#D97757] p-3 shadow-hard-sm space-y-2"
-            >
-              <div className="flex items-start justify-between gap-2 flex-wrap">
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-black text-[#4A3024] break-words">
-                    {isPickingForStart
-                      ? '點選地圖設定「當日出發點」位置'
-                      : isPickingForNewStation
-                      ? '點選地圖設定「新自定義站」位置'
-                      : pickingItem && (pickingItem.type === 'transport' || pickingItem.type === 'flight')
-                      ? `點選地圖設定「${pickingItem.title || ''}」${pickingItemField === 'gpsEnd' ? '終點 B' : '起點 A'} 位置`
-                      : `點選地圖設定「${pickingItem?.title || ''}」位置`}
-                  </p>
-                  <p className="text-[11px] font-bold text-[#6A5648] tabular-nums mt-0.5">
-                    {pickedCoords
-                      ? `已選預覽位置：${pickedCoords.lat}, ${pickedCoords.lng}`
-                      : '請直接點擊下方地圖上的目標地點，將出現預覽圖釘'}
-                  </p>
-                  {snappedInfo && (
-                    <p className="text-[11px] font-black text-[#C84B31] mt-1 flex items-center gap-2 flex-wrap">
-                      <span>已吸附到：{snappedInfo.label}</span>
-                      {(snappedInfo.rawCoords.lat !== snappedInfo.snappedCoords.lat ||
-                        snappedInfo.rawCoords.lng !== snappedInfo.snappedCoords.lng) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPickedCoords(snappedInfo.rawCoords);
-                            setSnappedInfo(null);
-                          }}
-                          className="underline text-[#4A3024] hover:text-[#47634F] font-bold cursor-pointer"
-                        >
-                          改用點擊位置
-                        </button>
-                      )}
-                    </p>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                  <button
-                    type="button"
-                    aria-pressed={snapToPinEnabled}
-                    onClick={() => {
-                      setSnapToPinEnabled((prev) => {
-                        const next = !prev;
-                        if (!next) setSnappedInfo(null);
-                        return next;
-                      });
-                    }}
-                    className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border text-xs font-black cursor-pointer transition-colors ${
-                      snapToPinEnabled
-                        ? 'border-[#D97757] bg-[#FDF1EC] text-[#9A3412]'
-                        : 'border-[#E0E5D5] bg-white text-[#6A5648] hover:bg-[#FAF5EA]'
-                    }`}
-                  >
-                    吸附到站點：{snapToPinEnabled ? '開' : '關'}
-                  </button>
-                  {pickedCoords && (
-                    <button
-                      type="button"
-                      disabled={isConfirmingPick}
-                      onClick={handleConfirmPickedCoords}
-                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#47634F] text-white text-xs font-black hover:bg-[#3A5241] inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                    >
-                      <Check size={14} strokeWidth={3} />
-                      <span>
-                        {isPickingForNewStation || isPickingForStart
-                          ? '套用此座標'
-                          : isConfirmingPick
-                          ? '儲存中...'
-                          : '設定為這裡'}
-                      </span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={isConfirmingPick}
-                    onClick={() => {
-                      const reopenStart = isPickingForStart;
-                      setPickingItemId(null);
-                      setIsPickingForNewStation(false);
-                      setIsPickingForStart(false);
-                      setPickedCoords(null);
-                      setSnappedInfo(null);
-                      setPickSaveError(null);
-                      if (reopenStart) {
-                        setIsDayStartModalOpen(true);
-                      }
-                    }}
-                    className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white border border-[#E0E5D5] text-[#4A3024] text-xs font-black hover:bg-[#FAF5EA] cursor-pointer"
-                  >
-                    取消
-                  </button>
-                </div>
-              </div>
-              {pickSaveError && (
-                <p className="text-[11px] font-bold text-[#8A2A2A]">{pickSaveError}</p>
-              )}
-            </div>
+          {/* Pick-on-map bar (hidden inline when daily fullscreen shows it in bottomBar) */}
+          {!isDailyFullscreen && isPickModeActive && (
+            <PickModeBar
+              isPickingForStart={isPickingForStart}
+              isPickingForNewStation={isPickingForNewStation}
+              pickingItem={pickingItem}
+              pickingItemField={pickingItemField}
+              pickedCoords={pickedCoords}
+              snappedInfo={snappedInfo}
+              snapToPinEnabled={snapToPinEnabled}
+              isConfirmingPick={isConfirmingPick}
+              pickSaveError={pickSaveError}
+              onUseRawCoords={(raw) => {
+                setPickedCoords(raw);
+                setSnappedInfo(null);
+              }}
+              onToggleSnap={() => {
+                setSnapToPinEnabled((prev) => {
+                  const next = !prev;
+                  if (!next) setSnappedInfo(null);
+                  return next;
+                });
+              }}
+              onConfirm={handleConfirmPickedCoords}
+              onCancel={() => {
+                const reopenStart = isPickingForStart;
+                setPickingItemId(null);
+                setIsPickingForNewStation(false);
+                setIsPickingForStart(false);
+                setPickedCoords(null);
+                setSnappedInfo(null);
+                setPickSaveError(null);
+                if (reopenStart) {
+                  setIsDayStartModalOpen(true);
+                }
+              }}
+            />
           )}
 
           <MapErrorBoundary fallbackTitle="當日地圖暫時無法顯示">
             <div className="relative h-[320px] sm:h-[380px] lg:h-[calc(100vh-11.5rem)] lg:min-h-[460px] lg:max-h-[680px] rounded-3xl border-2 border-[#E0E5D5] bg-[#F7F4EB] shadow-hard-sm overflow-hidden isolate z-0">
-              <div ref={dailyMapContainerRef} className="w-full h-full z-0" />
+              <div ref={dailyMapSlotRef} className="w-full h-full">
+                <div ref={dailyMapContainerRef} className="w-full h-full z-0" />
+              </div>
+              <LandscapeFullscreenHint
+                visible={showLandscapeHint}
+                onEnterFullscreen={() => openMapFullscreen('daily')}
+                onDismiss={handleDismissLandscapeHint}
+              />
 
               {/* Tile error warning banner */}
               {dailyTileWarning && (
@@ -5131,80 +5074,20 @@ export const MapView: React.FC<MapViewProps> = ({
             </div>
           </MapErrorBoundary>
 
-          {/* Manual route drawing toolbar fixed below Daily Map (fits 360px cleanly, >= 44px buttons) */}
-          {isDrawingActive && drawingSegment && (
-            <div
-              role="toolbar"
-              aria-label="手繪路線工具列"
-              className="rounded-2xl bg-[#FFFDF6] border-2 border-[#E0E5D5] shadow-hard-sm p-2.5 space-y-2 max-w-full overflow-hidden"
-            >
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  disabled={undoCount === 0 || isSavingRoute}
-                  onClick={handleDrawUndo}
-                  className="min-h-[44px] px-3 py-2 rounded-xl border border-[#E0E5D5] bg-white hover:bg-[#FAF5EA] text-xs font-black text-[#4A3024] inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
-                >
-                  <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M5 4L2 7l3 3" />
-                    <path d="M2 7h7a4 4 0 1 1 0 8H7" />
-                  </svg>
-                  <span>復原</span>
-                </button>
-
-                {selectedNodeIndex !== null && (
-                  <button
-                    type="button"
-                    disabled={isSavingRoute}
-                    onClick={handleDrawDeleteSelected}
-                    className="min-h-[44px] px-3 py-2 rounded-xl border border-[#E5B8B8] bg-[#FBF2F2] hover:bg-[#F7E3E3] text-xs font-black text-[#8A2A2A] inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
-                  >
-                    <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M3 4h10M6 4V2.5h4V4M5 4l.6 9.5h4.8L11 4" />
-                    </svg>
-                    <span>刪除此節點</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  disabled={draftPointCount === 0 || isSavingRoute}
-                  onClick={handleDrawClearAll}
-                  className="min-h-[44px] px-3 py-2 rounded-xl border border-[#E0E5D5] bg-white hover:bg-[#FAF5EA] text-xs font-black text-[#6A5648] inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
-                >
-                  <span>清除全部節點</span>
-                </button>
-
-                <div className="flex items-center gap-1.5 ml-auto">
-                  <button
-                    type="button"
-                    disabled={isSavingRoute}
-                    onClick={cancelDrawingMode}
-                    className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#E0E5D5] bg-white hover:bg-[#FAF5EA] text-xs font-black text-[#6A5648] disabled:opacity-45 cursor-pointer"
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSavingRoute}
-                    onClick={handleDrawSave}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#47634F] hover:bg-[#3A5241] text-white text-xs font-black inline-flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
-                  >
-                    <Check size={14} strokeWidth={3} />
-                    <span>{isSavingRoute ? '儲存中...' : '儲存'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {drawSaveError && (
-                <p
-                  role="alert"
-                  className="text-[11px] font-bold text-[#8A2A2A] bg-[#FBF2F2] border border-[#E5B8B8] rounded-xl px-2.5 py-1.5"
-                >
-                  {drawSaveError}
-                </p>
-              )}
-            </div>
+          {/* Manual route drawing toolbar fixed below Daily Map (hidden inline when daily fullscreen shows it in bottomBar) */}
+          {!isDailyFullscreen && isDrawingActive && drawingSegment && (
+            <DrawToolbar
+              draftPointCount={draftPointCount}
+              undoCount={undoCount}
+              selectedNodeIndex={selectedNodeIndex}
+              isSavingRoute={isSavingRoute}
+              drawSaveError={drawSaveError}
+              onUndo={handleDrawUndo}
+              onDeleteSelected={handleDrawDeleteSelected}
+              onClearAll={handleDrawClearAll}
+              onCancel={cancelDrawingMode}
+              onSave={handleDrawSave}
+            />
           )}
         </div>
 
@@ -5483,7 +5366,7 @@ export const MapView: React.FC<MapViewProps> = ({
           )}
 
           {/* 5. 當日已定位路線清單（出發點／各站／已定位交通卡統一節點鏈） */}
-          <section aria-label="當日景點清單" className="space-y-2.5">
+          <section ref={dailyStationListRef} aria-label="當日景點清單" className="space-y-2.5 scroll-mt-4">
             <h3 className="text-xs font-black text-[#6A5648] px-1">
               當日已定位路線（{dayChain.stationCount} 站＋{dayChain.transportCount} 項交通）
             </h3>
@@ -5590,7 +5473,7 @@ export const MapView: React.FC<MapViewProps> = ({
                         </div>
 
                         {segAfter && (
-                          <RouteSegmentStrip
+                          <SegmentActionsRow
                             seg={segAfter}
                             isReadOnly={isReadOnly}
                             canDraw={canDrawSeg}
@@ -5664,7 +5547,7 @@ export const MapView: React.FC<MapViewProps> = ({
                         </button>
 
                         {segAfter && (
-                          <RouteSegmentStrip
+                          <SegmentActionsRow
                             seg={segAfter}
                             isReadOnly={isReadOnly}
                             canDraw={canDrawSeg}
@@ -5736,7 +5619,7 @@ export const MapView: React.FC<MapViewProps> = ({
                       </button>
 
                       {segAfter && (
-                        <RouteSegmentStrip
+                        <SegmentActionsRow
                           seg={segAfter}
                           isReadOnly={isReadOnly}
                           canDraw={canDrawSeg}
@@ -6365,6 +6248,317 @@ export const MapView: React.FC<MapViewProps> = ({
         }}
         onClose={() => setIsDayStartModalOpen(false)}
       />
+
+      {/* Overview Map Fullscreen Shell */}
+      <MapFullscreenShell
+        isOpen={isOverviewFullscreen && isOverviewExpanded}
+        ariaLabel="全程總覽地圖全螢幕"
+        mapContainerRef={overviewMapContainerRef}
+        mapInstanceRef={overviewMapRef}
+        originalParentRef={overviewMapSlotRef}
+        onProgrammaticMove={runOverviewProgrammaticMove}
+        onClose={closeMapFullscreen}
+        onResetView={handleResetOverviewView}
+        drawerLabel="圖層"
+        drawerIcon={<Layers size={16} strokeWidth={2.5} />}
+        drawerOpen={isOverviewFullscreen && fullscreenState.drawerOpen}
+        onToggleDrawer={() => dispatchFullscreen({ type: 'TOGGLE_DRAWER' })}
+        onCloseDrawer={() => dispatchFullscreen({ type: 'SET_DRAWER', open: false })}
+        restoreFocusRef={overviewFullscreenBtnRef}
+        osmAttributionUrl={OSM_COPYRIGHT_URL}
+        bottomCard={
+          overviewStationDetail ? (
+            <div className="rounded-2xl border-2 border-[#4A3024] bg-[#FFFDF6]/96 p-3 shadow-lg flex items-center justify-between gap-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                  <span
+                    className="text-[10px] font-black text-white px-2 py-0.5 rounded-full"
+                    style={{ backgroundColor: overviewStationDetail.dayColor }}
+                  >
+                    Day {overviewStationDetail.dayNum} · 第 {overviewStationDetail.dayNumber} 站
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm font-black text-[#4A3024] truncate">
+                  {overviewStationDetail.item.title}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleJumpFromOverview}
+                  className="min-h-[44px] px-3 rounded-xl bg-[#47634F] text-white text-xs font-black hover:bg-[#3A5241] cursor-pointer whitespace-nowrap"
+                >
+                  跳到該日
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOverviewSelected(null)}
+                  aria-label="關閉總覽資訊"
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-white border border-[#E0E5D5] text-[#6A5648] flex items-center justify-center hover:bg-[#FAF5EA] cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+          ) : undefined
+        }
+      >
+        <OverviewLayerFilter
+          layout="vertical"
+          days={overviewFilterDays}
+          hiddenDates={hiddenDates}
+          focusDate={focusDate}
+          selectedDate={selectedDate}
+          onToggleDate={handleToggleOverviewDate}
+          onToggleColorGroup={handleToggleOverviewColorGroup}
+          onShowAll={handleShowAllOverview}
+          onHideAll={handleHideAllOverview}
+          onShowOnly={handleShowOnlyOverview}
+          onToggleFocus={handleToggleFocusOverview}
+        />
+      </MapFullscreenShell>
+
+      {/* Daily Map Fullscreen Shell */}
+      <MapFullscreenShell
+        isOpen={isDailyFullscreen}
+        ariaLabel="當日地圖全螢幕"
+        mapContainerRef={dailyMapContainerRef}
+        mapInstanceRef={dailyMapRef}
+        originalParentRef={dailyMapSlotRef}
+        onProgrammaticMove={runDailyProgrammaticMove}
+        onClose={closeMapFullscreen}
+        onResetView={handleResetDailyView}
+        drawerLabel="清單"
+        drawerOpen={isDailyFullscreen && fullscreenState.drawerOpen}
+        onToggleDrawer={() => dispatchFullscreen({ type: 'TOGGLE_DRAWER' })}
+        onCloseDrawer={() => dispatchFullscreen({ type: 'SET_DRAWER', open: false })}
+        isDrawingActive={isDrawingActive}
+        hasBlockingModal={Boolean(pendingRestoreStraight || isDayStartModalOpen)}
+        restoreFocusRef={dailyFullscreenBtnRef}
+        osmAttributionUrl={OSM_COPYRIGHT_URL}
+        topCenter={(() => {
+          const curIdx = dates.findIndex((d) => d.date === activeDateStr);
+          const hasPrev = curIdx > 0;
+          const hasNext = curIdx >= 0 && curIdx < dates.length - 1;
+          const curEntry = curIdx >= 0 ? dates[curIdx] : activeDayBlock?.dateEntry;
+          return (
+            <div className="inline-flex items-center rounded-2xl bg-[#FFFDF6]/94 border-2 border-[#4A3024] shadow-md overflow-hidden">
+              <button
+                type="button"
+                disabled={!hasPrev}
+                onClick={() => {
+                  if (hasPrev) onSelectDate(dates[curIdx - 1].date);
+                }}
+                aria-label="切換到前一天"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#4A3024] hover:bg-[#E4EDE5] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <ChevronLeft size={18} strokeWidth={2.5} />
+              </button>
+              <span className="px-1.5 text-xs font-black text-[#4A3024] tabular-nums whitespace-nowrap">
+                Day {curEntry?.dayNum || 1} · {curEntry?.monthDay || activeDateStr}
+              </span>
+              <button
+                type="button"
+                disabled={!hasNext}
+                onClick={() => {
+                  if (hasNext) onSelectDate(dates[curIdx + 1].date);
+                }}
+                aria-label="切換到後一天"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#4A3024] hover:bg-[#E4EDE5] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <ChevronRight size={18} strokeWidth={2.5} />
+              </button>
+            </div>
+          );
+        })()}
+        topBanner={
+          isDrawingActive && drawingSegment ? (
+            <DrawInstructionBar
+              compact
+              fromLabel={drawingSegment.fromLabel}
+              toLabel={drawingSegment.toLabel}
+              dayColor={drawingSegment.dayColor}
+              isTransport={drawingSegment.isTransport}
+              draftPointCount={draftPointCount}
+              drawLimitWarning={drawLimitWarning}
+            />
+          ) : undefined
+        }
+        bottomBar={
+          isDrawingActive && drawingSegment ? (
+            <DrawToolbar
+              compact
+              draftPointCount={draftPointCount}
+              undoCount={undoCount}
+              selectedNodeIndex={selectedNodeIndex}
+              isSavingRoute={isSavingRoute}
+              drawSaveError={drawSaveError}
+              onUndo={handleDrawUndo}
+              onDeleteSelected={handleDrawDeleteSelected}
+              onClearAll={handleDrawClearAll}
+              onCancel={cancelDrawingMode}
+              onSave={handleDrawSave}
+            />
+          ) : isPickModeActive ? (
+            <PickModeBar
+              compact
+              isPickingForStart={isPickingForStart}
+              isPickingForNewStation={isPickingForNewStation}
+              pickingItem={pickingItem}
+              pickingItemField={pickingItemField}
+              pickedCoords={pickedCoords}
+              snappedInfo={snappedInfo}
+              snapToPinEnabled={snapToPinEnabled}
+              isConfirmingPick={isConfirmingPick}
+              pickSaveError={pickSaveError}
+              onUseRawCoords={(raw) => {
+                setPickedCoords(raw);
+                setSnappedInfo(null);
+              }}
+              onToggleSnap={() => {
+                setSnapToPinEnabled((prev) => {
+                  const next = !prev;
+                  if (!next) setSnappedInfo(null);
+                  return next;
+                });
+              }}
+              onConfirm={handleConfirmPickedCoords}
+              onCancel={() => {
+                const reopenStart = isPickingForStart;
+                setPickingItemId(null);
+                setIsPickingForNewStation(false);
+                setIsPickingForStart(false);
+                setPickedCoords(null);
+                setSnappedInfo(null);
+                setPickSaveError(null);
+                if (reopenStart) {
+                  closeMapFullscreen();
+                  setIsDayStartModalOpen(true);
+                }
+              }}
+            />
+          ) : undefined
+        }
+        bottomCard={
+          !isDrawingActive && !isPickModeActive && selectedStation ? (
+            <div className="rounded-2xl border-2 border-[#4A3024] bg-[#FFFDF6]/96 p-3 shadow-lg space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                    <span
+                      className="text-[10px] font-black text-white px-2 py-0.5 rounded-full tabular-nums"
+                      style={{ backgroundColor: activeDayColor }}
+                    >
+                      第 {selectedStation.dayNumber} 站
+                    </span>
+                    <span
+                      className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
+                        getCategoryBadgeMeta(selectedStation.item.type).bgClass
+                      }`}
+                    >
+                      {getCategoryBadgeMeta(selectedStation.item.type).label}
+                    </span>
+                    {selectedStation.item.time && (
+                      <span className="text-[11px] font-black text-[#47634F] tabular-nums">
+                        {selectedStation.item.time}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm font-black text-[#4A3024] truncate">
+                    {selectedStation.item.title}
+                  </p>
+                  {nextSegmentForSelected && (
+                    <p className="text-[11px] font-bold text-[#6A5648] mt-0.5">
+                      距下一站：{nextSegmentForSelected.estimate.label} ·{' '}
+                      {nextSegmentForSelected.hasCustomRoute
+                        ? `約 ${nextSegmentForSelected.distanceKm.toFixed(1)} km`
+                        : formatStraightDistanceLabel(nextSegmentForSelected.distanceKm)}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedStationId(null)}
+                  aria-label="關閉站點資訊"
+                  className="min-w-[36px] min-h-[36px] rounded-xl bg-white border border-[#E0E5D5] text-[#6A5648] flex items-center justify-center hover:bg-[#FAF5EA] cursor-pointer shrink-0"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <a
+                  href={buildGoogleMapsPlaceUrl(
+                    selectedStation.coords,
+                    selectedStation.item.title
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] flex-1 px-3 rounded-xl bg-[#47634F] text-white text-xs font-black inline-flex items-center justify-center gap-1.5 hover:bg-[#3A5241]"
+                >
+                  <Navigation size={14} strokeWidth={2.5} />
+                  <span>導航</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const map = dailyMapRef.current;
+                    if (!map) return;
+                    dailyUserMovedRef.current = true;
+                    map.setView(
+                      [selectedStation.coords.lat, selectedStation.coords.lng],
+                      Math.max(map.getZoom(), 16),
+                      { animate: !getPrefersReducedMotion() }
+                    );
+                  }}
+                  className="min-h-[44px] flex-1 px-3 rounded-xl bg-white border-2 border-[#E0E5D5] text-[#4A3024] text-xs font-black inline-flex items-center justify-center gap-1.5 hover:bg-[#E4EDE5] cursor-pointer"
+                >
+                  <Crosshair size={14} strokeWidth={2.5} />
+                  <span>在地圖查看</span>
+                </button>
+              </div>
+            </div>
+          ) : undefined
+        }
+      >
+        <DayChainCompactList
+          dayChain={dayChain}
+          dayColor={activeDayColor}
+          selectedStationId={selectedStationId}
+          isReadOnly={isReadOnly}
+          canUpdateDayMapStart={Boolean(onUpdateDayMapStart)}
+          canUpdateItemRoute={Boolean(onUpdateItemRoute)}
+          drawingSegment={
+            drawingSegment ? { fromId: drawingSegment.fromId, toId: drawingSegment.toId } : null
+          }
+          isSavingRoute={isSavingRoute}
+          isRestoringStraight={isRestoringStraight}
+          onSelectNode={(node) => {
+            if (node.kind === 'station') {
+              setSelectedStationId(node.id);
+            }
+            const map = dailyMapRef.current;
+            if (map) {
+              dailyUserMovedRef.current = true;
+              map.setView(
+                [node.coords.lat, node.coords.lng],
+                Math.max(map.getZoom(), 15),
+                { animate: !getPrefersReducedMotion() }
+              );
+            }
+          }}
+          onStartDraw={handleStartDrawingChainSegment}
+          onRequestRestoreStraight={handleRequestRestoreStraight}
+          onGoToFullList={() => {
+            closeMapFullscreen();
+            setTimeout(() => {
+              dailyStationListRef.current?.scrollIntoView({
+                behavior: getPrefersReducedMotion() ? 'auto' : 'smooth',
+                block: 'start',
+              });
+            }, 140);
+          }}
+        />
+      </MapFullscreenShell>
     </div>
   );
 };

@@ -20,6 +20,7 @@ export interface OverviewLayerFilterProps {
   onHideAll: () => void;
   onShowOnly: (date: string) => void;
   onToggleFocus: (date: string) => void;
+  layout?: 'responsive' | 'vertical';
 }
 
 function ColorDot({
@@ -72,7 +73,9 @@ export const OverviewLayerFilter: React.FC<OverviewLayerFilterProps> = ({
   onHideAll,
   onShowOnly,
   onToggleFocus,
+  layout = 'responsive',
 }) => {
+  const isVerticalOnly = layout === 'vertical';
   const colorGroups = useMemo(
     () => buildColorGroups(days, hiddenDates),
     [days, hiddenDates]
@@ -87,9 +90,14 @@ export const OverviewLayerFilter: React.FC<OverviewLayerFilterProps> = ({
   return (
     <aside
       aria-label="總覽地圖圖層控制"
-      className="min-w-0 max-w-full rounded-2xl border-2 border-[#E0E5D5] bg-[#FFFDF6] shadow-2xs sm:w-[220px] sm:shrink-0 sm:h-[320px] sm:overflow-y-auto"
+      className={
+        isVerticalOnly
+          ? 'min-w-0 w-full rounded-2xl border border-[#E0E5D5] bg-[#FFFDF6]'
+          : 'min-w-0 max-w-full rounded-2xl border-2 border-[#E0E5D5] bg-[#FFFDF6] shadow-2xs sm:w-[220px] sm:shrink-0 sm:h-[320px] sm:overflow-y-auto'
+      }
     >
-      {/* Mobile (< sm): single-row horizontal scroll */}
+      {/* Mobile (< sm): single-row horizontal scroll (only in responsive inline mode) */}
+      {!isVerticalOnly && (
       <div className="sm:hidden flex items-center gap-1.5 px-2 py-1.5 overflow-x-auto snap-x snap-mandatory max-w-full">
         <button
           type="button"
@@ -198,9 +206,10 @@ export const OverviewLayerFilter: React.FC<OverviewLayerFilterProps> = ({
           );
         })}
       </div>
+      )}
 
-      {/* Desktop (>= sm): right sidebar matching map height */}
-      <div className="hidden sm:flex sm:flex-col p-2.5 gap-3">
+      {/* Desktop (>= sm) or vertical drawer mode */}
+      <div className={isVerticalOnly ? 'flex flex-col p-2 gap-3' : 'hidden sm:flex sm:flex-col p-2.5 gap-3'}>
         {/* Quick actions */}
         <div className="grid grid-cols-2 gap-1.5">
           <button

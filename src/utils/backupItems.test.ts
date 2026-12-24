@@ -32,7 +32,7 @@ describe('backupItems helpers', () => {
     const main = makeItem({ id: 'm1' });
     const rain = makeItem({ id: 'b1', backup: { reason: 'rain' } });
     const tight = makeItem({ id: 'b2', backup: { reason: 'tight' } });
-    const custom = makeItem({ id: 'b3', backup: { reason: 'custom', label: '  體力不夠再改這邊的超長文字限制測試  ' } });
+    const custom = makeItem({ id: 'b3', backup: { reason: 'custom', label: '  體力不夠再改這邊的超長文字限制測試再加三個字  ' } });
     const emptyCustom = makeItem({ id: 'b4', backup: { reason: 'custom', label: '   ' } });
 
     expect(isBackupItem(main)).toBe(false);
@@ -43,8 +43,8 @@ describe('backupItems helpers', () => {
     expect(getBackupLabel(main)).toBe('');
     expect(getBackupLabel(rain)).toBe('雨天備案');
     expect(getBackupLabel(tight)).toBe('可能趕不上');
-    expect(getBackupLabel(custom)).toBe('體力不夠再改這邊的超長文');
-    expect(Array.from(getBackupLabel(custom)).length).toBe(12);
+    expect(getBackupLabel(custom)).toBe('體力不夠再改這邊的超長文字限制測試再加三');
+    expect(Array.from(getBackupLabel(custom)).length).toBe(20);
     expect(getBackupLabel(emptyCustom)).toBe('雨天備案');
 
     expect(normalizeBackup({ enabled: false, reason: 'rain' })).toBeUndefined();

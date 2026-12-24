@@ -88,6 +88,7 @@ export default defineConfig(({ mode }) => {
             theme_color: '#F7F4EB',
             background_color: '#F7F4EB',
             display: 'standalone',
+            orientation: 'any',
             start_url: '/',
             scope: '/',
             icons: [

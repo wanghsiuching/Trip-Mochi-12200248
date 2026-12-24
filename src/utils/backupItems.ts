@@ -2,7 +2,7 @@ import { BackupReason, ScheduleItem, ScheduleItemBackup } from '../../types';
 
 export type { BackupReason, ScheduleItemBackup };
 
-export const MAX_BACKUP_LABEL_LENGTH = 12;
+export const MAX_BACKUP_LABEL_LENGTH = 20;
 
 export interface BackupReasonOption {
   reason: BackupReason;
@@ -27,7 +27,7 @@ export function isBackupItem(item?: Pick<ScheduleItem, 'backup'> | null): boolea
 /**
  * Normalizes a backup input value:
  * - Returns undefined when disabled or invalid.
- * - For `custom`, trims and limits to 12 chars; empty falls back to `rain`.
+ * - For `custom`, trims and limits to 20 chars; empty falls back to `rain`.
  * - For `rain` / `tight`, omits `label`.
  */
 export function normalizeBackup(
